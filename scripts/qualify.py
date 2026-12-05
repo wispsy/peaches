@@ -1,10 +1,9 @@
-"""Qualify the installed wheel and sdist against the pinned parser source."""
+"""Qualify the wheel and sdist in clean environments."""
 
 import os
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,10 +15,6 @@ def run(command, cwd):
 
 def main():
     artifacts = Path(sys.argv[1]).resolve()
-    source = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["uv"][
-        "sources"
-    ]["parse-py3"]
-    parser = f"parse-py3 @ git+{source['git']}@{source['rev']}"
     for pattern in ("*.whl", "*.tar.gz"):
         (artifact,) = artifacts.glob(pattern)
         with tempfile.TemporaryDirectory(prefix="peaches-installed-") as path:
@@ -36,7 +31,6 @@ def main():
                     "install",
                     "--python",
                     str(python),
-                    parser,
                     str(artifact),
                 ],
                 outside,
@@ -54,6 +48,8 @@ def main():
                 ],
                 outside,
             )
+            entry_point = python.with_name("peaches.exe" if os.name == "nt" else "peaches")
+            run([str(entry_point), "check", str(ROOT / "src")], outside)
             run(["uv", "pip", "check", "--python", str(python)], outside)
 
 

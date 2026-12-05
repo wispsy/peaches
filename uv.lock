@@ -5,7 +5,11 @@ requires-python = ">=3.12"
 [[package]]
 name = "parse-py3"
 version = "0.1.0"
-source = { git = "https://github.com/wispsy/parse-py3.git?rev=389b208cc68b5ca586e8e1493bfac55892d9b77c#389b208cc68b5ca586e8e1493bfac55892d9b77c" }
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/91/c0/2c619063bb5f366006eb078a07255133f6cc40be841f501acfe189ab5631/parse_py3-0.1.0.tar.gz", hash = "sha256:642a2c296c46117defa100b03748edcfb69655fb187cf5833de0327e12bbde6e", size = 4934, upload-time = "2026-12-05T23:54:08.165Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/62/67/848010fecd908c0db65acdd42d84257acf23c9dfd5ba75d425fec24cb9b5/parse_py3-0.1.0-py3-none-any.whl", hash = "sha256:d5946ff37190b7cafbd4c38afeb86b16d2aaee122a4423c6a4fa4b1c9866bcd3", size = 5266, upload-time = "2026-12-05T23:54:07.044Z" },
+]
 
 [[package]]
 name = "peaches"
@@ -16,4 +20,4 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "parse-py3", git = "https://github.com/wispsy/parse-py3.git?rev=389b208cc68b5ca586e8e1493bfac55892d9b77c" }]
+requires-dist = [{ name = "parse-py3", specifier = ">=0.1.0,<0.2" }]
