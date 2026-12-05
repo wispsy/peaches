@@ -1,0 +1,19 @@
+version = 1
+revision = 5
+requires-python = ">=3.12"
+
+[[package]]
+name = "parse-py3"
+version = "0.1.0"
+source = { git = "https://github.com/wispsy/parse-py3.git?rev=389b208cc68b5ca586e8e1493bfac55892d9b77c#389b208cc68b5ca586e8e1493bfac55892d9b77c" }
+
+[[package]]
+name = "peaches"
+version = "0.2.0a1"
+source = { editable = "." }
+dependencies = [
+    { name = "parse-py3" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "parse-py3", git = "https://github.com/wispsy/parse-py3.git?rev=389b208cc68b5ca586e8e1493bfac55892d9b77c" }]

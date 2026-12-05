@@ -1,5 +1,5 @@
-"""A curated text workbench with independently optional presentation/lifecycle."""
+"""Programmable Python source verification."""
 
-from .workbench import TextWorkbench
+from .checker import FileReport, ProjectReport, check
 
-__all__ = ["TextWorkbench"]
+__all__ = ["FileReport", "ProjectReport", "check"]
