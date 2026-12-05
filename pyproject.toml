@@ -23,6 +23,3 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 source-include = ["tests/*.py", "scripts/*.py", "IMPLEMENTATION_PLAN.md"]
-
-[tool.uv.sources]
-parse-py3 = { git = "https://github.com/wispsy/parse-py3.git", rev = "389b208cc68b5ca586e8e1493bfac55892d9b77c" }

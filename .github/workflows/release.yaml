@@ -31,14 +31,31 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Set up Python
-        run: uv python install
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify release tag
+        run: |
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+          expected = f"refs/tags/v{version}"
+          if os.environ["GITHUB_REF"] != expected:
+              raise SystemExit(f"Release must run from {expected}")
+          PY
 
       - name: Build distributions
         run: uv build
 
       - name: Verify distributions
-        run: uvx twine check dist/*
+        run: uvx twine check --strict dist/*
+
+      - name: Qualify installed distributions
+        run: python scripts/qualify.py dist
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
