@@ -21,8 +21,4 @@ For development, run uv sync --locked and uv run python -m unittest discover -s
 tests. The parser source is pinned during development ahead of its first
 registry release. Release qualification requires the indexed parser dependency.
 
-The earlier Text Workbench moved to
-[Pretty Notebook's TUI alpha](https://github.com/wispsy/prettynb/tree/main/apps/tui).
-See [the migration guide](docs/workbench-migration.md) for command mappings and
-checkpoint compatibility. [Peaches v0.1.0](https://github.com/wispsy/peaches/tree/v0.1.0)
-preserves the original source and release.
+See the [implementation plan](IMPLEMENTATION_PLAN.md) and [Peaches GitHub Project](https://github.com/orgs/wispsy/projects/33) for the roadmap.

@@ -15,14 +15,14 @@ peaches = "peaches.cli:main"
 [project.urls]
 Source = "https://github.com/wispsy/peaches"
 Issues = "https://github.com/wispsy/peaches/issues"
-Project = "https://github.com/orgs/wispsy/projects/23"
+Project = "https://github.com/orgs/wispsy/projects/33"
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-source-include = ["tests/*.py", "scripts/*.py", "docs/*.md"]
+source-include = ["tests/*.py", "scripts/*.py", "IMPLEMENTATION_PLAN.md"]
 
 [tool.uv.sources]
 parse-py3 = { git = "https://github.com/wispsy/parse-py3.git", rev = "389b208cc68b5ca586e8e1493bfac55892d9b77c" }
