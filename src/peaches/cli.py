@@ -1,51 +1,60 @@
-"""Expose the curated workbench as ordinary application commands."""
+"""Check Python source or inspect its statically visible imports."""
 
-import contextlib
+import argparse
+import json
 import sys
+from dataclasses import asdict
 
-from expose_interface import Interface, UsageError, option
-from moveset.core import canonical
-
-from .workbench import TextWorkbench
+from .checker import check
 
 
-def build_interface():
-    app = Interface("peaches", description="Inspect and run the selected text workbench.")
-
-    @app.command(name="inspect")
-    def inspect_workflow():
-        return {"schema": 1, "status": "inspected", "workflow": TextWorkbench().inspect()}
-
-    @app.command(name="report")
-    async def report(text: str, *, checkpoint: str | None = None, resume: bool = False,
-                     retry: bool = False, restart: bool = False, pace: str = "auto"):
-        """Normalize/report text; optional checkpoints retain explicit recovery."""
-        return await TextWorkbench().report(text, checkpoint=checkpoint, resume=resume,
-                                            retry=retry, restart=restart, pace=pace)
-
-    @app.command(name="markdown")
-    @option("--text", dest="texts", multiple=True, required=True)
-    def markdown(*, texts: list[str]):
-        """Render typed reports through the optional table profile."""
-        return {"schema": 1, "status": "rendered", "format": "markdown", "text": TextWorkbench().markdown(texts)}
-
-    @app.command(name="review")
-    async def review(text: str, *, checkpoint: str):
-        """Select the optional interactive POSIX terminal profile."""
-        return await TextWorkbench().review(text, checkpoint=checkpoint)
-
-    return app
-
-
-def main(argv=None):
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="peaches", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, help_text in (
+        ("check", "Check Python syntax"),
+        ("inspect", "Inspect Python import sites"),
+    ):
+        command = commands.add_parser(name, help=help_text)
+        command.add_argument("paths", nargs="*", default=["."])
+        command.add_argument("--json", action="store_true", help="Emit schema-1 JSON")
+    args = parser.parse_args(argv)
     try:
-        with contextlib.redirect_stdout(sys.stderr):
-            outcome = build_interface().invoke(argv)
-        if outcome is not None:
-            sys.stdout.buffer.write(canonical(outcome) + b"\n")
-            sys.stdout.buffer.flush()
-    except Exception as error:
-        record = {"schema": 1, "status": "error", "error": type(error).__name__, "message": str(error)}
-        sys.stderr.buffer.write(b"\n" + canonical(record) + b"\n")
-        sys.stderr.buffer.flush()
-        raise SystemExit(2 if isinstance(error, UsageError) else 1) from None
+        result = check(args.paths)
+    except (OSError, ValueError) as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    if args.json:
+        payload = {
+            "schema": 1,
+            "passed": result.passed,
+            "files": asdict(result)["files"],
+        }
+        sys.stdout.buffer.write(
+            (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+        )
+    else:
+        for file in result.files:
+            for diagnostic in file.diagnostics:
+                position = diagnostic.span.start
+                print(
+                    f"{file.path}:{position.line}:{position.byte_column + 1}: "
+                    f"{diagnostic.code} {diagnostic.message}"
+                )
+            if args.command == "inspect":
+                for site in file.imports:
+                    names = ", ".join(
+                        f"{alias.name} as {alias.asname}"
+                        if alias.asname
+                        else alias.name
+                        for alias in site.names
+                    )
+                    prefix = (
+                        f"from {'.' * site.level}{site.module or ''} "
+                        if site.kind == "from"
+                        else ""
+                    )
+                    print(f"{file.path}:{site.span.start.line}: {prefix}import {names}")
+        if args.command == "check" and result.passed:
+            print(f"Checked {len(result.files)} Python file(s).")
+    return 0 if result.passed else 1
