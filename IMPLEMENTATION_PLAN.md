@@ -98,6 +98,36 @@ schemas carry syntax, lint, and architecture outputs. Advice has a separate
 report contract and keeps runtime claims conditional or unknown unless
 there is measurement evidence.
 
+### Reasoning qualification in 0.4.1
+
+[PEACH-32](https://github.com/wispsy/peaches/issues/54) verifies assessment
+references and installed advice. [PEACH-33](https://github.com/wispsy/peaches/issues/55)
+lets Python callers register advisory evaluators. Built-in advice reads the
+session AST directly, and external evaluators receive isolated tree snapshots.
+[PEACH-34](https://github.com/wispsy/peaches/issues/56) adds loop-specific
+evidence to PCH201 and makes keeping the eager list an explicit alternative.
+[PEACH-35](https://github.com/wispsy/peaches/issues/57) qualifies lexical
+bindings against CPython's symbol tables.
+
+### Next verification milestones
+
+- [PEACH-37](https://github.com/wispsy/peaches/issues/62) continues reference
+  resolution, import phases, control flow, data flow, and effect analysis.
+  Use those facts to establish when PCH201's producers and consumers share
+  state, which exits and exceptions can propagate, and which objects may be
+  retained. Evaluate a shared node index when repeated traversals show a
+  measurable cost.
+- [PEACH-38](https://github.com/wispsy/peaches/issues/63) introduces the 0.5
+  `unittest` backend. Establish discovery, filtering, process lifecycle,
+  worker events, and structured reporting so `peaches test tests/` can run
+  Peaches' own suite. Keep process startup, timeouts, and termination usable
+  by later profiling and benchmark commands.
+- [PEACH-39](https://github.com/wispsy/peaches/issues/64) introduces the 0.6
+  profiling, benchmark, and memory workloads. Record each measurement's
+  metric, value, unit, workload and environment identifiers, source revision,
+  and sample count. Keep measurement provenance separate from claim certainty
+  so reports can compare only results with matching conditions.
+
 ### Reasoning and execution boundaries
 
 Static commands treat target source as data. Test, profiling, and benchmark commands explicitly run trusted target code in a separate execution lifecycle. Subprocesses isolate interpreter state. Dynamic results can share source locations, evidence, identities, and report contracts with static findings.
