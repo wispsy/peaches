@@ -1,5 +1,6 @@
 """Programmable Python source verification."""
 
+from .bindings import Binding, BindingIndex, BindingScope, Declaration
 from .builtins import BUILTIN_RULES
 from .checker import FileReport, ProjectReport, check
 from .diagnostics import Diagnostic, RelatedLocation, SourceEdit
@@ -16,7 +17,11 @@ from .rules import Finding, Rule, RuleContext, RuleError, lint
 __all__ = [
     "BUILTIN_RULES",
     "ArchitecturePolicy",
+    "Binding",
+    "BindingIndex",
+    "BindingScope",
     "Boundary",
+    "Declaration",
     "Diagnostic",
     "EditError",
     "EditPlan",
