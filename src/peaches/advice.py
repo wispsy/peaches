@@ -1,11 +1,18 @@
 """Opt-in source analysis for conditional implementation advice."""
 
 import ast
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .analysis import AnalysisSession, SourceContext
+from .analysis import (
+    _ANALYSIS_CODE,
+    Analysis,
+    AnalysisSession,
+    SourceContext,
+    _analysis_requirements,
+    _AnalysisContext,
+)
 from .assessment import (
     Alternative,
     Assessment,
@@ -18,6 +25,36 @@ from .assessment import (
 )
 from .diagnostics import Diagnostic
 from .discovery import select_sources
+
+
+class AdvisoryError(RuntimeError):
+    """A trusted advisory could not be evaluated."""
+
+
+@dataclass(frozen=True)
+class AdvisoryContext(_AnalysisContext):
+    """Source facts available to a trusted advisory evaluator."""
+
+    _consumer = "Advisory"
+    _error_type = AdvisoryError
+
+
+@dataclass(frozen=True)
+class Advisory:
+    code: str
+    evaluate: Callable[[AdvisoryContext], Iterable[Assessment]]
+    requires: frozenset[Analysis] = frozenset()
+
+    def __post_init__(self):
+        if not _ANALYSIS_CODE.fullmatch(self.code):
+            raise ValueError(f"Invalid advisory identifier: {self.code!r}")
+        if not callable(self.evaluate):
+            raise TypeError(f"Expected a callable for advisory {self.code}")
+        object.__setattr__(
+            self,
+            "requires",
+            _analysis_requirements(self.requires, f"advisory {self.code}"),
+        )
 
 
 @dataclass(frozen=True)
@@ -49,12 +86,21 @@ class AdviceReport:
 def advise(
     paths: Iterable[str | Path] | str | Path | None = None,
     *,
+    advisories: Iterable[Advisory] | None = None,
     feature_version: int | None = None,
     source_roots: Iterable[str | Path] | None = None,
     exclude: Iterable[str] | None = None,
     config: str | Path | None = None,
 ) -> AdviceReport:
     """Return evidence and conditional alternatives without executing source."""
+    selected = tuple(
+        sorted(
+            BUILTIN_ADVISORIES if advisories is None else advisories,
+            key=lambda item: item.code,
+        )
+    )
+    if len({item.code for item in selected}) != len(selected):
+        raise ValueError("Duplicate advisory identifiers")
     selection = select_sources(
         paths,
         source_roots=source_roots,
@@ -68,7 +114,10 @@ def advise(
                 file.path,
                 file.diagnostics,
                 tuple(
-                    sorted(_assess(file), key=lambda item: item.observation.span.start)
+                    sorted(
+                        _evaluate_advisories(file, selected),
+                        key=lambda item: item.observation.span.start,
+                    )
                 ),
             )
             for file in AnalysisSession(selection).files()
@@ -76,10 +125,39 @@ def advise(
     )
 
 
-def _assess(file: SourceContext) -> Iterator[Assessment]:
-    tree = file.tree
-    if tree is None:
+def _evaluate_advisories(
+    file: SourceContext, advisories: tuple[Advisory, ...]
+) -> Iterator[Assessment]:
+    if file.diagnostics:
         return
+    for advisory in advisories:
+        try:
+            context = AdvisoryContext(file, advisory.requires)
+            for assessment in advisory.evaluate(context):
+                if (
+                    not isinstance(assessment, Assessment)
+                    or assessment.code != advisory.code
+                ):
+                    raise ValueError(
+                        f"Expected an Assessment with code {advisory.code}"
+                    )
+                span = assessment.observation.span
+                if span.start > span.end or any(
+                    file.position(point.line, point.byte_column) != point
+                    for point in (span.start, span.end)
+                ):
+                    raise ValueError("Observation span lies outside the source")
+                yield assessment
+        except Exception as error:
+            raise AdvisoryError(
+                f"{advisory.code} failed on {file.path}: {error}"
+            ) from error
+
+
+def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
+    file = context._source
+    tree = file._session_tree
+    assert tree is not None
     for node in ast.walk(tree):
         if not isinstance(node, ast.For) or not isinstance(node.iter, ast.ListComp):
             continue
@@ -161,3 +239,6 @@ def _eager_loop(file: SourceContext, loop: ast.For) -> Assessment:
             ("order", "early-exit", "retention"),
         ),
     )
+
+
+BUILTIN_ADVISORIES = (Advisory("PCH201", _assess, requires=frozenset({"tree"})),)

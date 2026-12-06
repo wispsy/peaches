@@ -3,7 +3,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from peaches import Certainty, advise, lint
+from peaches import (
+    BUILTIN_ADVISORIES,
+    Advisory,
+    AdvisoryError,
+    Assessment,
+    Certainty,
+    Observation,
+    advise,
+    lint,
+)
 from peaches.analysis import analyse_source
 
 
@@ -76,3 +85,54 @@ async def transform(source):
         self.assertTrue(negative.path.endswith("/negative.py"))
         self.assertFalse(negative.assessments)
         self.assertFalse(negative.diagnostics)
+
+    def test_registered_advisories_share_facts_and_receive_isolated_trees(self):
+        indexes = []
+
+        def evaluate(code):
+            def inspect(context):
+                indexes.append(context.bindings)
+                tree = context.tree
+                observation = Observation(
+                    "Found a loop.", context.span(tree.body[0].iter)
+                )
+                tree.body.clear()
+                yield Assessment(code, observation)
+
+            return inspect
+
+        first = Advisory("EXAMPLE001", evaluate("EXAMPLE001"), {"tree", "bindings"})
+        second = Advisory("EXAMPLE002", evaluate("EXAMPLE002"), {"tree", "bindings"})
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text("for x in [y for y in z]: pass\n", encoding="utf-8")
+            with patch(
+                "peaches.analysis.deepcopy", side_effect=AssertionError("copied")
+            ):
+                self.assertEqual(advise(path).files[0].assessments[0].code, "PCH201")
+            report = advise(path, advisories=[second, *BUILTIN_ADVISORIES, first])
+            self.assertEqual(
+                [item.code for item in report.files[0].assessments],
+                ["EXAMPLE001", "EXAMPLE002", "PCH201"],
+            )
+            self.assertEqual(len(indexes), 2)
+            self.assertIs(indexes[0], indexes[1])
+            self.assertFalse(advise(path, advisories=[]).files[0].assessments)
+
+    def test_advisory_errors_include_code_and_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text("for x in [y for y in z]: pass\n", encoding="utf-8")
+            advisory = Advisory("EXAMPLE001", lambda context: context.tree)
+            with self.assertRaisesRegex(ValueError, "Duplicate advisory identifiers"):
+                advise(path, advisories=[advisory, advisory])
+            with self.assertRaisesRegex(
+                AdvisoryError, "EXAMPLE001.*loop.py.*declare the 'tree'"
+            ):
+                advise(path, advisories=[advisory])
+            with self.assertRaisesRegex(
+                AdvisoryError, "Expected an Assessment with code EXAMPLE001"
+            ):
+                advise(path, advisories=[Advisory("EXAMPLE001", lambda _: [None])])
+            path.write_text("return 1\n", encoding="utf-8")
+            self.assertFalse(advise(path, advisories=[advisory]).passed)

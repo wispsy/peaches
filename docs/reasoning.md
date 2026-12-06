@@ -78,3 +78,36 @@ errors. Reporting advice does not change the results of `lint` or `fix`.
 Run `peaches advise src` for readable evidence, trade-offs, and conditions.
 Use `peaches advise src --json` for the [advice report](reports.md#advice-reports).
 The command exits successfully when it reports only advice.
+
+## Register a Python advisory
+
+Pass trusted `Advisory` instances to `advise(..., advisories=...)` to select
+evaluators explicitly. The default selection is `BUILTIN_ADVISORIES`. An
+empty selection still reports syntax and compilation errors. Evaluators
+run only for valid source and must return `Assessment` objects with the
+registered code. Reports order results by source location, then code.
+Evaluator errors raise `AdvisoryError` with the code and file path.
+
+```python
+import ast
+
+from peaches import BUILTIN_ADVISORIES, Advisory, Assessment, Observation, advise
+
+
+def inspect_assertions(context):
+    for node in ast.walk(context.tree):
+        if isinstance(node, ast.Assert):
+            yield Assessment(
+                "EXAMPLE001",
+                Observation("Optimized Python omits this assertion.", context.span(node)),
+            )
+
+
+assertions = Advisory("EXAMPLE001", inspect_assertions, requires=frozenset({"tree"}))
+report = advise("src", advisories=[*BUILTIN_ADVISORIES, assertions])
+```
+
+`AdvisoryContext` uses the same declared analyses as `RuleContext` (`tree`,
+`tokens`, `imports`, `scope`, and `bindings`). Each public `tree` access
+returns an isolated snapshot. Immutable facts such as bindings can be
+shared by evaluators in the same run.
