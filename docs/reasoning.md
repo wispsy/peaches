@@ -42,3 +42,39 @@ def eager_list(span):
         ),),
     )
 ```
+
+## Eager list construction in a loop
+
+`peaches.advise(paths)` reports `PCH201` when a synchronous `for` loop
+uses a list comprehension directly as its iterable.
+
+```python
+for record in [parse(line) for line in lines]:
+    process(record)
+```
+
+The list is built before the body runs. A generator could produce records
+on demand and reduce the memory needed for the list. Review how calls to
+`parse` and `process` interact, when exceptions must surface, and whether
+an early exit may skip later calls. Speed and peak memory on a particular
+workload require measurement. The assessment includes no source edit.
+
+```python
+from peaches import advise
+
+report = advise("src")
+for file in report.files:
+    for assessment in file.assessments:
+        print(file.path, assessment.code, assessment.recommendation)
+```
+
+The advisory currently covers direct iteration. Expressions containing
+async comprehensions or `await` are skipped. A collection assigned to a
+name and consumed elsewhere requires usage analysis. `advise` uses the
+common source selection and target grammar, and tracks syntax and
+compilation errors in `report.files`. `report.passed` reflects these
+errors. Reporting advice does not change the results of `lint` or `fix`.
+
+Run `peaches advise src` for readable evidence, trade-offs, and conditions.
+Use `peaches advise src --json` for the [advice report](reports.md#advice-reports).
+The command exits successfully when it reports only advice.
