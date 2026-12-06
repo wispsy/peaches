@@ -117,6 +117,23 @@ ends when the report returns. The memory column uses a separate
 during analysis. On this fixture, peak traced allocations for architecture
 fell by about 95%.
 
+### Case study: retain import facts instead of source contexts
+
+The original graph builder kept a source context for each module while it
+resolved imports. Each context carried its source and syntax tree. The
+shared session yields one context at a time, and graph construction keeps
+module identities, import sites, and guard coordinates for the resolution
+pass. This lets the larger per-source data become collectible as that pass
+advances to the next file.
+
+On the 62-file default architecture workload above, peak traced Python
+allocations fell from 9.98 MiB to 0.54 MiB (94.6%). Median analysis time fell
+from 109.2 ms to 75.8 ms (30.6%). Matching reports checked that the
+change preserved graph and policy output. The memory result represents
+`tracemalloc` measurements and the timings exclude process startup.
+The lint workloads, which already processed contexts per file, stayed near
+their baseline.
+
 ```sh
 baseline=$(mktemp -d)
 git archive v0.2.0a3 src | tar -x -C "$baseline"
@@ -149,3 +166,14 @@ Both 0.4.0 artifacts passed strict metadata checks and all 37 tests in
 clean macOS installations on Python 3.14.7. The package qualification
 also exercises the installed `peaches advise` entry point. GitHub Actions
 qualifies both artifacts on the supported Linux, macOS, and Windows matrix.
+
+## Reasoning qualification in 0.4.1
+
+The reviewed `0.4.0` commit `4df5828` builds a set of assumption IDs before
+validating references. Both newly built artifacts from that revision passed
+all 37 tests and reported PCH201 from the installed CLI on macOS arm64 and
+Python 3.14.7. The `0.4.1` tests cover dangling alternative preconditions and
+recommendations that omit a required condition. Packaging qualification
+compares the installed console script's advice report with the schema-1
+fixture. `symtable` fixtures qualify supported binding ownership on Python
+3.12 and 3.14, and advisory tests check AST isolation for external evaluators.
