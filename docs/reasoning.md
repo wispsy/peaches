@@ -57,7 +57,16 @@ The list is built before the body runs. A generator could produce records
 on demand and reduce the memory needed for the list. Review how calls to
 `parse` and `process` interact, when exceptions must surface, and whether
 an early exit may skip later calls. Speed and peak memory on a particular
-workload require measurement. The assessment includes no source edit.
+workload require measurement. The assessment includes keeping the list
+comprehension as an alternative and offers no source edit.
+
+When the source contains a `break` targeting the loop or a `return` in its
+body, the recommendation describes when to keep eager evaluation. A `raise`
+can interrupt iteration if it propagates. The advisory also points to producer
+calls, a spelling shared with the first iterable, and `append` or `add` calls
+that mention the loop target. These source sites help guide review of effects,
+binding, and retention. A single comprehension clause over an unstarred tuple
+literal gives a static upper bound on the number of items produced.
 
 ```python
 from peaches import advise
@@ -78,3 +87,36 @@ errors. Reporting advice does not change the results of `lint` or `fix`.
 Run `peaches advise src` for readable evidence, trade-offs, and conditions.
 Use `peaches advise src --json` for the [advice report](reports.md#advice-reports).
 The command exits successfully when it reports only advice.
+
+## Register a Python advisory
+
+Pass trusted `Advisory` instances to `advise(..., advisories=...)` to select
+evaluators explicitly. The default selection is `BUILTIN_ADVISORIES`. An
+empty selection still reports syntax and compilation errors. Evaluators
+run only for valid source and must return `Assessment` objects with the
+registered code. Reports order results by source location, then code.
+Evaluator errors raise `AdvisoryError` with the code and file path.
+
+```python
+import ast
+
+from peaches import BUILTIN_ADVISORIES, Advisory, Assessment, Observation, advise
+
+
+def inspect_assertions(context):
+    for node in ast.walk(context.tree):
+        if isinstance(node, ast.Assert):
+            yield Assessment(
+                "EXAMPLE001",
+                Observation("Optimized Python omits this assertion.", context.span(node)),
+            )
+
+
+assertions = Advisory("EXAMPLE001", inspect_assertions, requires=frozenset({"tree"}))
+report = advise("src", advisories=[*BUILTIN_ADVISORIES, assertions])
+```
+
+`AdvisoryContext` uses the same declared analyses as `RuleContext` (`tree`,
+`tokens`, `imports`, `scope`, and `bindings`). Each public `tree` access
+returns an isolated snapshot. Immutable facts such as bindings can be
+shared by evaluators in the same run.

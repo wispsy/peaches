@@ -2,17 +2,33 @@
 
 import ast
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
+from typing import ClassVar, Literal
 
 from parse_py3 import ImportSite, ParseResult, Position, Span, Token, parse
 
 from .bindings import BindingIndex, LocatedNode, index_bindings
 from .diagnostics import Diagnostic
 from .discovery import SourceSelection, source_paths
+
+Analysis = Literal["tree", "tokens", "imports", "scope", "bindings"]
+_ANALYSES = frozenset(("tree", "tokens", "imports", "scope", "bindings"))
+_ANALYSIS_ID = r"[A-Z][A-Z0-9_-]*[0-9][A-Z0-9_-]*"
+_ANALYSIS_CODE = re.compile(_ANALYSIS_ID)
+
+
+def _analysis_requirements(
+    requires: Iterable[Analysis], consumer: str
+) -> frozenset[Analysis]:
+    needed = frozenset(requires)
+    if unknown := needed - _ANALYSES:
+        raise ValueError(f"Unknown analyses for {consumer}: {sorted(unknown)}")
+    return needed
+
 
 _IMPORT_GUARDS = (
     ast.If,
@@ -112,7 +128,12 @@ class SourceContext:
 
     @property
     def tree(self) -> ast.Module | None:
-        return deepcopy(self._parsed.tree)
+        return deepcopy(self._session_tree)
+
+    @property
+    def _session_tree(self) -> ast.Module | None:
+        """Give built-in analysis access to the session AST for read-only use."""
+        return self._parsed.tree
 
     def has_same_syntax(self, other: "SourceContext") -> bool:
         return ast.dump(self._parsed.tree) == ast.dump(other._parsed.tree)
@@ -191,6 +212,69 @@ class SourceContext:
             tuple(visitor.declarations),
             tuple(visitor.children),
         )
+
+
+@dataclass(frozen=True)
+class _AnalysisContext:
+    _source: SourceContext
+    _requires: frozenset[Analysis]
+    _consumer: ClassVar[str]
+    _error_type: ClassVar[type[RuntimeError]]
+
+    @property
+    def source(self) -> str:
+        return self._source.source
+
+    @property
+    def path(self) -> str:
+        return self._source.path
+
+    @property
+    def lines(self) -> tuple[str, ...]:
+        return self._source.lines
+
+    def span(self, node: ast.stmt | ast.expr) -> Span:
+        return self._source.span(node)
+
+    def position(self, line: int, byte_column: int):
+        return self._source.position(line, byte_column)
+
+    def _require(self, name: Analysis) -> None:
+        if name not in self._requires:
+            raise self._error_type(
+                f"{self._consumer} must declare the {name!r} analysis"
+            )
+
+    @property
+    def tree(self) -> ast.Module:
+        self._require("tree")
+        tree = self._source.tree
+        assert tree is not None
+        return tree
+
+    @property
+    def tokens(self) -> tuple[Token, ...]:
+        self._require("tokens")
+        return self._source.tokens
+
+    @property
+    def imports(self) -> tuple[ImportSite, ...]:
+        self._require("imports")
+        return self._source.imports
+
+    @property
+    def scope(self) -> LexicalScope:
+        self._require("scope")
+        scope = self._source.scope
+        assert scope is not None
+        return scope
+
+    @property
+    def bindings(self) -> BindingIndex:
+        self._require("bindings")
+        bindings = self._source.bindings
+        assert bindings is not None
+        return bindings
 
 
 class _ScopeVisitor(ast.NodeVisitor):

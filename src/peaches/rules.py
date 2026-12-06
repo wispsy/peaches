@@ -1,32 +1,33 @@
 """Explicit registration and evaluation of trusted Python rules."""
 
-import ast
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from importlib import import_module
 from pathlib import Path
-from typing import Literal
 
-from parse_py3 import ImportSite, Position, Span, Token
+from parse_py3 import Position, Span
 
-from .analysis import AnalysisSession, LexicalScope, SourceContext
-from .bindings import BindingIndex
+from .analysis import (
+    _ANALYSIS_CODE,
+    _ANALYSIS_ID,
+    Analysis,
+    AnalysisSession,
+    SourceContext,
+    _analysis_requirements,
+    _AnalysisContext,
+)
 from .checker import ProjectReport, file_report
 from .diagnostics import Category, Diagnostic, RelatedLocation, Severity, SourceEdit
 from .discovery import SourceSelection, configured_strings, select_sources
 
-Analysis = Literal["tree", "tokens", "imports", "scope", "bindings"]
-_ANALYSES = frozenset(("tree", "tokens", "imports", "scope", "bindings"))
 _SEVERITIES = frozenset(("error", "warning", "info"))
 _CATEGORIES = frozenset(
     ("syntax", "compatibility", "correctness", "style", "architecture")
 )
-_RULE_ID = r"[A-Z][A-Z0-9_-]*[0-9][A-Z0-9_-]*"
-_RULE_CODE = re.compile(_RULE_ID)
 _INLINE_IGNORE = re.compile(
-    rf"# peaches:[ \t]*ignore\[[ \t]*({_RULE_ID}(?:[ \t]*,[ \t]*{_RULE_ID})*)[ \t]*\][ \t]*"
+    rf"# peaches:[ \t]*ignore\[[ \t]*({_ANALYSIS_ID}(?:[ \t]*,[ \t]*{_ANALYSIS_ID})*)[ \t]*\][ \t]*"
 )
 
 
@@ -45,58 +46,9 @@ class Finding:
 
 
 @dataclass(frozen=True)
-class RuleContext:
-    _source: SourceContext
-    _requires: frozenset[Analysis]
-
-    @property
-    def source(self) -> str:
-        return self._source.source
-
-    @property
-    def path(self) -> str:
-        return self._source.path
-
-    @property
-    def lines(self) -> tuple[str, ...]:
-        return self._source.lines
-
-    def span(self, node: ast.stmt | ast.expr) -> Span:
-        return self._source.span(node)
-
-    def position(self, line: int, byte_column: int):
-        return self._source.position(line, byte_column)
-
-    def _require(self, name: Analysis) -> None:
-        if name not in self._requires:
-            raise RuleError(f"Rule must declare the {name!r} analysis")
-
-    @property
-    def tree(self) -> ast.Module:
-        self._require("tree")
-        return self._source.tree
-
-    @property
-    def tokens(self) -> tuple[Token, ...]:
-        self._require("tokens")
-        return self._source.tokens
-
-    @property
-    def imports(self) -> tuple[ImportSite, ...]:
-        self._require("imports")
-        return self._source.imports
-
-    @property
-    def scope(self) -> LexicalScope:
-        self._require("scope")
-        return self._source.scope
-
-    @property
-    def bindings(self) -> BindingIndex:
-        self._require("bindings")
-        bindings = self._source.bindings
-        assert bindings is not None
-        return bindings
+class RuleContext(_AnalysisContext):
+    _consumer = "Rule"
+    _error_type = RuleError
 
 
 @dataclass(frozen=True)
@@ -108,18 +60,15 @@ class Rule:
     requires: frozenset[Analysis] = frozenset()
 
     def __post_init__(self):
-        if not _RULE_CODE.fullmatch(self.code):
+        if not _ANALYSIS_CODE.fullmatch(self.code):
             raise ValueError(f"Invalid rule identifier: {self.code!r}")
         if not callable(self.evaluate):
             raise TypeError(f"Expected a callable for rule {self.code}")
         if self.severity not in _SEVERITIES or self.category not in _CATEGORIES:
             raise ValueError(f"Invalid severity or category for rule {self.code}")
-        needed = frozenset(self.requires)
-        if needed - _ANALYSES:
-            raise ValueError(
-                f"Unknown analyses for rule {self.code}: {sorted(needed - _ANALYSES)}"
-            )
-        object.__setattr__(self, "requires", needed)
+        object.__setattr__(
+            self, "requires", _analysis_requirements(self.requires, f"rule {self.code}")
+        )
 
 
 def load_rule(reference: str) -> Rule:
@@ -156,7 +105,7 @@ def _configured_rules(rules: Iterable[Rule] | None, settings: dict) -> tuple[Rul
         raise ValueError("Duplicate rule identifiers in lint.select")
     severity = settings.get("severity", {})
     if not isinstance(severity, dict) or any(
-        not _RULE_CODE.fullmatch(code)
+        not _ANALYSIS_CODE.fullmatch(code)
         or not isinstance(value, str)
         or value not in _SEVERITIES
         for code, value in severity.items()
@@ -174,7 +123,7 @@ def _configured_rules(rules: Iterable[Rule] | None, settings: dict) -> tuple[Rul
 
 def _ignored_codes(value: object, name: str) -> frozenset[str]:
     codes = configured_strings(value, name)
-    if any(not _RULE_CODE.fullmatch(code) for code in codes):
+    if any(not _ANALYSIS_CODE.fullmatch(code) for code in codes):
         raise ValueError(f"Expected {name} to contain valid rule identifiers")
     return frozenset(codes)
 

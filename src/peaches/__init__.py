@@ -1,6 +1,15 @@
 """Programmable Python source verification."""
 
-from .advice import AdviceReport, FileAdvice, advise
+from .advice import (
+    BUILTIN_ADVISORIES,
+    AdviceReport,
+    Advisory,
+    AdvisoryContext,
+    AdvisoryError,
+    FileAdvice,
+    advise,
+)
+from .analysis import Analysis
 from .assessment import (
     Alternative,
     Assessment,
@@ -26,9 +35,14 @@ from .policy import (
 from .rules import Finding, Rule, RuleContext, RuleError, lint
 
 __all__ = [
+    "BUILTIN_ADVISORIES",
     "BUILTIN_RULES",
     "AdviceReport",
+    "Advisory",
+    "AdvisoryContext",
+    "AdvisoryError",
     "Alternative",
+    "Analysis",
     "ArchitecturePolicy",
     "Assessment",
     "Assumption",

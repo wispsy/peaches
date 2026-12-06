@@ -3,7 +3,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from peaches import Certainty, advise, lint
+from peaches import (
+    BUILTIN_ADVISORIES,
+    Advisory,
+    AdvisoryError,
+    Assessment,
+    Certainty,
+    Observation,
+    advise,
+    lint,
+)
 from peaches.analysis import analyse_source
 
 
@@ -39,11 +48,55 @@ for item in [n for n in range(10)]:
         prefix = "    for entrée in "
         self.assertEqual(first.observation.span.start.byte_column, len(prefix.encode()))
         self.assertEqual(first.consequences[0].certainty, Certainty.ESTABLISHED)
-        (alternative,) = first.alternatives
+        alternative, eager = first.alternatives
         self.assertEqual(alternative.advantages[0].certainty, Certainty.INFERRED)
         self.assertEqual(alternative.disadvantages[0].certainty, Certainty.UNKNOWN)
         self.assertFalse(alternative.edits)
         self.assertEqual(first.recommendation.when, alternative.preconditions)
+        self.assertEqual(eager.id, "eager")
+        self.assertEqual(last.recommendation.alternative, "eager")
+        self.assertEqual(last.recommendation.when, ("eager-required",))
+
+    def test_pch201_records_syntax_without_assuming_effects_or_reachability(self):
+        source = """\
+def collect(values):
+    for x in [parse(v) for v in values]:
+        for y in values:
+            break
+        def nested():
+            return x
+        try:
+            cache.append(x)
+            raise ValueError
+        except ValueError:
+            pass
+    for x in [v for v in (1, 2) if v]:
+        while flag:
+            pass
+        else:
+            break
+    for x in [v for v in (*values,)]:
+        return x
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text(source, encoding="utf-8")
+            first, second, third = advise(path).files[0].assessments
+        details = {item.id: item for item in first.evidence}
+        self.assertEqual(
+            set(details),
+            {"list", "loop", "raise", "producer-call", "shared-name", "retention-call"},
+        )
+        self.assertIn("if the exception propagates", details["raise"].statement)
+        self.assertEqual(details["retention-call"].span.start.line, 8)
+        self.assertEqual(first.recommendation.alternative, "generator")
+        details = {item.id: item for item in second.evidence}
+        self.assertEqual(details["break"].span.start.line, 16)
+        self.assertIn("at 2", details["literal-bound"].statement)
+        self.assertEqual(second.recommendation.alternative, "eager")
+        self.assertEqual(
+            {item.id for item in third.evidence}, {"list", "loop", "return"}
+        )
 
     def test_skips_non_candidates_and_shares_discovery_and_errors(self):
         source = """\
@@ -76,3 +129,54 @@ async def transform(source):
         self.assertTrue(negative.path.endswith("/negative.py"))
         self.assertFalse(negative.assessments)
         self.assertFalse(negative.diagnostics)
+
+    def test_registered_advisories_share_facts_and_receive_isolated_trees(self):
+        indexes = []
+
+        def evaluate(code):
+            def inspect(context):
+                indexes.append(context.bindings)
+                tree = context.tree
+                observation = Observation(
+                    "Found a loop.", context.span(tree.body[0].iter)
+                )
+                tree.body.clear()
+                yield Assessment(code, observation)
+
+            return inspect
+
+        first = Advisory("EXAMPLE001", evaluate("EXAMPLE001"), {"tree", "bindings"})
+        second = Advisory("EXAMPLE002", evaluate("EXAMPLE002"), {"tree", "bindings"})
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text("for x in [y for y in z]: pass\n", encoding="utf-8")
+            with patch(
+                "peaches.analysis.deepcopy", side_effect=AssertionError("copied")
+            ):
+                self.assertEqual(advise(path).files[0].assessments[0].code, "PCH201")
+            report = advise(path, advisories=[second, *BUILTIN_ADVISORIES, first])
+            self.assertEqual(
+                [item.code for item in report.files[0].assessments],
+                ["EXAMPLE001", "EXAMPLE002", "PCH201"],
+            )
+            self.assertEqual(len(indexes), 2)
+            self.assertIs(indexes[0], indexes[1])
+            self.assertFalse(advise(path, advisories=[]).files[0].assessments)
+
+    def test_advisory_errors_include_code_and_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text("for x in [y for y in z]: pass\n", encoding="utf-8")
+            advisory = Advisory("EXAMPLE001", lambda context: context.tree)
+            with self.assertRaisesRegex(ValueError, "Duplicate advisory identifiers"):
+                advise(path, advisories=[advisory, advisory])
+            with self.assertRaisesRegex(
+                AdvisoryError, "EXAMPLE001.*loop.py.*declare the 'tree'"
+            ):
+                advise(path, advisories=[advisory])
+            with self.assertRaisesRegex(
+                AdvisoryError, "Expected an Assessment with code EXAMPLE001"
+            ):
+                advise(path, advisories=[Advisory("EXAMPLE001", lambda _: [None])])
+            path.write_text("return 1\n", encoding="utf-8")
+            self.assertFalse(advise(path, advisories=[advisory]).passed)

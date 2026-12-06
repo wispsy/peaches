@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 
-from .advice import AdviceReport, advise
+from .advice import AdviceReport, AdvisoryError, advise
 from .builtins import BUILTIN_RULES
 from .checker import check
 from .discovery import target_minor
@@ -96,7 +96,7 @@ def main(argv=None) -> int:
             result = advise(args.paths or None, **options)
         else:
             result = check(args.paths or None, **options)
-    except (OSError, RuleError, ValueError) as error:
+    except (OSError, AdvisoryError, RuleError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 2
     if args.json or args.json_schema:
