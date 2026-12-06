@@ -31,7 +31,12 @@ class AssessmentTests(unittest.TestCase):
             ),
             assumptions=(Assumption("single-pass", "The result is consumed once"),),
             inferences=(
-                Claim("Consumption may be lazy", Certainty.INFERRED, ("syntax",)),
+                Claim(
+                    "Consumption may be lazy",
+                    Certainty.INFERRED,
+                    ("syntax",),
+                    ("single-pass",),
+                ),
             ),
             consequences=(
                 Claim("Allocates a list", Certainty.ESTABLISHED, ("syntax",)),
@@ -82,3 +87,21 @@ class AssessmentTests(unittest.TestCase):
                 replace(self.assessment, recommendation=recommendation)
         with self.assertRaisesRegex(ValueError, "nonempty and unique"):
             replace(self.assessment, evidence=self.assessment.evidence * 2)
+
+    def test_recommendations_cover_known_alternative_preconditions(self):
+        with self.assertRaisesRegex(ValueError, "Unknown precondition"):
+            replace(
+                self.assessment,
+                alternatives=(
+                    Alternative("lazy", "Stream", preconditions=("missing",)),
+                ),
+            )
+        with self.assertRaisesRegex(ValueError, "cover all alternative preconditions"):
+            replace(
+                self.assessment,
+                assumptions=(
+                    *self.assessment.assumptions,
+                    Assumption("order", "Order is safe"),
+                ),
+                recommendation=Recommendation("Stream", "lazy", ("order",)),
+            )
