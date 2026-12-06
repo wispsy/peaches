@@ -10,7 +10,7 @@ from time import monotonic
 from typing import BinaryIO
 
 from .._process import run_process
-from .contracts import TestEvent, TestReport, _TestRequest
+from .contracts import Backend, TestEvent, TestReport, _TestRequest
 
 _OUTPUT_LIMIT = 1024 * 1024
 
@@ -26,6 +26,7 @@ def _output(file: BinaryIO) -> tuple[str, bool]:
 def run_tests(
     directory: str | Path = "tests",
     *,
+    backend: Backend = "unittest",
     pattern: str = "test*.py",
     top_level_directory: str | Path | None = None,
     select: Iterable[str] | str = (),
@@ -33,7 +34,9 @@ def run_tests(
     timeout: float = 60.0,
     on_event: Callable[[TestEvent], None] | None = None,
 ) -> TestReport:
-    """Discover or execute trusted unittest tests in a separate interpreter."""
+    """Discover or execute trusted Python tests in a separate interpreter."""
+    if backend not in ("unittest", "native"):
+        raise ValueError(f"Unknown test backend: {backend!r}")
     start = Path(directory).resolve()
     if not start.is_dir():
         raise ValueError(f"Test directory does not exist: {directory}")
@@ -49,7 +52,7 @@ def run_tests(
     selection = (select,) if isinstance(select, str) else tuple(select)
     if not pattern or any(not item for item in selection):
         raise ValueError("Test discovery and selection patterns must be nonempty")
-    request = _TestRequest(str(start), str(top), pattern, selection, list_only)
+    request = _TestRequest(str(start), str(top), pattern, selection, list_only, backend)
     events: list[TestEvent] = []
     started = monotonic()
     with tempfile.TemporaryDirectory(prefix="peaches-test-") as temporary:

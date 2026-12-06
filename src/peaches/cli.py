@@ -62,7 +62,7 @@ def main(argv=None) -> int:
             help="Emit the selected JSON schema",
         )
     configure_test_command(
-        commands.add_parser("test", help="Discover or run trusted unittest tests")
+        commands.add_parser("test", help="Discover or run trusted Python tests")
     )
     args = parser.parse_args(argv)
     if args.command == "test":

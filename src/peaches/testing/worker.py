@@ -11,6 +11,7 @@ from pathlib import Path
 from time import monotonic
 
 from .contracts import Outcome, TestEvent, _TestRequest
+from .native import _collect_native
 
 _OUTCOME_PRIORITY = {
     "passed": 0,
@@ -113,21 +114,31 @@ class _RecordingResult(unittest.TestResult):
 
 
 def _run(request: _TestRequest, emit: Callable[[TestEvent], None]):
-    loader = unittest.TestLoader()
-    suite = loader.discover(
-        request.directory,
-        pattern=request.pattern,
-        top_level_dir=request.top_level_directory,
-    )
-    if loader.errors:
-        emit(TestEvent("run_error", detail="\n".join(loader.errors)))
-        return
+    if request.backend == "native":
+        suite = _collect_native(
+            request.directory,
+            request.top_level_directory or request.directory,
+            request.pattern,
+        )
+    else:
+        loader = unittest.TestLoader()
+        suite = loader.discover(
+            request.directory,
+            pattern=request.pattern,
+            top_level_dir=request.top_level_directory,
+        )
+        if loader.errors:
+            emit(TestEvent("run_error", detail="\n".join(loader.errors)))
+            return
 
     selected = [
         case
         for case in _cases(suite)
         if not request.select
-        or any(fnmatchcase(case.id(), pattern) for pattern in request.select)
+        or any(
+            case.id() == pattern or fnmatchcase(case.id(), pattern)
+            for pattern in request.select
+        )
     ]
     for case in selected:
         emit(TestEvent("discovered", case.id()))
