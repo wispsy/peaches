@@ -1,5 +1,16 @@
 """Programmable Python source verification."""
 
+from .advice import AdviceReport, FileAdvice, advise
+from .assessment import (
+    Alternative,
+    Assessment,
+    Assumption,
+    Certainty,
+    Claim,
+    Evidence,
+    Observation,
+    Recommendation,
+)
 from .bindings import Binding, BindingIndex, BindingScope, Declaration
 from .builtins import BUILTIN_RULES
 from .checker import FileReport, ProjectReport, check
@@ -16,26 +27,37 @@ from .rules import Finding, Rule, RuleContext, RuleError, lint
 
 __all__ = [
     "BUILTIN_RULES",
+    "AdviceReport",
+    "Alternative",
     "ArchitecturePolicy",
+    "Assessment",
+    "Assumption",
     "Binding",
     "BindingIndex",
     "BindingScope",
     "Boundary",
+    "Certainty",
+    "Claim",
     "Declaration",
     "Diagnostic",
     "EditError",
     "EditPlan",
+    "Evidence",
+    "FileAdvice",
     "FileReport",
     "Finding",
     "ImportEdge",
     "ImportGraph",
     "Module",
+    "Observation",
     "ProjectReport",
+    "Recommendation",
     "RelatedLocation",
     "Rule",
     "RuleContext",
     "RuleError",
     "SourceEdit",
+    "advise",
     "build_import_graph",
     "check",
     "check_architecture",
