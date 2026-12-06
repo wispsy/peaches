@@ -3,7 +3,6 @@
 import argparse
 import json
 import sys
-from dataclasses import asdict
 
 from .checker import check
 from .discovery import target_minor
@@ -26,7 +25,14 @@ def main(argv=None) -> int:
         command.add_argument(
             "--target-version", help="Approximate Python grammar, e.g. 3.12"
         )
-        command.add_argument("--json", action="store_true", help="Emit schema-1 JSON")
+        output = command.add_mutually_exclusive_group()
+        output.add_argument("--json", action="store_true", help="Emit schema-1 JSON")
+        output.add_argument(
+            "--json-schema",
+            type=int,
+            choices=(1, 2),
+            help="Emit the selected JSON schema",
+        )
     args = parser.parse_args(argv)
     try:
         result = check(
@@ -41,12 +47,8 @@ def main(argv=None) -> int:
     except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 2
-    if args.json:
-        payload = {
-            "schema": 1,
-            "passed": result.passed,
-            "files": asdict(result)["files"],
-        }
+    if args.json or args.json_schema:
+        payload = result.to_dict(schema=args.json_schema or 1)
         sys.stdout.buffer.write(
             (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
         )

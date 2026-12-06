@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "passed": false,
+  "files": [
+    {
+      "path": "a.pyi",
+      "diagnostics": [],
+      "imports": []
+    },
+    {
+      "path": "b.py",
+      "diagnostics": [
+        {
+          "code": "PY001",
+          "message": "'return' outside function",
+          "span": {
+            "start": {
+              "line": 1,
+              "byte_column": 8,
+              "byte_offset": 8
+            },
+            "end": {
+              "line": 1,
+              "byte_column": 16,
+              "byte_offset": 16
+            }
+          }
+        }
+      ],
+      "imports": []
+    }
+  ]
+}

@@ -2,11 +2,12 @@
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from parse_py3 import Diagnostic, ImportSite, Position, Span, parse_file
+from parse_py3 import ImportSite, Position, Span, parse_file
 
+from .diagnostics import Diagnostic
 from .discovery import select_sources, source_paths
 
 
@@ -23,7 +24,24 @@ class ProjectReport:
 
     @property
     def passed(self) -> bool:
-        return all(not report.diagnostics for report in self.files)
+        return all(
+            diagnostic.severity != "error"
+            for report in self.files
+            for diagnostic in report.diagnostics
+        )
+
+    def to_dict(self, *, schema: int = 2) -> dict:
+        """Serialize this report with an explicit wire schema."""
+        if schema not in (1, 2):
+            raise ValueError(f"Unsupported report schema: {schema}")
+        files = asdict(self)["files"]
+        if schema == 1:
+            for file in files:
+                file["diagnostics"] = tuple(
+                    {key: item[key] for key in ("code", "message", "span")}
+                    for item in file["diagnostics"]
+                )
+        return {"schema": schema, "passed": self.passed, "files": files}
 
 
 def _compile_span(source: str, error: SyntaxError) -> Span:
@@ -45,19 +63,20 @@ def _compile_span(source: str, error: SyntaxError) -> Span:
 def _analyse(path: Path, feature_version: int | None):
     parsed = parse_file(path, feature_version=feature_version)
     if parsed.tree is None:
-        if feature_version is None:
-            return parsed
-        diagnostics = tuple(
-            replace(
-                item,
-                code="PY003",
-                message=f"Python 3.{feature_version} grammar: {item.message}",
-            )
-            if item.code == "PY001"
-            else item
-            for item in parsed.diagnostics
-        )
-        return replace(parsed, diagnostics=diagnostics)
+        diagnostics = []
+        for item in parsed.diagnostics:
+            if feature_version is not None and item.code == "PY001":
+                diagnostic = Diagnostic(
+                    "PY003",
+                    f"Python 3.{feature_version} grammar: {item.message}",
+                    item.span,
+                    category="compatibility",
+                    explanation="The host parser rejected this source in its approximate target grammar.",
+                )
+            else:
+                diagnostic = Diagnostic(item.code, item.message, item.span)
+            diagnostics.append(diagnostic)
+        return replace(parsed, diagnostics=tuple(diagnostics))
     try:
         compile(parsed.tree, str(path), "exec", dont_inherit=True)
     except SyntaxError as error:

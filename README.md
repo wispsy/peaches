@@ -59,3 +59,6 @@ Target selection asks the host parser to approximate the chosen grammar.
 `PY003` means that approximation rejected the source. Compilation of a
 successfully parsed tree still runs on the host, and host compiler errors
 use `PY001`. For exact compatibility, run Peaches with the target interpreter.
+
+Use `--json-schema 2` for severity, categories, and diagnostic evidence.
+See the [report contract](docs/reports.md) for fields, coordinates and exit codes.
