@@ -187,3 +187,32 @@ Peaches suite and checks that the selection is nonempty and each selected
 test produces an outcome. The Linux, macOS, and Windows package matrix
 exercises discovery and filtering, module and class fixtures, subtests,
 JSON and live events, output isolation, timeout, and premature worker exit.
+
+## Evok qualification for native tests
+
+Use Evok at [`763bcc7`](https://github.com/wispsy/evok/tree/763bcc7473d1169e6a02705eeacd21a17f32c451)
+as the function-based test baseline. On macOS arm64, CPython 3.12.16 and
+3.14.7 both matched pytest 9.2.0 on all 74 Evok cases, including
+parameter IDs. The comparison also matched a deliberately failing case
+and verified that both runners finalized its yield fixture. The native
+environment contained Evok, Evok Build, and Peaches and their first-party
+requirements.
+
+The qualification script makes temporary copies of the snapshot. It
+converts the audited pytest imports, fixture decorators, parametrization,
+and exception assertions in the native copy. It verifies collection and
+results separately. Supply interpreters with the reference and native
+packages installed.
+
+```sh
+python scripts/qualify_evok.py "$evok_snapshot" \
+  --pytest-python "$reference_python" --native-python "$native_python"
+```
+
+The advisory pilot checked 52 Python files in `src`, `tests`, and
+`packages` with the Python 3.12 target. Lint selected `PCH001` and
+`PCH101` and reported two `PCH101` warnings in `src/evok/importer.py`.
+Advice produced no assessments, architecture passed for both package
+roots, and Ruff 0.17.4 reported zero findings. Evok's own workspace
+graph resolved the Evok Build dependency, and its workspace build
+produced a wheel and sdist for each distribution.
