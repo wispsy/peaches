@@ -90,23 +90,51 @@ def _module_index(
                 Module(name, directory, is_package=True, is_namespace=True)
             )
     index = {}
-    for name, candidates in concrete.items():
+    for name in sorted(
+        concrete.keys() | namespaces.keys(), key=lambda name: (name.count("."), name)
+    ):
+        candidates = concrete.get(name, set())
+        portions = namespaces.get(name, set())
+        parent, _, _ = name.rpartition(".")
+        if parent:
+            package_paths = {
+                _package_directory(item)
+                for item in index.get(parent, ())
+                if item.is_package
+            }
+            candidates = {
+                item for item in candidates if _import_directory(item) in package_paths
+            }
+            portions = {
+                item for item in portions if _import_directory(item) in package_paths
+            }
         runtime = {
             Path(item.path).with_suffix("")
             for item in candidates
             if Path(item.path).suffix == ".py"
         }
-        index[name] = tuple(
-            sorted(
-                item
-                for item in candidates
-                if Path(item.path).suffix != ".pyi"
-                or Path(item.path).with_suffix("") not in runtime
+        available = candidates or portions
+        if available:
+            index[name] = tuple(
+                sorted(
+                    item
+                    for item in available
+                    if Path(item.path).suffix != ".pyi"
+                    or Path(item.path).with_suffix("") not in runtime
+                )
             )
-        )
-    for name, candidates in namespaces.items():
-        index.setdefault(name, tuple(sorted(candidates)))
     return index
+
+
+def _package_directory(module: Module) -> Path:
+    path = Path(module.path).resolve()
+    return path if module.is_namespace else path.parent
+
+
+def _import_directory(module: Module) -> Path:
+    if module.is_package:
+        return _package_directory(module).parent
+    return Path(module.path).resolve().parent
 
 
 def _conditional_imports(tree: ast.Module | None) -> set[tuple[int, int]]:
