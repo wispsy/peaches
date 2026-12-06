@@ -2,7 +2,7 @@
 
 import ast
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from .analysis import AnalysisSession, SourceContext
@@ -38,6 +38,12 @@ class AdviceReport:
             for file in self.files
             for diagnostic in file.diagnostics
         )
+
+    def to_dict(self, *, schema: int = 1) -> dict:
+        """Serialize the versioned advice report."""
+        if schema != 1:
+            raise ValueError(f"Unsupported advice report schema: {schema}")
+        return {"schema": schema, "passed": self.passed, "files": asdict(self)["files"]}
 
 
 def advise(

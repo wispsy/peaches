@@ -1,9 +1,10 @@
-"""Check Python source or inspect its statically visible imports."""
+"""Check Python source, inspect imports, or assess implementation choices."""
 
 import argparse
 import json
 import sys
 
+from .advice import AdviceReport, advise
 from .builtins import BUILTIN_RULES
 from .checker import check
 from .discovery import target_minor
@@ -21,6 +22,7 @@ def main(argv=None) -> int:
         ("lint", "Run Python lint rules"),
         ("arch", "Check dependency boundaries and import cycles"),
         ("fix", "Preview or apply validated source edits"),
+        ("advise", "Assess implementation trade-offs"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("paths", nargs="*")
@@ -55,7 +57,7 @@ def main(argv=None) -> int:
         output.add_argument(
             "--json-schema",
             type=int,
-            choices=(1, 2),
+            choices=(1,) if name == "advise" else (1, 2),
             help="Emit the selected JSON schema",
         )
     args = parser.parse_args(argv)
@@ -90,6 +92,8 @@ def main(argv=None) -> int:
             result = lint(args.paths or None, rules=rules, **options)
         elif args.command == "arch":
             result = check_architecture(args.paths or None, **options)
+        elif args.command == "advise":
+            result = advise(args.paths or None, **options)
         else:
             result = check(args.paths or None, **options)
     except (OSError, RuleError, ValueError) as error:
@@ -129,6 +133,46 @@ def main(argv=None) -> int:
                         else ""
                     )
                     print(f"{file.path}:{site.span.start.line}: {prefix}import {names}")
+        if isinstance(result, AdviceReport):
+            _print_assessments(result)
         if args.command == "check" and result.passed:
             print(f"Checked {len(result.files)} Python file(s).")
     return 0 if result.passed else 1
+
+
+def _print_assessments(report: AdviceReport) -> None:
+    for file in report.files:
+        for assessment in file.assessments:
+            observation = assessment.observation
+            position = observation.span.start
+            print(
+                f"{file.path}:{position.line}:{position.byte_column + 1}: "
+                f"{assessment.code} {observation.statement} [advice]"
+            )
+            for evidence in assessment.evidence:
+                print(f"  Evidence ({evidence.certainty})  {evidence.statement}")
+            for claim in (*assessment.inferences, *assessment.consequences):
+                print(f"  {claim.certainty.capitalize()}  {claim.statement}")
+            assumptions = {item.id: item.statement for item in assessment.assumptions}
+            for alternative in assessment.alternatives:
+                print(f"  Alternative  {alternative.description}")
+                for label, claims in (
+                    ("Advantage", alternative.advantages),
+                    ("Disadvantage", alternative.disadvantages),
+                    ("Risk", alternative.risks),
+                ):
+                    for claim in claims:
+                        print(f"    {label} ({claim.certainty})  {claim.statement}")
+                for condition in alternative.preconditions:
+                    print(f"    Condition  {assumptions[condition]}")
+            recommendation = assessment.recommendation
+            if recommendation is not None:
+                print(f"  Recommendation  {recommendation.statement}")
+                alternative = next(
+                    item
+                    for item in assessment.alternatives
+                    if item.id == recommendation.alternative
+                )
+                for condition in recommendation.when:
+                    if condition not in alternative.preconditions:
+                        print(f"    When  {assumptions[condition]}")

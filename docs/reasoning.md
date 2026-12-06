@@ -74,3 +74,7 @@ name and consumed elsewhere requires usage analysis. `advise` uses the
 common source selection and target grammar, and tracks syntax and
 compilation errors in `report.files`. `report.passed` reflects these
 errors. Reporting advice does not change the results of `lint` or `fix`.
+
+Run `peaches advise src` for readable evidence, trade-offs, and conditions.
+Use `peaches advise src --json` for the [advice report](reports.md#advice-reports).
+The command exits successfully when it reports only advice.
