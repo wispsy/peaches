@@ -94,3 +94,31 @@ Both commands produced identical output and exit statuses across nine
 alternating pairs of fresh processes on macOS arm64 and CPython 3.14.7.
 The fixture exercises severity overrides, suppressions, and fix validation on
 a small project. The timings describe this workload on that interpreter.
+
+## Shared analysis session
+
+Compare `0.2.0a3` at `be701b3` with `0.3.0a1` on a generated project
+with 62 files, including guarded imports and nested comprehensions.
+The configured runs use a lint severity override and an architecture
+boundary. Report contents matched for every workload.
+
+| Workload | 0.2.0a3 time, median (range) | 0.3.0a1 time, median (range) | Peak Python allocations, before → after |
+| --- | ---: | ---: | ---: |
+| Cold `peaches --help` | 57.5 ms (55.5–71.6) | 57.5 ms (54.2–59.3) | |
+| Default lint | 75.1 ms (74.0–76.7) | 74.2 ms (72.8–80.3) | 1,045,284 → 1,045,172 B |
+| Configured lint | 75.8 ms (74.7–77.6) | 74.3 ms (73.3–75.5) | 1,046,861 → 1,047,152 B |
+| Default architecture | 109.2 ms (107.7–113.3) | 75.8 ms (75.2–77.1) | 10,465,760 → 564,320 B |
+| Configured architecture | 110.0 ms (106.7–206.5) | 74.2 ms (73.1–77.5) | 10,468,874 → 565,729 B |
+
+Timings use five alternating pairs of fresh processes on macOS arm64
+and CPython 3.14.7. Analysis timing starts after importing Peaches and
+ends when the report returns. The memory column uses a separate
+`tracemalloc` sample per revision and workload. It covers Python allocations
+during analysis. On this fixture, peak traced allocations for architecture
+fell by about 95%.
+
+```sh
+baseline=$(mktemp -d)
+git archive v0.2.0a3 src | tar -x -C "$baseline"
+uv run python scripts/qualify_session.py --baseline-src "$baseline/src"
+```

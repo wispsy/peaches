@@ -1,12 +1,38 @@
 import ast
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from peaches.analysis import analyse_source
+from peaches.analysis import AnalysisSession, analyse_source
+from peaches.discovery import select_sources
 
 
 class AnalysisTests(unittest.TestCase):
+    def test_session_reads_each_selected_file_once_and_only_on_iteration(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first = root / "a.py"
+            second = root / "b.py"
+            first.write_bytes(b"import math\n")
+            second.write_bytes(b"b = 1  \n")
+            session = AnalysisSession(select_sources([second, first, first]))
+            with patch(
+                "peaches.analysis.analyse_source", wraps=analyse_source
+            ) as parse:
+                files = session.files()
+                parse.assert_not_called()
+                context = next(files)
+                self.assertEqual(context.path, first.as_posix())
+                parse.assert_called_once()
+
+                ((path, raw, context),) = session.files_for_editing()
+                self.assertEqual(path, second)
+                self.assertEqual(raw, b"b = 1  \n")
+                self.assertEqual(context.source, raw.decode())
+                self.assertEqual(list(files), [])
+                self.assertEqual(parse.call_count, 2)
+
     def test_one_parse_for_encoding_tokens_tree_and_nested_scopes(self):
         raw = (
             "# coding: latin-1\r\n"

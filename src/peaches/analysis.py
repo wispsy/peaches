@@ -13,6 +13,18 @@ from parse_py3 import ImportSite, ParseResult, Position, Span, Token, parse
 from .diagnostics import Diagnostic
 from .discovery import SourceSelection, source_paths
 
+_IMPORT_GUARDS = (
+    ast.If,
+    ast.Match,
+    ast.Try,
+    ast.TryStar,
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.With,
+    ast.AsyncWith,
+)
+
 
 def _compile_span(source: str, error: SyntaxError) -> Span:
     lines = re.split(r"(?<=\n)|(?<=\r)(?!\n)", source)
@@ -100,6 +112,27 @@ class SourceContext:
     @property
     def tree(self) -> ast.Module | None:
         return deepcopy(self._parsed.tree)
+
+    def has_same_syntax(self, other: "SourceContext") -> bool:
+        return ast.dump(self._parsed.tree) == ast.dump(other._parsed.tree)
+
+    @cached_property
+    def conditional_imports(self) -> frozenset[tuple[int, int]]:
+        """Return the source coordinates of imports under a structural guard."""
+        tree = self._parsed.tree
+        if tree is None or not self.imports:
+            return frozenset()
+        positions = set()
+
+        def visit(node: ast.AST, guarded: bool) -> None:
+            if guarded and isinstance(node, (ast.Import, ast.ImportFrom)):
+                positions.add((node.lineno, node.col_offset))
+            nested_guard = guarded or isinstance(node, _IMPORT_GUARDS)
+            for child in ast.iter_child_nodes(node):
+                visit(child, nested_guard)
+
+        visit(tree, False)
+        return frozenset(positions)
 
     @cached_property
     def lines(self) -> tuple[str, ...]:
@@ -218,6 +251,27 @@ def analyse_source(
     return SourceContext(path.as_posix(), _analyse(source, path, feature_version))
 
 
-def analyse_files(selection: SourceSelection) -> Iterator[SourceContext]:
-    for path in sorted(source_paths(selection)):
-        yield analyse_source(path, path.read_bytes(), selection.feature_version)
+class AnalysisSession:
+    """Own one deterministic pass over the selected files."""
+
+    def __init__(self, selection: SourceSelection):
+        self.selection = selection
+        self._paths = self._ordered_paths()
+
+    def _ordered_paths(self) -> Iterator[Path]:
+        yield from sorted(source_paths(self.selection))
+
+    def _read(self, path: Path) -> tuple[bytes, SourceContext]:
+        raw = path.read_bytes()
+        return raw, analyse_source(path, raw, self.selection.feature_version)
+
+    def files(self) -> Iterator[SourceContext]:
+        """Yield contexts that consumers can drop after extracting their facts."""
+        for path in self._paths:
+            yield self._read(path)[1]
+
+    def files_for_editing(self) -> Iterator[tuple[Path, bytes, SourceContext]]:
+        """Yield the original bytes with their parsed context for edit validation."""
+        for path in self._paths:
+            raw, context = self._read(path)
+            yield path, raw, context

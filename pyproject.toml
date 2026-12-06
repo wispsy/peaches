@@ -1,6 +1,6 @@
 [project]
 name = "peaches"
-version = "0.2.0a3"
+version = "0.3.0a1"
 description = "Programmable syntax checks, linting, and architecture verification for Python"
 readme = "README.md"
 license = "MIT"

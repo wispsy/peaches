@@ -1,6 +1,5 @@
 """Validate source edits and apply them without in-place writes."""
 
-import ast
 import difflib
 import io
 import os
@@ -14,9 +13,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .analysis import SourceContext, analyse_source
+from .analysis import AnalysisSession, SourceContext, analyse_source
 from .diagnostics import Diagnostic, SourceEdit
-from .discovery import select_sources, source_paths
+from .discovery import select_sources
 from .rules import (
     InlineIgnore,
     LintPolicy,
@@ -225,7 +224,7 @@ def _candidate_source(
 
 
 def _require_unchanged_ast(file: SourceContext, revised: SourceContext) -> None:
-    if ast.dump(file.tree) != ast.dump(revised.tree):
+    if not file.has_same_syntax(revised):
         raise EditError(f"{file.path}: a safe edit would change the syntax tree")
 
 
@@ -345,9 +344,7 @@ def preview_fixes(
     )
     policy = LintPolicy.from_selection(selection, rules)
     plans = []
-    for path in sorted(source_paths(selection)):
-        raw = path.read_bytes()
-        file = analyse_source(path, raw, selection.feature_version)
+    for path, raw, file in AnalysisSession(selection).files_for_editing():
         _valid_source(file)
         ordered = policy.rules_for(file.path)
         inline = inline_ignores(file)

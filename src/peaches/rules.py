@@ -11,7 +11,7 @@ from typing import Literal
 
 from parse_py3 import ImportSite, Position, Span, Token
 
-from .analysis import LexicalScope, SourceContext, analyse_files
+from .analysis import AnalysisSession, LexicalScope, SourceContext
 from .checker import ProjectReport, file_report
 from .diagnostics import Category, Diagnostic, RelatedLocation, Severity, SourceEdit
 from .discovery import SourceSelection, configured_strings, select_sources
@@ -302,7 +302,7 @@ def lint(
                     inline_ignores(file),
                 ),
             )
-            for file in analyse_files(selection)
+            for file in AnalysisSession(selection).files()
         )
     )
 
