@@ -177,3 +177,13 @@ recommendations that omit a required condition. Packaging qualification
 compares the installed console script's advice report with the schema-1
 fixture. `symtable` fixtures qualify supported binding ownership on Python
 3.12 and 3.14, and advisory tests check AST isolation for external evaluators.
+
+## Test execution in 0.5.0
+
+For each distribution, qualification runs the worker and runner contract
+tests using standard-library unittest in a clean Python environment. It
+then uses the installed `peaches test` console script to run the full
+Peaches suite and checks that the selection is nonempty and each selected
+test produces an outcome. The Linux, macOS, and Windows package matrix
+exercises discovery and filtering, module and class fixtures, subtests,
+JSON and live events, output isolation, timeout, and premature worker exit.
