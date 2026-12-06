@@ -1,4 +1,5 @@
 import ast
+import symtable
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,137 @@ from peaches.analysis import analyse_source
 
 
 class BindingTests(unittest.TestCase):
+    def test_class_and_closure_owners_against_symtable(self):
+        raw = """\
+module = 0
+def outer():
+    captured = 1
+    class _Vault:
+        captured = 2
+        __hidden = 3
+        __dunder__ = 4
+        class __:
+            __unmangled = 5
+            def inside(self):
+                __local = 6
+        def method(self):
+            nonlocal captured
+            global module
+            captured += 1
+            module = 7
+    return _Vault
+"""
+        index = analyse_source(Path("scope.py"), raw.encode(), None).bindings
+        table = symtable.symtable(raw, "scope.py", "exec")
+        outer = table.lookup("outer").get_namespace()
+        vault = outer.lookup("_Vault").get_namespace()
+        anonymous_class = vault.lookup("__").get_namespace()
+        method = vault.lookup("method").get_namespace()
+        inside = anonymous_class.lookup("inside").get_namespace()
+        for compiler, scope, excluded in (
+            (table, "<module>", set()),
+            (outer, "outer", set()),
+            (vault, "_Vault", {"_Vault__hidden"}),
+            (anonymous_class, "__", set()),
+            (inside, "inside", set()),
+            (method, "method", set()),
+        ):
+            owner = next(item.id for item in index.scopes if item.name == scope)
+            expected = {
+                symbol.get_name()
+                for symbol in compiler.get_symbols()
+                if symbol.is_local()
+            }
+            with self.subTest(scope=scope):
+                self.assertEqual(
+                    {
+                        binding.name
+                        for binding in index.bindings
+                        if binding.scope == owner
+                    },
+                    expected - excluded,
+                )
+        self.assertTrue(vault.lookup("_Vault__hidden").is_local())
+        self.assertTrue(method.lookup("captured").is_nonlocal())
+        self.assertTrue(method.lookup("module").is_declared_global())
+        sites = {item.span.start.line: item for item in index.declarations}
+        self.assertIsNone(sites[6].owner)
+        self.assertEqual(index.scopes[sites[15].owner].name, "outer")
+        self.assertEqual(index.scopes[sites[16].owner].kind, "module")
+
+    def test_comprehension_ownership_against_symtable(self):
+        raw = """\
+def outer(rows):
+    retained = [last for row in rows for item in row if (last := item)]
+    streamed = (entry for entry in retained)
+    return retained, streamed, last
+"""
+        index = analyse_source(Path("comp.py"), raw.encode(), None).bindings
+        table = symtable.symtable(raw, "comp.py", "exec")
+        outer = table.lookup("outer").get_namespace()
+        (generator,) = outer.get_children()
+        self.assertEqual(generator.get_name(), "genexpr")
+        self.assertTrue(outer.lookup("last").is_local())
+        self.assertTrue(outer.lookup("row").is_local())
+        self.assertTrue(outer.lookup("item").is_local())
+        self.assertTrue(generator.lookup("entry").is_local())
+        self.assertTrue(generator.lookup(".0").is_parameter())
+        bindings = {(item.scope, item.name) for item in index.bindings}
+        _, function, inlined, lazy = index.scopes
+        self.assertTrue({(function.id, "last"), (lazy.id, "entry")} <= bindings)
+        self.assertEqual(
+            {name for scope, name in bindings if scope == inlined.id}, {"row", "item"}
+        )
+        self.assertNotIn((function.id, "row"), bindings)
+        self.assertNotIn((function.id, "item"), bindings)
+
+    def test_type_parameter_and_annotation_boundaries_against_symtable(self):
+        raw = """\
+class Box[T]:
+    field: T
+    type Member[U] = tuple[T, U]
+    def identity[V](self, value: V) -> V:
+        return value
+type Pair[W] = tuple[W, W]
+"""
+        index = analyse_source(Path("types.py"), raw.encode(), None).bindings
+        table = symtable.symtable(raw, "types.py", "exec")
+        self.assertTrue(table.lookup("Pair").is_local())
+        box_types, pair_types = table.get_children()
+        (box,) = box_types.get_children()
+        members = {child.get_name(): child for child in box.get_children()}
+        for name, scope in (
+            ("T", box_types),
+            ("U", members["Member"]),
+            ("V", members["identity"]),
+            ("W", pair_types),
+        ):
+            with self.subTest(parameter=name):
+                self.assertTrue(scope.lookup(name).is_local())
+                (site,) = (item for item in index.declarations if item.name == name)
+                self.assertEqual(site.kind, "type_parameter")
+                self.assertIsNone(site.owner)
+        member = next(
+            child
+            for child in members["Member"].get_children()
+            if child.get_type() == "type alias"
+        )
+        self.assertTrue(member.lookup("T").is_free())
+        self.assertTrue(member.lookup("U").is_free())
+        owned = {(index.scopes[item.scope].name, item.name) for item in index.bindings}
+        self.assertEqual(
+            owned,
+            {
+                ("<module>", "Box"),
+                ("<module>", "Pair"),
+                ("Box", "field"),
+                ("Box", "Member"),
+                ("Box", "identity"),
+                ("identity", "self"),
+                ("identity", "value"),
+            },
+        )
+
     def test_lexical_sites_and_owners(self):
         raw = """\
 import os.path, sys as system

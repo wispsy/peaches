@@ -55,6 +55,13 @@ or class-private name that requires mangling. Expressions in annotations
 and type alias values are outside the index. The index supplies no
 reference resolution, control-flow, or cross-file inference.
 
+Qualification compares source declarations with CPython's `symtable` for
+class and function bindings, explicit globals and nonlocals, private names,
+comprehensions, and generic definitions. Peaches reports a lexical scope for
+an inlined comprehension. CPython may represent its symbols in the enclosing
+table. Compiler-created temporaries and generic annotation scopes are outside
+the public binding index.
+
 ## Built-in rules
 
 `peaches lint src` and `lint("src")` run the built-in collection by default.
