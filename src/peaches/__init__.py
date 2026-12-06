@@ -3,6 +3,7 @@
 from .builtins import BUILTIN_RULES
 from .checker import FileReport, ProjectReport, check
 from .diagnostics import Diagnostic, RelatedLocation, SourceEdit
+from .edits import EditError, EditPlan, plan_edits, preview_fixes
 from .graph import ImportEdge, ImportGraph, Module, build_import_graph
 from .policy import (
     ArchitecturePolicy,
@@ -17,6 +18,8 @@ __all__ = [
     "ArchitecturePolicy",
     "Boundary",
     "Diagnostic",
+    "EditError",
+    "EditPlan",
     "FileReport",
     "Finding",
     "ImportEdge",
@@ -33,4 +36,6 @@ __all__ = [
     "check_architecture",
     "evaluate_architecture",
     "lint",
+    "plan_edits",
+    "preview_fixes",
 ]

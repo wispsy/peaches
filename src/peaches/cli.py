@@ -7,6 +7,7 @@ import sys
 from .builtins import BUILTIN_RULES
 from .checker import check
 from .discovery import target_minor
+from .edits import preview_fixes
 from .policy import check_architecture
 from .rules import RuleError, lint, load_rule
 
@@ -19,10 +20,11 @@ def main(argv=None) -> int:
         ("inspect", "Inspect Python import sites"),
         ("lint", "Run Python lint rules"),
         ("arch", "Check dependency boundaries and import cycles"),
+        ("fix", "Preview or apply validated source edits"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("paths", nargs="*")
-        if name == "lint":
+        if name in ("lint", "fix"):
             command.add_argument(
                 "--rule",
                 action="append",
@@ -36,6 +38,14 @@ def main(argv=None) -> int:
         command.add_argument(
             "--target-version", help="Approximate Python grammar, e.g. 3.12"
         )
+        if name == "fix":
+            command.add_argument(
+                "--apply", action="store_true", help="Write validated edits"
+            )
+            command.add_argument(
+                "--unsafe", action="store_true", help="Include unsafe edits"
+            )
+            continue
         output = command.add_mutually_exclusive_group()
         output.add_argument(
             "--json",
@@ -58,7 +68,7 @@ def main(argv=None) -> int:
             if args.target_version is not None
             else None,
         }
-        if args.command == "lint":
+        if args.command in ("lint", "fix"):
             builtins = {rule.code: rule for rule in BUILTIN_RULES}
             rules = (
                 [
@@ -68,6 +78,15 @@ def main(argv=None) -> int:
                 if args.rule
                 else BUILTIN_RULES
             )
+            if args.command == "fix":
+                plans = preview_fixes(
+                    args.paths or None, rules=rules, allow_unsafe=args.unsafe, **options
+                )
+                for plan in plans:
+                    if args.apply:
+                        plan.apply()
+                    sys.stdout.buffer.write(plan.diff.encode("utf-8"))
+                return 0
             result = lint(args.paths or None, rules=rules, **options)
         elif args.command == "arch":
             result = check_architecture(args.paths or None, **options)
