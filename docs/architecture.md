@@ -32,3 +32,51 @@ also appear as static edges. Syntax failures appear in `graph.report`.
 Only discovered files participate in resolution. Runtime import hooks,
 top-level dynamic path changes, and expression-based imports are outside
 the graph.
+
+## Dependency policy
+
+Add a policy to `pyproject.toml` and run `peaches arch --json` to inspect
+its findings.
+
+```toml
+[tool.peaches]
+source-roots = ["src"]
+
+[tool.peaches.architecture]
+severity = "warning"
+cycles = true
+include-conditional = true
+
+[[tool.peaches.architecture.deny]]
+from = "example.domain"
+to = "example.web"
+```
+
+Prefixes match the named module and its descendants. A denied dependency
+(`PCH301`) reports the import location and names both modules. A cycle
+(`PCH302`) lists its path and includes related locations for the remaining
+edges. Cycle analysis reports paths found by depth-first traversal and
+ignores self-edges such as imports from a package's own initializer.
+Only resolved local dependencies participate. Syntax errors still fail the
+run. Change severity to `error` after reviewing the report to enforce it.
+
+In Python, pass an `ArchitecturePolicy` to `check_architecture`, or reuse
+an existing graph by calling `evaluate_architecture(graph, policy)`.
+
+### Advisory pilot on Pretty Notebook
+
+The pilot ran against the 64 library files under `src` at Pretty Notebook
+commit `5dc06a3081e4ffe1237083805f7e60f9eb332c8a`. The two proposed
+boundaries disallowed imports from `prettynb.models` and
+`prettynb._internal` to `prettynb.commands`. Neither boundary reported
+a violation. The graph contained 658 edges, of which 300 resolved locally.
+
+Cycle analysis reported 18 paths with conditional edges enabled and 14
+with them disabled. Manual inspection found a function-local import in
+each path. For example, `prettynb.cli` imports `prettynb.commands.remote`
+at module scope, and the reverse dependency appears inside the command's
+function. Likewise, the deployment-to-containers edge runs inside a
+function. These are static cycles with deferred edges. Treating them as
+import-time failures would give false positives. Leave cycle reporting
+advisory and qualify import-time cycle filtering before enforcing this
+policy in Pretty Notebook CI.

@@ -7,6 +7,7 @@ import sys
 from .builtins import BUILTIN_RULES
 from .checker import check
 from .discovery import target_minor
+from .policy import check_architecture
 from .rules import RuleError, lint, load_rule
 
 
@@ -16,7 +17,8 @@ def main(argv=None) -> int:
     for name, help_text in (
         ("check", "Check Python syntax"),
         ("inspect", "Inspect Python import sites"),
-        ("lint", "Run explicitly selected Python rules"),
+        ("lint", "Run Python lint rules"),
+        ("arch", "Check dependency boundaries and import cycles"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("paths", nargs="*")
@@ -38,7 +40,7 @@ def main(argv=None) -> int:
         output.add_argument(
             "--json",
             action="store_true",
-            help=f"Emit schema-{2 if name == 'lint' else 1} JSON",
+            help=f"Emit schema-{2 if name in ('lint', 'arch') else 1} JSON",
         )
         output.add_argument(
             "--json-schema",
@@ -67,6 +69,8 @@ def main(argv=None) -> int:
                 else BUILTIN_RULES
             )
             result = lint(args.paths or None, rules=rules, **options)
+        elif args.command == "arch":
+            result = check_architecture(args.paths or None, **options)
         else:
             result = check(args.paths or None, **options)
     except (OSError, RuleError, ValueError) as error:
@@ -74,7 +78,7 @@ def main(argv=None) -> int:
         return 2
     if args.json or args.json_schema:
         payload = result.to_dict(
-            schema=args.json_schema or (2 if args.command == "lint" else 1)
+            schema=args.json_schema or (2 if args.command in ("lint", "arch") else 1)
         )
         sys.stdout.buffer.write(
             (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
@@ -86,6 +90,7 @@ def main(argv=None) -> int:
                 print(
                     f"{file.path}:{position.line}:{position.byte_column + 1}: "
                     f"{diagnostic.code} {diagnostic.message}"
+                    + (f" [{diagnostic.severity}]" if args.command == "arch" else "")
                 )
             if args.command == "inspect":
                 for site in file.imports:
