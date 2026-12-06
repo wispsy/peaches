@@ -1,13 +1,14 @@
 """Read Python source and report syntax and static imports."""
 
-import re
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from parse_py3 import Diagnostic, ImportSite, Position, Span, parse_file
+from parse_py3 import ImportSite
 
-from .discovery import select_sources, source_paths
+from .analysis import SourceContext, analyse_files
+from .diagnostics import Diagnostic
+from .discovery import select_sources
 
 
 @dataclass(frozen=True)
@@ -23,50 +24,24 @@ class ProjectReport:
 
     @property
     def passed(self) -> bool:
-        return all(not report.diagnostics for report in self.files)
-
-
-def _compile_span(source: str, error: SyntaxError) -> Span:
-    lines = re.split(r"(?<=\n)|(?<=\r)(?!\n)", source)
-
-    def position(line: int, offset: int) -> Position:
-        preceding = sum(len(item.encode("utf-8")) for item in lines[: line - 1])
-        length = len(lines[line - 1].encode("utf-8")) if line <= len(lines) else 0
-        column = min(max(0, offset - 1), length)
-        return Position(line, column, preceding + column)
-
-    line = error.lineno or 1
-    offset = error.offset or 1
-    start = position(line, offset)
-    end = position(error.end_lineno or line, error.end_offset or offset)
-    return Span(start, max(start, end))
-
-
-def _analyse(path: Path, feature_version: int | None):
-    parsed = parse_file(path, feature_version=feature_version)
-    if parsed.tree is None:
-        if feature_version is None:
-            return parsed
-        diagnostics = tuple(
-            replace(
-                item,
-                code="PY003",
-                message=f"Python 3.{feature_version} grammar: {item.message}",
-            )
-            if item.code == "PY001"
-            else item
-            for item in parsed.diagnostics
+        return all(
+            diagnostic.severity != "error"
+            for report in self.files
+            for diagnostic in report.diagnostics
         )
-        return replace(parsed, diagnostics=diagnostics)
-    try:
-        compile(parsed.tree, str(path), "exec", dont_inherit=True)
-    except SyntaxError as error:
-        message = (
-            error.msg if feature_version is None else f"Host compiler: {error.msg}"
-        )
-        diagnostic = Diagnostic("PY001", message, _compile_span(parsed.source, error))
-        return replace(parsed, imports=(), diagnostics=(diagnostic,))
-    return parsed
+
+    def to_dict(self, *, schema: int = 2) -> dict:
+        """Serialize this report with an explicit wire schema."""
+        if schema not in (1, 2):
+            raise ValueError(f"Unsupported report schema: {schema}")
+        files = asdict(self)["files"]
+        if schema == 1:
+            for file in files:
+                file["diagnostics"] = tuple(
+                    {key: item[key] for key in ("code", "message", "span")}
+                    for item in file["diagnostics"]
+                )
+        return {"schema": schema, "passed": self.passed, "files": files}
 
 
 def check(
@@ -85,8 +60,12 @@ def check(
         feature_version=feature_version,
         config=config,
     )
-    files = []
-    for path in sorted(source_paths(selection)):
-        parsed = _analyse(path, selection.feature_version)
-        files.append(FileReport(path.as_posix(), parsed.diagnostics, parsed.imports))
-    return ProjectReport(tuple(files))
+    return ProjectReport(tuple(file_report(file) for file in analyse_files(selection)))
+
+
+def file_report(file: SourceContext, findings: Iterable[Diagnostic] = ()) -> FileReport:
+    diagnostics = sorted(
+        (*file.diagnostics, *findings),
+        key=lambda item: (item.span.start, item.code, item.span.end, item.message),
+    )
+    return FileReport(file.path, tuple(diagnostics), file.imports)
