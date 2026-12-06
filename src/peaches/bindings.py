@@ -62,28 +62,31 @@ class _BindingVisitor(ast.NodeVisitor):
     def __init__(self, span: Callable[[LocatedNode], Span], module_span: Span):
         self.span = span
         self.scope = 0
-        self.in_class = False
+        self.mangles_private_names = False
         self.scopes = [BindingScope(0, None, "module", "<module>", module_span)]
         self.sites: list[Declaration] = []
 
     def _declare(self, name, kind, node, *, scope=None):
         owner = self.scope if scope is None else scope
         if kind in {"wildcard_import", "type_parameter"} or (
-            self.in_class and name.startswith("__") and not name.endswith("__")
+            self.mangles_private_names
+            and name.startswith("__")
+            and not name.endswith("__")
         ):
             owner = None
         self.sites.append(Declaration(name, kind, self.span(node), self.scope, owner))
 
     def _nested(self, node, kind, name, body):
-        parent, in_class = self.scope, self.in_class
+        parent, mangles_private_names = self.scope, self.mangles_private_names
         self.scope = len(self.scopes)
-        self.in_class = in_class or kind == "class"
+        if kind == "class":
+            self.mangles_private_names = bool(name.lstrip("_"))
         self.scopes.append(
             BindingScope(self.scope, parent, kind, name, self.span(node))
         )
         for item in body:
             self.visit(item)
-        self.scope, self.in_class = parent, in_class
+        self.scope, self.mangles_private_names = parent, mangles_private_names
 
     def _defaults(self, args):
         for expression in (*args.defaults, *args.kw_defaults):
