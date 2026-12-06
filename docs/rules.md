@@ -48,3 +48,24 @@ equivalent of the default CLI selection is `lint("src", rules=BUILTIN_RULES)`.
 `PCH001` overlaps Ruff `W291` on ordinary lines. Unlike Ruff `W291`,
 Peaches skips trailing whitespace that is part of a multiline string.
 Blank-only lines are outside `PCH001` and correspond to Ruff `W293`.
+
+## Preview and apply edits
+
+Run `peaches fix src` to preview a unified diff and
+`peaches fix src --apply` to write the validated changes. Both commands
+accept the same rule selection as `lint`. Add `--unsafe` to include
+proposals classified as unsafe. The Python API offers `preview_fixes`
+for rule output and `plan_edits` for explicitly supplied `SourceEdit`
+records. Call `apply()` on a plan to write it.
+
+Peaches checks spans and expected text, rejects overlapping edits, preserves
+the original file encoding, and uses the original line endings for
+replacement text. Safe edits may replace whole tokens or edit trivia
+without changing the AST. Every candidate is reparsed and compiled, and
+selected rules can neither introduce new findings nor propose another round
+of eligible edits. Explicit edit batches are rechecked against the rules the
+caller supplies.
+
+All files are validated before the command writes. Each file is replaced
+atomically after Peaches confirms that the on-disk bytes still match the
+preview. A write failure can leave earlier files in the batch applied.
