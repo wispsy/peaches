@@ -1,11 +1,11 @@
 # Peaches
 
-Programmable Python source verification. Peaches checks syntax and reports
-static import sites as structured diagnostics or readable command output.
+Peaches verifies Python source with syntax checks, programmable lint
+rules, dependency policies, and validated edit previews. It reports
+findings as structured diagnostics or readable command output.
 
-Install the checker alpha on Python 3.12 or newer.
-
-    python -m pip install peaches==0.2.0a1
+Run the current checkout on Python 3.12 or newer with `uv sync --locked`.
+The published checker alpha is available as `peaches==0.2.0a1`.
 
     peaches check src tests
     peaches inspect src --json
@@ -73,3 +73,9 @@ with syntax or compile errors have no AST or scope; compile-only failures
 retain the tokens from parsing.
 
 To write or enable Python checks, see [Python rules](docs/rules.md).
+
+Use [the project import graph](docs/architecture.md) to trace static imports,
+including unresolved and ambiguous dependencies across source roots.
+
+See the [qualification results](docs/qualification.md) for measured Ruff
+overlap, startup timings, and the editor integration scope.
