@@ -170,14 +170,138 @@ def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
         yield _eager_loop(file, node)
 
 
+def _body_nodes(
+    node: ast.AST, *, nested_loop: bool = False
+) -> Iterator[tuple[ast.AST, bool]]:
+    yield node, nested_loop
+    if isinstance(
+        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+    ):
+        return
+    inner_loop = isinstance(node, (ast.For, ast.AsyncFor, ast.While))
+    for field, value in ast.iter_fields(node):
+        in_loop = nested_loop or (inner_loop and field == "body")
+        if isinstance(value, ast.AST):
+            yield from _body_nodes(value, nested_loop=in_loop)
+        elif isinstance(value, list):
+            for child in value:
+                if isinstance(child, ast.AST):
+                    yield from _body_nodes(child, nested_loop=in_loop)
+
+
+def _loop_evidence(
+    file: SourceContext, loop: ast.For, comprehension: ast.ListComp
+) -> Iterator[Evidence]:
+    body = [item for stmt in loop.body for item in _body_nodes(stmt)]
+    for kind, statement in (
+        (ast.Break, "This break can exit the loop before it consumes all items."),
+        (
+            ast.Return,
+            "This return can end the function before the loop consumes all items.",
+        ),
+        (
+            ast.Raise,
+            "This raise can end iteration if the exception propagates outside the loop.",
+        ),
+    ):
+        node = next(
+            (
+                node
+                for node, nested in body
+                if isinstance(node, kind) and (kind is not ast.Break or not nested)
+            ),
+            None,
+        )
+        if node is not None:
+            yield Evidence(kind.__name__.lower(), statement, file.span(node))
+
+    call = next(
+        (node for node in ast.walk(comprehension) if isinstance(node, ast.Call)), None
+    )
+    if call is not None:
+        yield Evidence(
+            "producer-call",
+            "The comprehension contains a call. Its effects and exceptions require review.",
+            file.span(call),
+        )
+
+    first_iterable = comprehension.generators[0].iter
+    input_names = {
+        node.id
+        for node in ast.walk(first_iterable)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+    }
+    shared_name = next(
+        (
+            node
+            for node, _ in body
+            if isinstance(node, ast.Name) and node.id in input_names
+        ),
+        None,
+    )
+    if shared_name is not None:
+        yield Evidence(
+            "shared-name",
+            f"The first input and loop body both mention {shared_name.id!r}. Check whether they access shared state.",
+            file.span(shared_name),
+        )
+
+    if (
+        len(comprehension.generators) == 1
+        and isinstance(first_iterable, ast.Tuple)
+        and not any(isinstance(item, ast.Starred) for item in first_iterable.elts)
+    ):
+        yield Evidence(
+            "literal-bound",
+            f"The tuple input caps the number of produced items at {len(first_iterable.elts)}.",
+            file.span(first_iterable),
+        )
+
+    if isinstance(loop.target, ast.Name):
+        retention_call = next(
+            (
+                node
+                for node, _ in body
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"append", "add"}
+                and len(node.args) == 1
+                and isinstance(node.args[0], ast.Name)
+                and node.args[0].id == loop.target.id
+            ),
+            None,
+        )
+        if retention_call is not None:
+            yield Evidence(
+                "retention-call",
+                "An append or add call takes a name matching the loop target. Check whether it retains produced items.",
+                file.span(retention_call),
+            )
+
+
 def _eager_loop(file: SourceContext, loop: ast.For) -> Assessment:
-    span = file.span(loop.iter)
+    comprehension = loop.iter
+    assert isinstance(comprehension, ast.ListComp)
+    span = file.span(comprehension)
+    details = tuple(_loop_evidence(file, loop, comprehension))
+    recommendation = Recommendation(
+        "Consider a generator expression after checking evaluation order and early exits.",
+        "generator",
+        ("order", "early-exit", "retention"),
+    )
+    if any(item.id in {"break", "return"} for item in details):
+        recommendation = Recommendation(
+            "Keep eager evaluation if every item must be produced even when the loop exits early.",
+            "eager",
+            ("eager-required",),
+        )
     return Assessment(
         "PCH201",
         Observation("This for loop iterates over a list comprehension.", span),
         evidence=(
             Evidence("list", "The iterable expression constructs a list.", span),
             Evidence("loop", "The loop consumes the list directly.", file.span(loop)),
+            *details,
         ),
         assumptions=(
             Assumption(
@@ -191,6 +315,10 @@ def _eager_loop(file: SourceContext, loop: ast.For) -> Assessment:
             Assumption(
                 "retention",
                 "The workload benefits from avoiding list storage and the consumer retains few items.",
+            ),
+            Assumption(
+                "eager-required",
+                "Item production must finish before consumption, even if the loop exits early.",
             ),
         ),
         consequences=(
@@ -232,12 +360,26 @@ def _eager_loop(file: SourceContext, loop: ast.For) -> Assessment:
                     ),
                 ),
             ),
+            Alternative(
+                "eager",
+                "Keep the list comprehension.",
+                advantages=(
+                    Claim(
+                        "All items are produced before the first loop iteration if construction succeeds.",
+                        Certainty.ESTABLISHED,
+                        ("list", "loop"),
+                    ),
+                ),
+                disadvantages=(
+                    Claim(
+                        "The list stores references to all produced items before consumption starts.",
+                        Certainty.ESTABLISHED,
+                        ("list", "loop"),
+                    ),
+                ),
+            ),
         ),
-        recommendation=Recommendation(
-            "Consider a generator expression after checking evaluation order and early exits.",
-            "generator",
-            ("order", "early-exit", "retention"),
-        ),
+        recommendation=recommendation,
     )
 
 

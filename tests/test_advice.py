@@ -48,11 +48,55 @@ for item in [n for n in range(10)]:
         prefix = "    for entrée in "
         self.assertEqual(first.observation.span.start.byte_column, len(prefix.encode()))
         self.assertEqual(first.consequences[0].certainty, Certainty.ESTABLISHED)
-        (alternative,) = first.alternatives
+        alternative, eager = first.alternatives
         self.assertEqual(alternative.advantages[0].certainty, Certainty.INFERRED)
         self.assertEqual(alternative.disadvantages[0].certainty, Certainty.UNKNOWN)
         self.assertFalse(alternative.edits)
         self.assertEqual(first.recommendation.when, alternative.preconditions)
+        self.assertEqual(eager.id, "eager")
+        self.assertEqual(last.recommendation.alternative, "eager")
+        self.assertEqual(last.recommendation.when, ("eager-required",))
+
+    def test_pch201_records_syntax_without_assuming_effects_or_reachability(self):
+        source = """\
+def collect(values):
+    for x in [parse(v) for v in values]:
+        for y in values:
+            break
+        def nested():
+            return x
+        try:
+            cache.append(x)
+            raise ValueError
+        except ValueError:
+            pass
+    for x in [v for v in (1, 2) if v]:
+        while flag:
+            pass
+        else:
+            break
+    for x in [v for v in (*values,)]:
+        return x
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text(source, encoding="utf-8")
+            first, second, third = advise(path).files[0].assessments
+        details = {item.id: item for item in first.evidence}
+        self.assertEqual(
+            set(details),
+            {"list", "loop", "raise", "producer-call", "shared-name", "retention-call"},
+        )
+        self.assertIn("if the exception propagates", details["raise"].statement)
+        self.assertEqual(details["retention-call"].span.start.line, 8)
+        self.assertEqual(first.recommendation.alternative, "generator")
+        details = {item.id: item for item in second.evidence}
+        self.assertEqual(details["break"].span.start.line, 16)
+        self.assertIn("at 2", details["literal-bound"].statement)
+        self.assertEqual(second.recommendation.alternative, "eager")
+        self.assertEqual(
+            {item.id for item in third.evidence}, {"list", "loop", "return"}
+        )
 
     def test_skips_non_candidates_and_shares_discovery_and_errors(self):
         source = """\
