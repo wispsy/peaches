@@ -128,6 +128,16 @@ bindings against CPython's symbol tables.
   and sample count. Keep measurement provenance separate from claim certainty
   so reports can compare only results with matching conditions.
 
+### Test execution in 0.5.0
+
+[PEACH-40](https://github.com/wispsy/peaches/issues/67) supplies subprocess
+lifetime management for dynamic consumers. [PEACH-41](https://github.com/wispsy/peaches/issues/68)
+uses standard-library discovery and suite execution in one interpreter so
+unittest controls module and class fixtures. [PEACH-42](https://github.com/wispsy/peaches/issues/69)
+exposes a Python API, schema-1 reports, and JSON Lines events.
+[PEACH-43](https://github.com/wispsy/peaches/issues/70) tests the installed
+entry point by running Peaches' own suite from both distributions.
+
 ### Reasoning and execution boundaries
 
 Static commands treat target source as data. Test, profiling, and benchmark commands explicitly run trusted target code in a separate execution lifecycle. Subprocesses isolate interpreter state. Dynamic results can share source locations, evidence, identities, and report contracts with static findings.

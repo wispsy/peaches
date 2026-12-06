@@ -1,0 +1,103 @@
+"""Command-line argument handling and reporting for unittest execution."""
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+
+from .contracts import _UNSUCCESSFUL, TestEvent, TestReport
+from .runner import run_tests
+
+
+def configure_test_command(command: argparse.ArgumentParser) -> None:
+    command.add_argument("directory", nargs="?", default="tests", help="Test directory")
+    command.add_argument(
+        "-p", "--pattern", default="test*.py", help="Discovery filename glob"
+    )
+    command.add_argument(
+        "-t", "--top-level-directory", help="Import root for package discovery"
+    )
+    command.add_argument(
+        "--select", action="append", default=[], help="Test ID glob, repeatable"
+    )
+    command.add_argument("--list", action="store_true", help="List discovered test IDs")
+    command.add_argument(
+        "--timeout", type=float, default=60.0, help="Worker timeout in seconds"
+    )
+    output = command.add_mutually_exclusive_group()
+    output.add_argument(
+        "--json", action="store_true", help="Emit the schema-1 test report"
+    )
+    output.add_argument(
+        "--events", action="store_true", help="Stream schema-1 JSON Lines events"
+    )
+
+
+def _json_line(payload: dict, *, flush: bool = False):
+    sys.stdout.buffer.write((json.dumps(payload) + "\n").encode("utf-8"))
+    if flush:
+        sys.stdout.buffer.flush()
+
+
+def _event(event: TestEvent):
+    _json_line({"schema": 1, **asdict(event)}, flush=True)
+
+
+def _print_report(report: TestReport):
+    for output, truncated, stream in (
+        (report.stdout, report.stdout_truncated, sys.stdout),
+        (report.stderr, report.stderr_truncated, sys.stderr),
+    ):
+        if output:
+            stream.buffer.write(output.encode("utf-8"))
+            if not output.endswith("\n"):
+                stream.buffer.write(b"\n")
+            stream.buffer.flush()
+        if truncated:
+            print("[output truncated]", file=stream)
+    if report.problem is not None:
+        print(report.problem, file=sys.stderr)
+    elif report.list_only:
+        for test_id in report.test_ids:
+            print(test_id)
+    else:
+        for event in report.events:
+            if event.outcome in _UNSUCCESSFUL:
+                print(f"{event.outcome}: {event.test_id}", file=sys.stderr)
+                if event.detail:
+                    print(event.detail.rstrip(), file=sys.stderr)
+        counts = report.counts
+        outcomes = ", ".join(
+            f"{count} {outcome}" for outcome, count in counts.items() if count
+        )
+        summary = f" ({outcomes})" if outcomes else ""
+        verdict = "OK" if report.passed else "FAILED"
+        print(f"Ran {sum(counts.values())} tests{summary}. {verdict}")
+
+
+def run_test_command(args: argparse.Namespace) -> int:
+    try:
+        report = run_tests(
+            args.directory,
+            pattern=args.pattern,
+            top_level_directory=args.top_level_directory,
+            select=args.select,
+            list_only=args.list,
+            timeout=args.timeout,
+            on_event=_event if args.events else None,
+        )
+    except (OSError, ValueError) as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("Test run interrupted", file=sys.stderr)
+        return 130
+    if args.events:
+        _json_line(
+            {"kind": "report", **report.to_dict(include_events=False)}, flush=True
+        )
+    elif args.json:
+        _json_line(report.to_dict())
+    else:
+        _print_report(report)
+    return report.exit_code
