@@ -221,6 +221,7 @@ class NativeTests(unittest.TestCase):
                 global temp
                 temp = tmp_path
                 assert isinstance(tmp_path, Path)
+                assert tmp_path == tmp_path.resolve()
                 (tmp_path / 'file').touch()
                 monkeypatch.setenv(key, 'temporary')
                 monkeypatch.setattr(sys, '_peaches_test_patch', 'value', raising=False)

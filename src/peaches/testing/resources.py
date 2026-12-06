@@ -107,7 +107,7 @@ class _MonkeyPatch:
 @fixture
 def tmp_path():
     with tempfile.TemporaryDirectory(prefix="peaches-fixture-") as directory:
-        yield Path(directory)
+        yield Path(directory).resolve()
 
 
 @fixture
