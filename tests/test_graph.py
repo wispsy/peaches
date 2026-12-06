@@ -1,11 +1,45 @@
+import gc
 import tempfile
 import unittest
+import weakref
 from pathlib import Path
+from unittest.mock import PropertyMock, patch
 
 from peaches import build_import_graph
+from peaches.analysis import SourceContext, analyse_source
+from peaches.graph import _module_index
 
 
 class GraphTests(unittest.TestCase):
+    def test_indexing_retains_file_facts_without_source_contexts(self):
+        contexts = []
+
+        def track_source(path, raw, feature_version):
+            context = analyse_source(path, raw, feature_version)
+            contexts.append(weakref.ref(context))
+            return context
+
+        def index(entries):
+            gc.collect()
+            self.assertEqual(len(contexts), 2)
+            self.assertTrue(all(context() is None for context in contexts))
+            return _module_index(entries)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "a.py").write_text("if option:\n    import b\n")
+            (root / "b.py").write_text("raise RuntimeError('target must stay inert')\n")
+            with (
+                patch("peaches.analysis.analyse_source", side_effect=track_source),
+                patch("peaches.graph._module_index", side_effect=index),
+                patch.object(SourceContext, "tree", new_callable=PropertyMock) as tree,
+            ):
+                graph = build_import_graph(source_roots=[root])
+                tree.assert_not_called()
+            (edge,) = graph.edges
+            self.assertTrue(edge.conditional)
+            self.assertEqual(edge.candidates[0].name, "b")
+
     def test_local_namespace_relative_guarded_and_ambiguous_edges(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

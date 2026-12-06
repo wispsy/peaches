@@ -5,10 +5,11 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .analysis import AnalysisSession
 from .checker import ProjectReport
 from .diagnostics import Diagnostic, RelatedLocation, Severity
-from .discovery import read_settings
-from .graph import ImportEdge, ImportGraph, Module, build_import_graph
+from .discovery import select_sources
+from .graph import ImportEdge, ImportGraph, Module, graph_from_session
 
 
 def _valid_module(name: object) -> bool:
@@ -190,15 +191,14 @@ def check_architecture(
     config: str | Path | None = None,
 ) -> ProjectReport:
     """Check source against an explicitly supplied or configured policy."""
-    if policy is None:
-        _, settings = read_settings(config)
-        policy = _policy(settings)
-    graph = build_import_graph(
+    selection = select_sources(
         paths,
-        external_modules=external_modules,
         source_roots=source_roots,
         exclude=exclude,
         feature_version=feature_version,
         config=config,
     )
+    if policy is None:
+        policy = _policy(selection.settings)
+    graph = graph_from_session(AnalysisSession(selection), external_modules)
     return evaluate_architecture(graph, policy)

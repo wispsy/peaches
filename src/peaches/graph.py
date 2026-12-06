@@ -1,6 +1,5 @@
 """Build a static import graph from configured Python source roots."""
 
-import ast
 import sys
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
@@ -11,22 +10,11 @@ from typing import Literal
 
 from parse_py3 import ImportSite, Span
 
-from .analysis import SourceContext, analyse_files
-from .checker import ProjectReport, file_report
-from .discovery import SourceSelection, select_sources
+from .analysis import AnalysisSession, SourceContext
+from .checker import FileReport, ProjectReport, file_report
+from .discovery import select_sources
 
 Resolution = Literal["local", "external", "unresolved", "ambiguous"]
-_GUARDS = (
-    ast.If,
-    ast.Match,
-    ast.Try,
-    ast.TryStar,
-    ast.For,
-    ast.AsyncFor,
-    ast.While,
-    ast.With,
-    ast.AsyncWith,
-)
 
 
 @dataclass(frozen=True, order=True)
@@ -52,6 +40,14 @@ class ImportGraph:
     modules: tuple[Module, ...]
     edges: tuple[ImportEdge, ...]
     report: ProjectReport
+
+
+@dataclass(frozen=True)
+class _ModuleFacts:
+    module: Module
+    root: Path
+    report: FileReport
+    conditional_imports: frozenset[tuple[int, int]]
 
 
 def _module(file: SourceContext, roots: tuple[Path, ...]) -> tuple[Module, Path]:
@@ -137,19 +133,9 @@ def _import_directory(module: Module) -> Path:
     return Path(module.path).resolve().parent
 
 
-def _conditional_imports(tree: ast.Module | None) -> set[tuple[int, int]]:
-    positions = set()
-
-    def visit(node: ast.AST, conditional: bool) -> None:
-        if conditional and isinstance(node, (ast.Import, ast.ImportFrom)):
-            positions.add((node.lineno, node.col_offset))
-        guarded = conditional or isinstance(node, _GUARDS)
-        for child in ast.iter_child_nodes(node):
-            visit(child, guarded)
-
-    if tree is not None:
-        visit(tree, False)
-    return positions
+def _module_facts(file: SourceContext, roots: tuple[Path, ...]) -> _ModuleFacts:
+    module, root = _module(file, roots)
+    return _ModuleFacts(module, root, file_report(file), file.conditional_imports)
 
 
 def _requests(
@@ -199,18 +185,16 @@ def _resolve(
     return "unresolved", ()
 
 
-def graph_from_sources(
-    selection: SourceSelection,
-    sources: tuple[SourceContext, ...],
-    external_modules: Iterable[str],
+def graph_from_session(
+    session: AnalysisSession, external_modules: Iterable[str]
 ) -> ImportGraph:
-    entries = [(file, *_module(file, selection.roots)) for file in sources]
-    index = _module_index((module, root) for _, module, root in entries)
+    entries = [_module_facts(file, session.selection.roots) for file in session.files()]
+    index = _module_index((item.module, item.root) for item in entries)
     externals = set(sys.stdlib_module_names).union(external_modules)
     edges = []
-    for file, module, _ in entries:
-        guards = _conditional_imports(file.tree)
-        for site in file.imports:
+    for item in entries:
+        module = item.module
+        for site in item.report.imports:
             position = site.span.start
             for requested, target in _requests(site, module, index):
                 resolution, candidates = _resolve(
@@ -223,10 +207,11 @@ def graph_from_sources(
                         resolution,
                         candidates,
                         site.span,
-                        (position.line, position.byte_column) in guards,
+                        (position.line, position.byte_column)
+                        in item.conditional_imports,
                     )
                 )
-    modules = {module for _, module, _ in entries}
+    modules = {item.module for item in entries}
     modules.update(
         item
         for candidates in index.values()
@@ -236,7 +221,7 @@ def graph_from_sources(
     return ImportGraph(
         tuple(sorted(modules)),
         tuple(edges),
-        ProjectReport(tuple(file_report(file) for file in sources)),
+        ProjectReport(tuple(item.report for item in entries)),
     )
 
 
@@ -257,6 +242,4 @@ def build_import_graph(
         feature_version=feature_version,
         config=config,
     )
-    return graph_from_sources(
-        selection, tuple(analyse_files(selection)), external_modules
-    )
+    return graph_from_session(AnalysisSession(selection), external_modules)

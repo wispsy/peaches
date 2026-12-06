@@ -23,7 +23,7 @@ Track scope, acceptance criteria, dependencies, and progress in the [Peaches Git
 | Responsibility | Contract |
 | --- | --- |
 | Source and syntax | `parse-py3` owns encoding, source coordinates, tokens, native ASTs, compile diagnostics, and static import sites. Peaches owns project discovery, configuration, and orchestration. |
-| Shared analysis | Peaches computes only the analyses selected rules request, once per file or project per run. Start with file syntax and tokens, then lexical scopes and import graphs. Represent unresolved facts explicitly. Expose read-only query interfaces as their semantics stabilize. |
+| Shared analysis | Each run traverses its selected files once. The parser supplies source, syntax, tokens, and import sites. Peaches computes additional facts on demand and shares them within a source context. Project-wide passes retain compact records for resolution. Expose read-only query interfaces as their semantics stabilize. |
 | Rule evaluation | Rules are explicitly registered Python callables with stable IDs, severity defaults, and declared analysis requirements. Importing a registered rule runs trusted Python code. Keep rule loading explicit and leave target source as data. |
 | Diagnostics | Use a common record for rule ID, severity, message, source span, explanation, evidence, related locations, and optional edits. Report syntax errors, target-version incompatibility, correctness findings, and style findings as distinct categories. Publish a versioned JSON schema and examples before consumers depend on new fields. |
 | Source edits | Use token-aware spans against original source and validate applies through the same analysis layer. Preview edits as deterministic diffs. Reject stale or overlapping edits, preserve encoding and newline conventions, and compile and recheck before writing. Make unsafe changes opt-in. |
@@ -65,8 +65,8 @@ These milestones describe intended capabilities. GitHub issues carry the scope a
 
 | Checkpoint | Intended outcome |
 | --- | --- |
-| 0.3.0a1 | [Shared analysis sessions](https://github.com/wispsy/peaches/issues/38) with explicit ownership, demand-driven facts, and measured resource lifetimes. |
-| 0.3.0a2 | Symbols, declarations, and binding resolution. |
+| 0.3.0a1 | [Shared analysis sessions](https://github.com/wispsy/peaches/issues/38), [compact import graph facts](https://github.com/wispsy/peaches/issues/40), [performance qualification](https://github.com/wispsy/peaches/issues/41), and [alpha publication](https://github.com/wispsy/peaches/issues/42). |
+| 0.3.0a2 | Symbols, declarations, and [binding resolution](https://github.com/wispsy/peaches/issues/43). |
 | 0.3.0a3 | References, usage, and the foundations for tracking when objects may escape a scope. |
 | 0.3.0a4 | Import execution phases and dependency graphs informed by those phases. |
 | 0.3.0a5 | Control-flow and initial data-flow analysis. |

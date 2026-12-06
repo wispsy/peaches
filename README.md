@@ -5,7 +5,7 @@ rules, dependency policies, and validated edit previews. It reports
 findings as structured diagnostics or readable command output.
 
 Install the alpha on Python 3.12 or newer with
-`python -m pip install peaches==0.2.0a3`. Run the checkout with
+`python -m pip install peaches==0.3.0a1`. Run the checkout with
 `uv sync --locked`.
 
     peaches check src tests
@@ -68,8 +68,11 @@ use `PY001`. For exact compatibility, run Peaches with the target interpreter.
 Use `--json-schema 2` for severity, categories, and diagnostic evidence.
 See the [report contract](docs/reports.md) for fields, coordinates and exit codes.
 
-File analysis shares one parse for syntax, source, tokens, and import sites.
-The rule-facing source context presents immutable records and a defensive AST
+An analysis session parses each selected source once and streams its context
+to the consumer. Check and lint retain file reports. Architecture retains
+module identities, conditional import locations, and file reports for graph
+resolution. Fix previews retain original bytes for validated edits. The
+rule-facing context presents immutable records and an independent AST
 snapshot. Its cached lexical scope tree exposes modules, functions, classes,
 lambdas, comprehensions, and explicit global and nonlocal declarations.
 Scopes describe syntax and do not resolve names or model annotation scopes.
