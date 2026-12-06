@@ -71,6 +71,10 @@
                         {
                             "id": "retention",
                             "statement": "The workload benefits from avoiding list storage and the consumer retains few items."
+                        },
+                        {
+                            "id": "eager-required",
+                            "statement": "Item production must finish before consumption, even if the loop exits early."
                         }
                     ],
                     "inferences": [],
@@ -135,6 +139,35 @@
                                     "assumptions": []
                                 }
                             ],
+                            "edits": []
+                        },
+                        {
+                            "id": "eager",
+                            "description": "Keep the list comprehension.",
+                            "advantages": [
+                                {
+                                    "statement": "All items are produced before the first loop iteration if construction succeeds.",
+                                    "certainty": "established",
+                                    "evidence": [
+                                        "list",
+                                        "loop"
+                                    ],
+                                    "assumptions": []
+                                }
+                            ],
+                            "disadvantages": [
+                                {
+                                    "statement": "The list stores references to all produced items before consumption starts.",
+                                    "certainty": "established",
+                                    "evidence": [
+                                        "list",
+                                        "loop"
+                                    ],
+                                    "assumptions": []
+                                }
+                            ],
+                            "preconditions": [],
+                            "risks": [],
                             "edits": []
                         }
                     ],

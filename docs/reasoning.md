@@ -57,7 +57,16 @@ The list is built before the body runs. A generator could produce records
 on demand and reduce the memory needed for the list. Review how calls to
 `parse` and `process` interact, when exceptions must surface, and whether
 an early exit may skip later calls. Speed and peak memory on a particular
-workload require measurement. The assessment includes no source edit.
+workload require measurement. The assessment includes keeping the list
+comprehension as an alternative and offers no source edit.
+
+When the source contains a `break` targeting the loop or a `return` in its
+body, the recommendation describes when to keep eager evaluation. A `raise`
+can interrupt iteration if it propagates. The advisory also points to producer
+calls, a spelling shared with the first iterable, and `append` or `add` calls
+that mention the loop target. These source sites help guide review of effects,
+binding, and retention. A single comprehension clause over an unstarred tuple
+literal gives a static upper bound on the number of items produced.
 
 ```python
 from peaches import advise
