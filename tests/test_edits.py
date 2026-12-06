@@ -15,6 +15,20 @@ def span(start, end):
 
 
 class EditTests(unittest.TestCase):
+    def test_rule_fix_cannot_add_an_inline_suppression(self):
+        def rule(context):
+            point = context.position(1, 5)
+            location = Span(point, point)
+            edit = SourceEdit(location, "  # peaches: ignore[TEAM001]", "", "safe")
+            yield Finding(location, "Example", edits=(edit,))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.py"
+            path.write_text("x = 1\n")
+            with self.assertRaisesRegex(EditError, "edits change lint suppressions"):
+                preview_fixes(path, rules=[Rule("TEAM001", rule)])
+            self.assertEqual(path.read_text(), "x = 1\n")
+
     def test_cli_preserves_encoding_line_endings_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

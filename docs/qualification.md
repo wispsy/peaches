@@ -51,3 +51,25 @@ exit 1 as a report with findings and exit 2 as an invocation failure.
 The observed single-file runs support this starting point. Keep full
 architecture analysis in a project-level command so the editor doesn't
 rebuild the graph on every save.
+
+## Verification foundation alpha
+
+Compare the pre-release foundation at `4f78943` with the `0.2.0a2` rule
+policy on the same Pretty Notebook and serve-asgi revisions above. Each
+workload used nine fresh processes per revision on macOS arm64 and CPython
+3.14.7, alternating revision order. Without a configured lint policy, every
+pair produced byte-identical JSON and the same exit status.
+
+| Repository | Workload | Files | Before, median (range) | 0.2.0a2, median (range) |
+| --- | --- | ---: | ---: | ---: |
+| Pretty Notebook | Full lint | 64 | 465.0 ms (437.2–498.9) | 457.2 ms (439.5–550.0) |
+| Pretty Notebook | Single-file lint | 1 | 80.5 ms (74.0–93.3) | 78.2 ms (73.5–93.3) |
+| Pretty Notebook | Full architecture | 64 | 716.2 ms (673.3–1037.0) | 758.0 ms (670.2–1105.4) |
+| serve-asgi | Full lint | 15 | 136.9 ms (126.9–146.7) | 131.6 ms (126.9–168.0) |
+| serve-asgi | Single-file lint | 1 | 87.4 ms (74.7–242.2) | 80.0 ms (76.3–105.6) |
+| serve-asgi | Full architecture | 15 | 165.0 ms (160.6–176.1) | 166.2 ms (161.3–183.9) |
+
+Run the adoption command above with each revision's `src` on `PYTHONPATH`
+and the same interpreter and parser installation to repeat the workloads.
+The ranges overlap. The observations establish a baseline for later
+optimization and make no throughput or regression claim.

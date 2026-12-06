@@ -14,10 +14,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .analysis import SourceContext, analyse_source
-from .builtins import BUILTIN_RULES
 from .diagnostics import Diagnostic, SourceEdit
 from .discovery import select_sources, source_paths
-from .rules import Rule, evaluate_file, selected_rules
+from .rules import (
+    LintPolicy,
+    Rule,
+    evaluate_file,
+    inline_ignores,
+    selected_rules,
+    visible_findings,
+)
 
 _NEWLINE = re.compile(r"\r\n|\n|\r")
 _TRIVIA = {"COMMENT", "INDENT", "DEDENT", "NEWLINE", "NL", "ENDMARKER"}
@@ -151,6 +157,7 @@ def _plan(
     *,
     allow_unsafe: bool,
     require_idempotence: bool,
+    inline: dict[int, frozenset[str]] | None = None,
 ) -> EditPlan:
     if any(edit.safety not in ("safe", "unsafe") for edit in edits):
         raise EditError(f"{file.path}: unknown edit safety")
@@ -184,6 +191,14 @@ def _plan(
     after = tuple(evaluate_file(revised, rules))
     if _findings(after) - _findings(before):
         raise EditError(f"{file.path}: proposed edits introduce new findings")
+    if inline is not None:
+        revised_inline = inline_ignores(revised)
+        if tuple(inline.values()) != tuple(revised_inline.values()):
+            raise EditError(f"{file.path}: proposed edits change lint suppressions")
+        before = tuple(visible_findings(before, inline))
+        after = tuple(visible_findings(after, revised_inline))
+        if _findings(after) - _findings(before):
+            raise EditError(f"{file.path}: proposed edits expose suppressed findings")
     if require_idempotence and _edits(after, allow_unsafe):
         raise EditError(f"{file.path}: proposed rule edits are not idempotent")
     return EditPlan(
@@ -222,7 +237,7 @@ def plan_edits(
 def preview_fixes(
     paths: Iterable[str | Path] | str | Path | None = None,
     *,
-    rules: Iterable[Rule] = BUILTIN_RULES,
+    rules: Iterable[Rule] | None = None,
     allow_unsafe: bool = False,
     source_roots: Iterable[str | Path] | None = None,
     exclude: Iterable[str] | None = None,
@@ -237,14 +252,16 @@ def preview_fixes(
         feature_version=feature_version,
         config=config,
     )
-    ordered = selected_rules(rules)
+    policy = LintPolicy.from_selection(selection, rules)
     plans = []
     for path in sorted(source_paths(selection)):
         raw = path.read_bytes()
         file = analyse_source(path, raw, selection.feature_version)
         _valid_source(file)
+        ordered = policy.rules_for(file.path)
+        inline = inline_ignores(file)
         before = tuple(evaluate_file(file, ordered))
-        edits = _edits(before, allow_unsafe)
+        edits = _edits(tuple(visible_findings(before, inline)), allow_unsafe)
         if edits:
             plan = _plan(
                 path.absolute(),
@@ -256,6 +273,7 @@ def preview_fixes(
                 selection.feature_version,
                 allow_unsafe=allow_unsafe,
                 require_idempotence=True,
+                inline=inline,
             )
             if plan.diff:
                 plans.append(plan)

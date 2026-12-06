@@ -3,7 +3,8 @@
 import ast
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from fnmatch import fnmatchcase
 from importlib import import_module
 from pathlib import Path
 from typing import Literal
@@ -13,13 +14,18 @@ from parse_py3 import ImportSite, Span, Token
 from .analysis import LexicalScope, SourceContext, analyse_files
 from .checker import ProjectReport, file_report
 from .diagnostics import Category, Diagnostic, RelatedLocation, Severity, SourceEdit
-from .discovery import select_sources
+from .discovery import SourceSelection, configured_strings, select_sources
 
 Analysis = Literal["tree", "tokens", "imports", "scope"]
 _ANALYSES = frozenset(("tree", "tokens", "imports", "scope"))
 _SEVERITIES = frozenset(("error", "warning", "info"))
 _CATEGORIES = frozenset(
     ("syntax", "compatibility", "correctness", "style", "architecture")
+)
+_RULE_ID = r"[A-Z][A-Z0-9_-]*[0-9][A-Z0-9_-]*"
+_RULE_CODE = re.compile(_RULE_ID)
+_INLINE_IGNORE = re.compile(
+    rf"# peaches:[ \t]*ignore\[[ \t]*({_RULE_ID}(?:[ \t]*,[ \t]*{_RULE_ID})*)[ \t]*\][ \t]*"
 )
 
 
@@ -94,7 +100,7 @@ class Rule:
     requires: frozenset[Analysis] = frozenset()
 
     def __post_init__(self):
-        if not re.fullmatch(r"[A-Z][A-Z0-9_-]*[0-9][A-Z0-9_-]*", self.code):
+        if not _RULE_CODE.fullmatch(self.code):
             raise ValueError(f"Invalid rule identifier: {self.code!r}")
         if not callable(self.evaluate):
             raise TypeError(f"Expected a callable for rule {self.code}")
@@ -131,6 +137,111 @@ def selected_rules(rules: Iterable[Rule]) -> tuple[Rule, ...]:
     return ordered
 
 
+def _configured_rules(rules: Iterable[Rule] | None, settings: dict) -> tuple[Rule, ...]:
+    from .builtins import BUILTIN_RULES
+
+    builtins = {rule.code: rule for rule in BUILTIN_RULES}
+    codes = configured_strings(settings.get("select", list(builtins)), "lint.select")
+    if unknown := sorted(set(codes) - builtins.keys()):
+        raise ValueError(f"Unknown built-in rule in lint.select: {', '.join(unknown)}")
+    if len(codes) != len(set(codes)):
+        raise ValueError("Duplicate rule identifiers in lint.select")
+    severity = settings.get("severity", {})
+    if not isinstance(severity, dict) or any(
+        not _RULE_CODE.fullmatch(code)
+        or not isinstance(value, str)
+        or value not in _SEVERITIES
+        for code, value in severity.items()
+    ):
+        raise ValueError(
+            "Expected lint.severity to map rule identifiers to error, warning or info"
+        )
+    if rules is None:
+        rules = (builtins[code] for code in codes)
+    return tuple(
+        replace(rule, severity=severity[rule.code]) if rule.code in severity else rule
+        for rule in selected_rules(rules)
+    )
+
+
+def _ignored_codes(value: object, name: str) -> frozenset[str]:
+    codes = configured_strings(value, name)
+    if any(not _RULE_CODE.fullmatch(code) for code in codes):
+        raise ValueError(f"Expected {name} to contain valid rule identifiers")
+    return frozenset(codes)
+
+
+@dataclass(frozen=True)
+class LintPolicy:
+    rules: tuple[Rule, ...]
+    config_dir: Path
+    per_file: tuple[tuple[str, frozenset[str]], ...]
+
+    @classmethod
+    def from_selection(
+        cls, selection: SourceSelection, rules: Iterable[Rule] | None
+    ) -> "LintPolicy":
+        settings = selection.settings.get("lint", {})
+        if not isinstance(settings, dict):
+            raise ValueError("Expected a [tool.peaches.lint] table")
+        if unknown := sorted(
+            settings.keys() - {"select", "severity", "ignore", "per-file-ignores"}
+        ):
+            raise ValueError(f"Unknown lint setting: {', '.join(unknown)}")
+        ignored = _ignored_codes(settings.get("ignore", []), "lint.ignore")
+        file_ignores = settings.get("per-file-ignores", {})
+        if not isinstance(file_ignores, dict) or "" in file_ignores:
+            raise ValueError("Expected lint.per-file-ignores to map globs to rule IDs")
+        return cls(
+            tuple(
+                rule
+                for rule in _configured_rules(rules, settings)
+                if rule.code not in ignored
+            ),
+            selection.config_path.parent.resolve(),
+            tuple(
+                (pattern, _ignored_codes(value, f"lint.per-file-ignores[{pattern!r}]"))
+                for pattern, value in file_ignores.items()
+            ),
+        )
+
+    def rules_for(self, path: str) -> tuple[Rule, ...]:
+        if not self.per_file:
+            return self.rules
+        resolved = Path(path).resolve()
+        if not resolved.is_relative_to(self.config_dir):
+            return self.rules
+        relative = resolved.relative_to(self.config_dir).as_posix()
+        ignored = frozenset().union(
+            *(
+                codes
+                for pattern, codes in self.per_file
+                if fnmatchcase(relative, pattern)
+            )
+        )
+        return tuple(rule for rule in self.rules if rule.code not in ignored)
+
+
+def inline_ignores(file: SourceContext) -> dict[int, frozenset[str]]:
+    if "# peaches:" not in file.source:
+        return {}
+    directives = {}
+    for token in file.tokens:
+        if token.kind == "COMMENT" and (match := _INLINE_IGNORE.fullmatch(token.text)):
+            directives[token.span.start.line] = frozenset(
+                code.strip() for code in match[1].split(",")
+            )
+    return directives
+
+
+def visible_findings(
+    findings: Iterable[Diagnostic], ignored: dict[int, frozenset[str]]
+) -> Iterable[Diagnostic]:
+    for finding in findings:
+        if finding.code not in ignored.get(finding.span.start.line, ()):
+            yield finding
+
+
 def _evaluate(file: SourceContext, rule: Rule) -> Iterable[Diagnostic]:
     try:
         context = RuleContext(file, rule.requires)
@@ -159,14 +270,13 @@ def _evaluate(file: SourceContext, rule: Rule) -> Iterable[Diagnostic]:
 def lint(
     paths: Iterable[str | Path] | str | Path | None = None,
     *,
-    rules: Iterable[Rule],
+    rules: Iterable[Rule] | None = None,
     feature_version: int | None = None,
     source_roots: Iterable[str | Path] | None = None,
     exclude: Iterable[str] | None = None,
     config: str | Path | None = None,
 ) -> ProjectReport:
-    """Evaluate explicitly selected rules against statically read Python files."""
-    ordered = selected_rules(rules)
+    """Evaluate selected rules against statically read Python files."""
     selection = select_sources(
         paths,
         source_roots=source_roots,
@@ -174,9 +284,16 @@ def lint(
         feature_version=feature_version,
         config=config,
     )
+    policy = LintPolicy.from_selection(selection, rules)
     return ProjectReport(
         tuple(
-            file_report(file, evaluate_file(file, ordered))
+            file_report(
+                file,
+                visible_findings(
+                    evaluate_file(file, policy.rules_for(file.path)),
+                    inline_ignores(file),
+                ),
+            )
             for file in analyse_files(selection)
         )
     )
