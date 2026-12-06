@@ -87,6 +87,32 @@ def main():
                     f"Installed runner did not complete its test suite from {artifact.name}"
                 )
             print(f"Peaches completed {count} tests from {artifact.name}", flush=True)
+            native = outside / "native"
+            native.mkdir()
+            (native / "test_sample.py").write_bytes(
+                b"from peaches.testing import parametrize\n"
+                b"@parametrize('value', [1, 2])\n"
+                b"def test_file(tmp_path, value):\n"
+                b"    path = tmp_path / 'value.txt'\n"
+                b"    path.write_text(str(value), encoding='utf-8')\n"
+                b"    assert path.read_text(encoding='utf-8') == str(value)\n"
+            )
+            native_run = run(
+                [
+                    str(entry_point),
+                    "test",
+                    str(native),
+                    "--backend",
+                    "native",
+                    "--json",
+                ],
+                outside,
+                capture_output=True,
+            )
+            if json.loads(native_run.stdout)["counts"]["passed"] != 2:
+                raise SystemExit(
+                    f"Installed native runner did not complete both parameter cases from {artifact.name}"
+                )
             run([str(entry_point), "check", str(ROOT / "src")], outside)
             example = outside / "loop.py"
             example.write_bytes(b"for i in [n for n in items]: pass\n")
