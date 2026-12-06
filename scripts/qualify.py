@@ -11,9 +11,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(command, cwd, *, capture_output=False):
-    return subprocess.run(
-        command, cwd=cwd, check=True, timeout=180, capture_output=capture_output
-    )
+    try:
+        return subprocess.run(
+            command, cwd=cwd, check=True, timeout=180, capture_output=capture_output
+        )
+    except subprocess.CalledProcessError as error:
+        if error.stdout:
+            sys.stdout.buffer.write(error.stdout)
+        if error.stderr:
+            sys.stderr.buffer.write(error.stderr)
+        raise
 
 
 def main():
@@ -47,6 +54,8 @@ def main():
                     "discover",
                     "-s",
                     str(ROOT / "tests"),
+                    "-p",
+                    "test_test*.py",
                     "-v",
                 ],
                 outside,
@@ -54,6 +63,30 @@ def main():
             entry_point = python.with_name(
                 "peaches.exe" if os.name == "nt" else "peaches"
             )
+            tests = run(
+                [
+                    str(entry_point),
+                    "test",
+                    str(ROOT / "tests"),
+                    "--json",
+                    "--timeout",
+                    "120",
+                ],
+                outside,
+                capture_output=True,
+            )
+            report = json.loads(tests.stdout)
+            count = sum(report["counts"].values())
+            if not (
+                report["schema"] == 1
+                and report["passed"]
+                and count > 0
+                and count == len(report["test_ids"])
+            ):
+                raise SystemExit(
+                    f"Installed runner did not complete its test suite from {artifact.name}"
+                )
+            print(f"Peaches completed {count} tests from {artifact.name}", flush=True)
             run([str(entry_point), "check", str(ROOT / "src")], outside)
             example = outside / "loop.py"
             example.write_bytes(b"for i in [n for n in items]: pass\n")

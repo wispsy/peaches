@@ -52,3 +52,10 @@ An assessment is informational. The `passed` field and exit status reflect
 source diagnostics, with the same input-error behavior as `check`. See the
 [advice JSON fixture](advice-v1.json) for `loop.py` containing
 `for i in [n for n in items]: pass` followed by a newline.
+
+## Test reports
+
+`peaches test --json` emits a schema-1 report with discovery, execution,
+and captured output. `peaches test --events` emits schema-1 JSON Lines
+while the worker is running. See [test execution](testing.md) for fields,
+event ordering, and exit statuses.
