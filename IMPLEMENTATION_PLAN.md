@@ -54,8 +54,8 @@ These milestones describe intended capabilities. GitHub issues carry the scope a
 | 0.2 | Verification foundation | Qualify syntax checks, programmable lint, dependency policies, and validated edits. Establish a performance baseline. |
 | 0.3 | Semantic understanding | Add bindings, references, import phases, and control flow through shared, demand-driven analysis. |
 | 0.4 | Reasoning and advice | Represent observations, evidence, assumptions, inferences, consequences, and conditional alternatives in queryable assessments. |
-| 0.5 | Test execution | Build a programmable `unittest` backend with discovery, selection, subprocess execution, test events, and structured results. Preserve module and class fixtures when adding workers. |
-| 0.6 | Performance intelligence | Add static optimization analysis, explicit profiling and benchmarking, and measurable regression contracts. |
+| 0.5 | Test execution | Qualify the `unittest` and native function backends with shared discovery options, subprocess execution, test events, and reports. Use Peaches and Evok as real-suite qualification targets. |
+| 0.6 | Performance and coverage | Qualify profiling and benchmarking, measurement provenance, and coverage collection. Stage coverage reporting after instrumentation and source attribution are confirmed. |
 | 0.7 | Unified verification | Combine static and dynamic results in a configured workflow. Use import and coverage evidence to prioritize tests before considering selective execution. |
 | 0.8 | Replacement qualification | Expand lint and import organization, format source, qualify caching and compatibility profiles, and document migration behavior. |
 | 0.9 | Developer integration | Qualify incremental editor analysis, LSP, and terminal presentation with real consumers. |
@@ -137,6 +137,41 @@ unittest controls module and class fixtures. [PEACH-42](https://github.com/wisps
 exposes a Python API, schema-1 reports, and JSON Lines events.
 [PEACH-43](https://github.com/wispsy/peaches/issues/70) tests the installed
 entry point by running Peaches' own suite from both distributions.
+
+### Native testing in 0.5.x
+
+[PEACH-44](https://github.com/wispsy/peaches/issues/75) adds native
+function collection, argument expansion, and exception assertions.
+[PEACH-45](https://github.com/wispsy/peaches/issues/76) resolves fixture
+dependencies and manages test-scoped resources. [PEACH-46](https://github.com/wispsy/peaches/issues/77)
+adds temporary paths, patching, and output capture. Both backends share the
+worker lifecycle, selection, timings, events, and report formats.
+
+[PEACH-47](https://github.com/wispsy/peaches/issues/78) qualifies Evok's
+tests against pytest, including the `wheel_index` dependency chain and
+failure cleanup. [PEACH-48](https://github.com/wispsy/peaches/issues/79)
+qualifies installed artifacts and incorporates the adoption gates below.
+
+### Wispsy self-hosting qualification
+
+Wispsy's next organizational goal is development independence, with Evok,
+Evok Build, and Peaches managing environments, builds, linting, and tests.
+The broader sequence starts with runtime independence and continues through
+development, deployment, and evidence-based development work.
+
+| Track | Qualification gate |
+| --- | --- |
+| Advisory pilot | Run Peaches syntax, lint, architecture, and advice alongside Evok's existing checks. Keep the package and build-backend source roots distinct. |
+| Test execution | Keep running Peaches' own unittest suite. Compare Evok's full discovered inventory, case expansion, results, and cleanup with pytest in a disposable migration. Use the same gate on Evok's supported CI matrix before switching its test command. |
+| Lint | Build differential lint reports for [PEACH-49](https://github.com/wispsy/peaches/issues/80) after reference and usage analysis. Qualify undefined names (`F821`), unused imports and bindings (`F401`, `F811`, `F841`), wildcard and future imports, import placement (`E402`), statement style (`E701`, `E702`, `E731`), and `noqa` compatibility. Evok's current gate runs `ruff check`. |
+| Coverage | [PEACH-50](https://github.com/wispsy/peaches/issues/81) qualifies line and branch attribution, subprocess behavior, and stable totals against pytest-cov. Existing coverage stays active through parity. |
+| Workspace tooling | [PEACH-51](https://github.com/wispsy/peaches/issues/82) follows [Evok's workspace migration](https://github.com/wispsy/evok/issues/65). Qualify native environments, script, module and executable entry points, locking, workspace builds, installed dependency verification, and isolated wheel and sdist installs. Keep external tools available for independent compatibility checks. |
+
+Peaches owns unittest qualification and Evok owns the native fixture
+pilot. Use Pretty Notebook for project analysis, parse-py3 for syntax and
+semantic fixtures, serve-asgi for behavioral and performance workloads,
+and Evok Build for packaging interoperability. See the
+[Evok qualification results](docs/qualification.md#evok-qualification-for-native-tests).
 
 ### Reasoning and execution boundaries
 
