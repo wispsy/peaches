@@ -73,3 +73,24 @@ Run the adoption command above with each revision's `src` on `PYTHONPATH`
 and the same interpreter and parser installation to repeat the workloads.
 The ranges overlap. The observations establish a baseline for later
 optimization and make no throughput or regression claim.
+
+## Edit validation alpha
+
+Compare `0.2.0a2` at `e012964` and `0.2.0a3` on 40 synthetic UTF-8
+files, ten under `src/generated/`. Each file contains a trailing-space
+assignment `café = 1` with an inline `PCH101` suppression, followed by
+`def changed():` and its indented `global value` declaration. All three
+lines end with two spaces and a newline. The configuration scans `src`,
+sets `PCH101` to warning, and ignores `PCH001` under `src/generated/*`.
+From the fixture root, run `peaches lint --json` and `peaches fix`
+against each revision with the same interpreter and parser installation.
+
+| Workload | 0.2.0a2, median (range) | 0.2.0a3, median (range) |
+| --- | ---: | ---: |
+| Configured lint | 67.4 ms (65.3–90.1) | 66.6 ms (64.7–69.6) |
+| Configured fix preview | 74.4 ms (72.9–76.6) | 76.1 ms (74.8–77.9) |
+
+Both commands produced identical output and exit statuses across nine
+alternating pairs of fresh processes on macOS arm64 and CPython 3.14.7.
+The fixture exercises severity overrides, suppressions, and fix validation on
+a small project. The timings describe this workload on that interpreter.

@@ -5,7 +5,7 @@ rules, dependency policies, and validated edit previews. It reports
 findings as structured diagnostics or readable command output.
 
 Install the alpha on Python 3.12 or newer with
-`python -m pip install peaches==0.2.0a2`. Run the checkout with
+`python -m pip install peaches==0.2.0a3`. Run the checkout with
 `uv sync --locked`.
 
     peaches check src tests

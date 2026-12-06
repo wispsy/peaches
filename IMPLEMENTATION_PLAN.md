@@ -41,6 +41,7 @@ Keep the core pure Python with a small first-party dependency surface. Evok owns
 | Project and architecture analysis | [PEACH-11](https://github.com/wispsy/peaches/issues/14) import graph, [PEACH-12](https://github.com/wispsy/peaches/issues/15) architecture policies | Source roots and relative imports resolve deterministically. Fixtures distinguish local, external, and unresolved edges. A Wispsy repository can run a configured dependency policy and inspect evidence for violations and cycles. |
 | Edits and adoption | [PEACH-13](https://github.com/wispsy/peaches/issues/16) safe fix previews and apply, [PEACH-14](https://github.com/wispsy/peaches/issues/17) compatibility and editor adoption | Authorized safe edits are minimal, validated, and idempotent. Compatibility claims come from differential fixtures. Performance and editor work follow measured use. |
 | Verification foundation alpha | [PEACH-15](https://github.com/wispsy/peaches/issues/29) roadmap, [PEACH-16](https://github.com/wispsy/peaches/issues/30) rule policy, [PEACH-17](https://github.com/wispsy/peaches/issues/31) suppressions, [PEACH-18](https://github.com/wispsy/peaches/issues/32) qualification and publication | Lint and fix use the same rule policy. PyPI publishes the qualified wheel and sdist for `0.2.0a2`, with repeatable timing measurements recorded alongside the release. |
+| Edit validation alpha | [PEACH-19](https://github.com/wispsy/peaches/issues/34) mixed edits, [PEACH-20](https://github.com/wispsy/peaches/issues/35) finding locations, [PEACH-21](https://github.com/wispsy/peaches/issues/36) suppression anchors, [PEACH-22](https://github.com/wispsy/peaches/issues/37) qualification and publication | Independently validate the safe subset, detect findings introduced at a new site, and preserve inline suppression sites across rule-driven edits. |
 
 The second alpha carries the programmable lint, architecture, and edit work into a published release, along with built-in rule selection, severity, and scoped lint suppressions. Preserve explicit paths, existing JSON schemas, and the opt-in boundary for trusted Python rules. Document overlapping Ruff codes only when meaning, location, and behavior have been checked.
 
@@ -60,11 +61,34 @@ These milestones describe intended capabilities. GitHub issues carry the scope a
 | 0.9 | Developer integration | Qualify incremental editor analysis, LSP, and terminal presentation with real consumers. |
 | 1.0 | Stable verification platform | Qualify supported APIs, contracts, and deployment workflows. |
 
+### Proposed semantic milestones
+
+| Checkpoint | Intended outcome |
+| --- | --- |
+| 0.3.0a1 | [Shared analysis sessions](https://github.com/wispsy/peaches/issues/38) with explicit ownership, demand-driven facts, and measured resource lifetimes. |
+| 0.3.0a2 | Symbols, declarations, and binding resolution. |
+| 0.3.0a3 | References, usage, and the foundations for tracking when objects may escape a scope. |
+| 0.3.0a4 | Import execution phases and dependency graphs informed by those phases. |
+| 0.3.0a5 | Control-flow and initial data-flow analysis. |
+| 0.3.0 | Public semantic API qualification and pilot adoption. |
+
+References should identify source sites and established or possible targets.
+Resolution should distinguish established targets, multiple candidates,
+conditions, runtime-dependent behavior, and unresolved references. Measure
+startup, analysis time, peak memory, and time to first diagnostic. Include
+configured workloads, repeated analysis in one process, and counts for
+relevant tree traversals when introducing shared passes.
+
 ### Reasoning and execution boundaries
 
 Static commands treat target source as data. Test, profiling, and benchmark commands explicitly run trusted target code in a separate execution lifecycle. Subprocesses isolate interpreter state. Dynamic results can share source locations, evidence, identities, and report contracts with static findings.
 
 Assessments will distinguish established source facts, conditional inferences, measurements, and unknowns. Alternatives can carry expected benefits, costs, preconditions, risks, and optional edits. For example, switching a list comprehension to a generator can reduce peak memory when consumers retain a bounded number of values. Exception timing and evaluation order can change, and speed on a real workload requires measurement. Keep deeper analysis opt-in and measure startup, full-project work, and changed-file work separately.
+
+Explore retaining engineering decisions as structured evidence. A suppression,
+an acknowledgment, a rationale, a policy exception, and an assumption each
+carry different meaning. Source evidence could later show whether a rationale
+still holds after the implementation changes.
 
 Keep a single repository and distribution. Establish subsystem boundaries as each develops and preserve existing public imports as internals move. Analysis should share immutable facts and compute them on demand. Stage resource improvements against measurements before adding workers, cache invalidation, or native acceleration.
 
@@ -77,6 +101,11 @@ Keep a single repository and distribution. Establish subsystem boundaries as eac
 | Complete | Formatting and editor integration are also qualified for migration. |
 
 Qualify organizational adoption first. Compatibility profiles, hierarchical configuration, broader file formats, and standardized CI reports belong in the roadmap as evidence-backed follow-ups.
+
+Begin adoption with advisory runs alongside existing checks. As rule catalogs
+grow, add rule inventory and resolved configuration inspection so users can
+distinguish inactive rules, unknown IDs, and unused suppressions. Extend
+reports to distinguish findings, advisories, and verified properties.
 
 ## Verification and later scope
 

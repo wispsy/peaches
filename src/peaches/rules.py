@@ -9,7 +9,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Literal
 
-from parse_py3 import ImportSite, Span, Token
+from parse_py3 import ImportSite, Position, Span, Token
 
 from .analysis import LexicalScope, SourceContext, analyse_files
 from .checker import ProjectReport, file_report
@@ -222,23 +222,31 @@ class LintPolicy:
         return tuple(rule for rule in self.rules if rule.code not in ignored)
 
 
-def inline_ignores(file: SourceContext) -> dict[int, frozenset[str]]:
+@dataclass(frozen=True)
+class InlineIgnore:
+    start: Position
+    codes: frozenset[str]
+
+
+def inline_ignores(file: SourceContext) -> dict[int, InlineIgnore]:
     if "# peaches:" not in file.source:
         return {}
     directives = {}
     for token in file.tokens:
         if token.kind == "COMMENT" and (match := _INLINE_IGNORE.fullmatch(token.text)):
-            directives[token.span.start.line] = frozenset(
-                code.strip() for code in match[1].split(",")
+            directives[token.span.start.line] = InlineIgnore(
+                token.span.start,
+                frozenset(code.strip() for code in match[1].split(",")),
             )
     return directives
 
 
 def visible_findings(
-    findings: Iterable[Diagnostic], ignored: dict[int, frozenset[str]]
+    findings: Iterable[Diagnostic], ignored: dict[int, InlineIgnore]
 ) -> Iterable[Diagnostic]:
     for finding in findings:
-        if finding.code not in ignored.get(finding.span.start.line, ()):
+        directive = ignored.get(finding.span.start.line)
+        if directive is None or finding.code not in directive.codes:
             yield finding
 
 
