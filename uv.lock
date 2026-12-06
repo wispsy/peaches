@@ -13,7 +13,7 @@ wheels = [
 
 [[package]]
 name = "peaches"
-version = "0.3.0a1"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "parse-py3" },

@@ -4,9 +4,8 @@ Peaches verifies Python source with syntax checks, programmable lint
 rules, dependency policies, and validated edit previews. Its opt-in advice
 explains implementation trade-offs with source evidence and conditions.
 
-Install the alpha on Python 3.12 or newer with
-`python -m pip install peaches==0.3.0a1`. Run the checkout with
-`uv sync --locked`.
+Peaches requires Python 3.12 or newer. Install from this checkout with
+`uv sync --locked` or `python -m pip install .`.
 
     peaches check src tests
     peaches inspect src --json
