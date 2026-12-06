@@ -58,3 +58,29 @@ class GraphTests(unittest.TestCase):
             self.assertEqual(edges["ns.extra"].span.start.line, 7)
             self.assertEqual(len(edges["ns"].candidates), 2)
             self.assertEqual(edges["ns.absent"].resolution, "unresolved")
+
+    def test_plain_module_and_regular_package_shadow_namespace_portions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first, second = root / "first", root / "second"
+            fixtures = {
+                first
+                / "main.py": "import blocked.child, package.shadowed, package.reachable\n",
+                first / "blocked.py": "",
+                second / "blocked/child.py": "",
+                first / "package/shadowed.py": "",
+                second / "package/__init__.py": "",
+                second / "package/reachable.py": "",
+            }
+            for path, content in fixtures.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            graph = build_import_graph(source_roots=[first, second])
+            self.assertEqual(
+                [(edge.requested, edge.resolution) for edge in graph.edges],
+                [
+                    ("blocked.child", "unresolved"),
+                    ("package.shadowed", "unresolved"),
+                    ("package.reachable", "local"),
+                ],
+            )

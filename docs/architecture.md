@@ -19,7 +19,8 @@ with a fallback to the package or module exporting the name. This is a
 static dependency model and does not verify the exported attributes.
 
 - Local imports have source candidates. Namespace portions from several
-  roots are retained together.
+  roots are retained together. Concrete parents shadow namespace portions
+  at the same name. Children resolve through the remaining package paths.
 - Competing concrete modules are ambiguous. An adjacent implementation
   takes precedence over its stub for resolving imports.
 - The host standard library and configured external top-level names are
