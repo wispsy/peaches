@@ -12,12 +12,13 @@ from typing import Literal
 from parse_py3 import ImportSite, Position, Span, Token
 
 from .analysis import AnalysisSession, LexicalScope, SourceContext
+from .bindings import BindingIndex
 from .checker import ProjectReport, file_report
 from .diagnostics import Category, Diagnostic, RelatedLocation, Severity, SourceEdit
 from .discovery import SourceSelection, configured_strings, select_sources
 
-Analysis = Literal["tree", "tokens", "imports", "scope"]
-_ANALYSES = frozenset(("tree", "tokens", "imports", "scope"))
+Analysis = Literal["tree", "tokens", "imports", "scope", "bindings"]
+_ANALYSES = frozenset(("tree", "tokens", "imports", "scope", "bindings"))
 _SEVERITIES = frozenset(("error", "warning", "info"))
 _CATEGORIES = frozenset(
     ("syntax", "compatibility", "correctness", "style", "architecture")
@@ -89,6 +90,13 @@ class RuleContext:
     def scope(self) -> LexicalScope:
         self._require("scope")
         return self._source.scope
+
+    @property
+    def bindings(self) -> BindingIndex:
+        self._require("bindings")
+        bindings = self._source.bindings
+        assert bindings is not None
+        return bindings
 
 
 @dataclass(frozen=True)

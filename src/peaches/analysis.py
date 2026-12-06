@@ -10,6 +10,7 @@ from pathlib import Path
 
 from parse_py3 import ImportSite, ParseResult, Position, Span, Token, parse
 
+from .bindings import BindingIndex, LocatedNode, index_bindings
 from .diagnostics import Diagnostic
 from .discovery import SourceSelection, source_paths
 
@@ -156,13 +157,23 @@ class SourceContext:
             raise ValueError("Position lies outside the source")
         return Position(line, byte_column, self._line_offsets[line - 1] + byte_column)
 
-    def span(self, node: ast.stmt | ast.expr) -> Span:
+    def span(self, node: LocatedNode) -> Span:
         """Return a source span for a located node from this file."""
         if node.end_lineno is None or node.end_col_offset is None:
             raise ValueError("Expected an AST node with a complete source span")
         return Span(
             self.position(node.lineno, node.col_offset),
             self.position(node.end_lineno, node.end_col_offset),
+        )
+
+    @cached_property
+    def bindings(self) -> BindingIndex | None:
+        """Return the file's lexical binding facts when compilation succeeded."""
+        if self._parsed.tree is None:
+            return None
+        end = self.position(len(self.lines), len(self.lines[-1].encode("utf-8")))
+        return index_bindings(
+            self._parsed.tree, self.span, Span(self.position(1, 0), end)
         )
 
     @cached_property

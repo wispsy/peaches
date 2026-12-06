@@ -1,18 +1,18 @@
 # Peaches
 
 Peaches verifies Python source with syntax checks, programmable lint
-rules, dependency policies, and validated edit previews. It reports
-findings as structured diagnostics or readable command output.
+rules, dependency policies, and validated edit previews. Its opt-in advice
+explains implementation trade-offs with source evidence and conditions.
 
-Install the alpha on Python 3.12 or newer with
-`python -m pip install peaches==0.3.0a1`. Run the checkout with
-`uv sync --locked`.
+Peaches requires Python 3.12 or newer. Install from this checkout with
+`uv sync --locked` or `python -m pip install .`.
 
     peaches check src tests
     peaches inspect src --json
     peaches lint src --json
     peaches arch --source-root src
     peaches fix src
+    peaches advise src --json
 
     from peaches import check
 
@@ -25,6 +25,9 @@ code. It uses the first-party parse-py3 library. For report commands,
 exit 1 indicates an error diagnostic and exit 2 indicates an invocation
 failure. JSON uses UTF-8 byte coordinates. `check` and `inspect` default to
 schema 1, while `lint` and `arch` default to schema 2.
+
+See [reasoning and advice](docs/reasoning.md) for the `advise` command and
+programmable assessment records.
 
 For development, run `uv sync --locked` and `uv run python -m unittest discover -s tests`.
 
@@ -76,6 +79,8 @@ rule-facing context presents immutable records and an independent AST
 snapshot. Its cached lexical scope tree exposes modules, functions, classes,
 lambdas, comprehensions, and explicit global and nonlocal declarations.
 Scopes describe syntax and do not resolve names or model annotation scopes.
+Rules can request [lexical binding facts](docs/rules.md#python-binding-facts)
+for declarations and their owners.
 Undecodable files have a decoding diagnostic and empty source facts. Files
 with syntax or compile errors have no AST or scope; compile-only failures
 retain the tokens from parsing.

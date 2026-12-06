@@ -79,6 +79,25 @@ startup, analysis time, peak memory, and time to first diagnostic. Include
 configured workloads, repeated analysis in one process, and counts for
 relevant tree traversals when introducing shared passes.
 
+### Reasoning and advice in 0.4.0
+
+[PEACH-27](https://github.com/wispsy/peaches/issues/43) makes lexical
+declaration and binding facts available to rules as an opt-in analysis.
+[PEACH-28](https://github.com/wispsy/peaches/issues/45) establishes the
+public assessment records. [PEACH-29](https://github.com/wispsy/peaches/issues/48)
+uses them to describe the costs and conditions of streaming a direct list
+comprehension in a loop. [PEACH-30](https://github.com/wispsy/peaches/issues/46)
+exposes the same assessments in Python and through `peaches advise`, and
+[PEACH-31](https://github.com/wispsy/peaches/issues/47) qualifies the release.
+
+The direct-iteration advisory uses syntax evidence. Advising on collections
+assigned to names remains dependent on reference and usage analysis.
+Import phases, broader reference resolution, and control-flow and
+data-flow analysis remain in the semantic roadmap. The existing diagnostic
+schemas carry syntax, lint, and architecture outputs. Advice has a separate
+report contract and keeps runtime claims conditional or unknown unless
+there is measurement evidence.
+
 ### Reasoning and execution boundaries
 
 Static commands treat target source as data. Test, profiling, and benchmark commands explicitly run trusted target code in a separate execution lifecycle. Subprocesses isolate interpreter state. Dynamic results can share source locations, evidence, identities, and report contracts with static findings.

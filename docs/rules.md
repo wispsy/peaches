@@ -27,12 +27,33 @@ A rule identifier begins with an uppercase letter and includes a digit.
 Use a project-specific prefix and reject duplicate identifiers in a
 selection. A rule declares its default severity (`error`, `warning`,
 or `info`), category, and the inputs it uses (`tree`, `tokens`, `imports`,
-or `scope`). Source, line and position queries are always available. A
+`scope`, or `bindings`). Source, line and position queries are always available. A
 rule receives the declared facts for each valid file and returns an
 iterable of findings. Files with syntax, encoding or compile errors retain
 their compiler diagnostics. Findings are sorted by position and identifier
 in the shared report. Evaluation errors identify the rule and file and
 raise `RuleError` in Python or exit 2 on the CLI.
+
+## Python binding facts
+
+Rules that declare `requires={"bindings"}` get a shared `BindingIndex` for
+each valid file. `scopes` lists the module and nested functions, classes,
+lambdas, and comprehensions. Scope IDs index this tuple and each nested
+scope records its parent. `declarations` lists source sites in order,
+and `bindings` groups sites by lexical owner and name. A site's `scope`
+describes where it occurs. Its `owner` can differ for a `global` or
+`nonlocal` write, or for a walrus assignment inside a comprehension.
+Directives themselves appear in `declarations`. They create no value and
+are omitted from binding groups.
+
+Spans use the usual half-open UTF-8 byte coordinates and mark the relevant
+syntax site, such as a parameter, import alias, or definition. Assignment,
+deletion, annotation, and exception sites record lexical ownership. They
+provide no guarantee that a value exists at runtime. An owner of `None`
+marks an unsupported binding, such as a wildcard import, type parameter,
+or class-private name that requires mangling. Expressions in annotations
+and type alias values are outside the index. The index supplies no
+reference resolution, control-flow, or cross-file inference.
 
 ## Built-in rules
 

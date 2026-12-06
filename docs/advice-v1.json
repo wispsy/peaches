@@ -1,0 +1,154 @@
+{
+    "schema": 1,
+    "passed": true,
+    "files": [
+        {
+            "path": "loop.py",
+            "diagnostics": [],
+            "assessments": [
+                {
+                    "code": "PCH201",
+                    "observation": {
+                        "statement": "This for loop iterates over a list comprehension.",
+                        "span": {
+                            "start": {
+                                "line": 1,
+                                "byte_column": 9,
+                                "byte_offset": 9
+                            },
+                            "end": {
+                                "line": 1,
+                                "byte_column": 27,
+                                "byte_offset": 27
+                            }
+                        }
+                    },
+                    "evidence": [
+                        {
+                            "id": "list",
+                            "statement": "The iterable expression constructs a list.",
+                            "span": {
+                                "start": {
+                                    "line": 1,
+                                    "byte_column": 9,
+                                    "byte_offset": 9
+                                },
+                                "end": {
+                                    "line": 1,
+                                    "byte_column": 27,
+                                    "byte_offset": 27
+                                }
+                            },
+                            "certainty": "established"
+                        },
+                        {
+                            "id": "loop",
+                            "statement": "The loop consumes the list directly.",
+                            "span": {
+                                "start": {
+                                    "line": 1,
+                                    "byte_column": 0,
+                                    "byte_offset": 0
+                                },
+                                "end": {
+                                    "line": 1,
+                                    "byte_column": 33,
+                                    "byte_offset": 33
+                                }
+                            },
+                            "certainty": "established"
+                        }
+                    ],
+                    "assumptions": [
+                        {
+                            "id": "order",
+                            "statement": "Moving item production between loop iterations preserves required behavior."
+                        },
+                        {
+                            "id": "early-exit",
+                            "statement": "Skipping unconsumed work after an early exit is acceptable."
+                        },
+                        {
+                            "id": "retention",
+                            "statement": "The workload benefits from avoiding list storage and the consumer retains few items."
+                        }
+                    ],
+                    "inferences": [],
+                    "consequences": [
+                        {
+                            "statement": "The list is built before the loop body runs and stores a reference for each produced item.",
+                            "certainty": "established",
+                            "evidence": [
+                                "list",
+                                "loop"
+                            ],
+                            "assumptions": []
+                        }
+                    ],
+                    "alternatives": [
+                        {
+                            "id": "generator",
+                            "description": "Use a generator expression as the loop iterable.",
+                            "advantages": [
+                                {
+                                    "statement": "Producing items on demand can reduce peak memory.",
+                                    "certainty": "inferred",
+                                    "evidence": [
+                                        "list",
+                                        "loop"
+                                    ],
+                                    "assumptions": [
+                                        "retention"
+                                    ]
+                                }
+                            ],
+                            "disadvantages": [
+                                {
+                                    "statement": "The effect on runtime is workload-dependent and has not been measured.",
+                                    "certainty": "unknown",
+                                    "evidence": [],
+                                    "assumptions": []
+                                }
+                            ],
+                            "preconditions": [
+                                "order",
+                                "early-exit",
+                                "retention"
+                            ],
+                            "risks": [
+                                {
+                                    "statement": "Loop side effects can interleave with item production. An exception may arrive after the loop has already processed some items.",
+                                    "certainty": "inferred",
+                                    "evidence": [
+                                        "list",
+                                        "loop"
+                                    ],
+                                    "assumptions": []
+                                },
+                                {
+                                    "statement": "A break or other early exit can leave later items unevaluated.",
+                                    "certainty": "inferred",
+                                    "evidence": [
+                                        "list",
+                                        "loop"
+                                    ],
+                                    "assumptions": []
+                                }
+                            ],
+                            "edits": []
+                        }
+                    ],
+                    "recommendation": {
+                        "statement": "Consider a generator expression after checking evaluation order and early exits.",
+                        "alternative": "generator",
+                        "when": [
+                            "order",
+                            "early-exit",
+                            "retention"
+                        ]
+                    }
+                }
+            ]
+        }
+    ]
+}
