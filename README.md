@@ -3,6 +3,7 @@
 Peaches verifies Python source with syntax checks, programmable lint
 rules, dependency policies, and validated edit previews. Its opt-in advice
 explains implementation trade-offs with source evidence and conditions.
+Its test runner discovers and runs trusted unittest suites in a subprocess.
 
 Peaches requires Python 3.12 or newer. Install from this checkout with
 `uv sync --locked` or `python -m pip install .`.
@@ -13,6 +14,7 @@ Peaches requires Python 3.12 or newer. Install from this checkout with
     peaches arch --source-root src
     peaches fix src
     peaches advise src --json
+    peaches test tests --json
 
     from peaches import check
 
@@ -20,8 +22,8 @@ Peaches requires Python 3.12 or newer. Install from this checkout with
     for file in result.files:
         print(file.path, file.diagnostics, file.imports)
 
-Peaches reads and compiles syntax for verification without executing target
-code. It uses the first-party parse-py3 library. For report commands,
+Peaches reads and compiles syntax for static verification without executing
+target code. It uses the first-party parse-py3 library. For static report commands,
 exit 1 indicates an error diagnostic and exit 2 indicates an invocation
 failure. JSON uses UTF-8 byte coordinates. `check` and `inspect` default to
 schema 1, while `lint` and `arch` default to schema 2.
@@ -29,7 +31,10 @@ schema 1, while `lint` and `arch` default to schema 2.
 See [reasoning and advice](docs/reasoning.md) for the `advise` command and
 programmable assessment records.
 
-For development, run `uv sync --locked` and `uv run python -m unittest discover -s tests`.
+For test discovery, filtering, structured results, and live events, see
+[test execution](docs/testing.md).
+
+For development, run `uv sync --locked` and `uv run peaches test tests`.
 
 See the [implementation plan](IMPLEMENTATION_PLAN.md) and [Peaches GitHub Project](https://github.com/orgs/wispsy/projects/33) for the roadmap.
 

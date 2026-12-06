@@ -1,11 +1,12 @@
 """Records shared by the test runner and its worker."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal
 
 Outcome = Literal[
     "passed", "failure", "error", "skipped", "expected_failure", "unexpected_success"
 ]
+_UNSUCCESSFUL = frozenset({"failure", "error", "unexpected_success"})
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,74 @@ class TestEvent:
     outcome: Outcome | None = None
     detail: str | None = None
     duration_seconds: float | None = None
+
+
+@dataclass(frozen=True)
+class TestReport:
+    events: tuple[TestEvent, ...]
+    list_only: bool
+    duration_seconds: float
+    stdout: str = ""
+    stderr: str = ""
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
+    problem: str | None = None
+    timed_out: bool = False
+
+    @property
+    def test_ids(self) -> tuple[str, ...]:
+        return tuple(
+            event.test_id
+            for event in self.events
+            if event.kind == "discovered" and event.test_id is not None
+        )
+
+    @property
+    def counts(self) -> dict[Outcome, int]:
+        """Count completed tests by outcome, including parent results for subtests."""
+        counts: dict[Outcome, int] = {
+            "passed": 0,
+            "failure": 0,
+            "error": 0,
+            "skipped": 0,
+            "expected_failure": 0,
+            "unexpected_success": 0,
+        }
+        for event in self.events:
+            if event.kind == "test_finished" and event.outcome is not None:
+                counts[event.outcome] += 1
+        return counts
+
+    @property
+    def exit_code(self) -> int:
+        if self.problem is not None:
+            return 2
+        return int(any(event.outcome in _UNSUCCESSFUL for event in self.events))
+
+    @property
+    def passed(self) -> bool:
+        return self.exit_code == 0
+
+    def to_dict(self, *, include_events: bool = True) -> dict:
+        """Serialize the schema-1 test report."""
+        payload = {
+            "schema": 1,
+            "passed": self.passed,
+            "exit_code": self.exit_code,
+            "list_only": self.list_only,
+            "test_ids": self.test_ids,
+            "counts": self.counts,
+            "duration_seconds": self.duration_seconds,
+            "stdout": self.stdout,
+            "stderr": self.stderr,
+            "stdout_truncated": self.stdout_truncated,
+            "stderr_truncated": self.stderr_truncated,
+            "problem": self.problem,
+            "timed_out": self.timed_out,
+        }
+        if include_events:
+            payload["events"] = tuple(asdict(event) for event in self.events)
+        return payload
 
 
 @dataclass(frozen=True)
