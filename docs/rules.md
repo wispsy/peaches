@@ -87,6 +87,9 @@ span starts on that line. A directive inside a string has no effect.
 These settings apply to rule findings from lint. Syntax, encoding, and
 compatibility errors remain visible. Rule-driven fixes skip suppressed
 findings and preserve active inline directives when validating a candidate.
+A directive keeps its source line through the opening `#` and its rule IDs.
+The intact line can shift when earlier text changes, and trailing whitespace
+can still be cleaned up.
 
 ## Preview and apply edits
 
@@ -100,10 +103,16 @@ records. Call `apply()` on a plan to write it.
 Peaches checks spans and expected text, rejects overlapping edits, preserves
 the original file encoding, and uses the original line endings for
 replacement text. Safe edits may replace whole tokens or edit trivia
-without changing the AST. Every candidate is reparsed and compiled, and
-selected rules can neither introduce new findings nor propose another round
-of eligible edits. Explicit edit batches are rechecked against the rules the
-caller supplies.
+without changing the AST. A mixed batch must pass that check with only its
+safe edits applied to the original. Peaches then reparses and compiles the
+complete candidate and rechecks the selected rules.
+
+An existing finding can survive at its mapped UTF-8 span with the same code,
+message, and severity. An identical finding at a different source site counts
+as new. If an endpoint lands inside replaced text, Peaches cannot establish the
+mapping. This check uses source coordinates within one edit plan. Rule-driven
+fixes must also be idempotent. Explicit edit batches are rechecked against
+the rules the caller supplies.
 
 All files are validated before the command writes. Each file is replaced
 atomically after Peaches confirms that the on-disk bytes still match the

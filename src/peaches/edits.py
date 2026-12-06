@@ -8,6 +8,7 @@ import re
 import stat
 import tempfile
 import tokenize
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from .analysis import SourceContext, analyse_source
 from .diagnostics import Diagnostic, SourceEdit
 from .discovery import select_sources, source_paths
 from .rules import (
+    InlineIgnore,
     LintPolicy,
     Rule,
     evaluate_file,
@@ -63,9 +65,21 @@ class EditPlan:
         return mode
 
 
-def _apply_to_text(file: SourceContext, edits: tuple[SourceEdit, ...]) -> str:
+@dataclass(frozen=True)
+class _ChangedRange:
+    original_start: int
+    original_end: int
+    revised_start: int
+    revised_end: int
+
+
+def _apply_to_text(
+    file: SourceContext, edits: tuple[SourceEdit, ...]
+) -> tuple[str, tuple[_ChangedRange, ...]]:
     source = file.source.encode("utf-8")
     parts = []
+    changes = []
+    shift = 0
     previous_start = -1
     cursor = 0
     for edit in sorted(edits, key=lambda item: item.span.start.byte_offset):
@@ -102,14 +116,74 @@ def _apply_to_text(file: SourceContext, edits: tuple[SourceEdit, ...]) -> str:
             lambda _, endings=endings, fallback=fallback: next(endings, fallback),
             edit.replacement,
         )
-        parts.extend((source[cursor:lo], replacement.encode("utf-8")))
+        replacement_bytes = replacement.encode("utf-8")
+        parts.extend((source[cursor:lo], replacement_bytes))
+        if original != replacement:
+            revised_start = lo + shift
+            revised_end = revised_start + len(replacement_bytes)
+            changes.append(_ChangedRange(lo, hi, revised_start, revised_end))
+            shift = revised_end - hi
         previous_start = lo
         cursor = hi
-    return b"".join((*parts, source[cursor:])).decode("utf-8")
+    return b"".join((*parts, source[cursor:])).decode("utf-8"), tuple(changes)
 
 
-def _findings(diagnostics: tuple[Diagnostic, ...]) -> Counter:
-    return Counter((item.code, item.message, item.severity) for item in diagnostics)
+def _mapped_offset(
+    changes: tuple[_ChangedRange, ...], offset: int, *, at_end: bool = False
+) -> int | None:
+    # An insertion at a span boundary belongs to neither the span ending
+    # there nor the span starting there. Keep each boundary with its text.
+    search = bisect_left if at_end else bisect_right
+    index = search(changes, offset, key=lambda change: change.original_start)
+    if not index:
+        return offset
+    change = changes[index - 1]
+    if offset >= change.original_end:
+        return offset + change.revised_end - change.original_end
+    if offset == change.original_start:
+        return change.revised_start
+    return None
+
+
+def _findings(
+    diagnostics: tuple[Diagnostic, ...], changes: tuple[_ChangedRange, ...] = ()
+) -> Counter:
+    counts = Counter()
+    for item in diagnostics:
+        start, end = item.span.start.byte_offset, item.span.end.byte_offset
+        mapped_start = _mapped_offset(changes, start)
+        mapped_end = _mapped_offset(changes, end, at_end=start != end)
+        if mapped_start is None or mapped_end is None:
+            continue
+        if start < end and mapped_start >= mapped_end:
+            continue
+        counts[item.code, item.message, item.severity, mapped_start, mapped_end] += 1
+    return counts
+
+
+def _suppression_anchors(
+    directives: dict[int, InlineIgnore], changes: tuple[_ChangedRange, ...] = ()
+) -> tuple[tuple[int, int, frozenset[str]], ...] | None:
+    anchors = []
+    for directive in directives.values():
+        comment = directive.start
+        line_start = comment.byte_offset - comment.byte_column
+        index = bisect_right(
+            changes, line_start, key=lambda change: change.original_start
+        )
+        previous = changes[index - 1] if index else None
+        # Preserve the original line prefix through the comment's opening
+        # character. A whole-line shift is fine if the prefix stays intact.
+        if previous is not None and previous.original_end > line_start:
+            return None
+        if (
+            index < len(changes)
+            and changes[index].original_start <= comment.byte_offset
+        ):
+            return None
+        shift = previous.revised_end - previous.original_end if previous else 0
+        anchors.append((line_start + shift, comment.byte_column, directive.codes))
+    return tuple(anchors)
 
 
 def _edit_diff(path: Path, original: str, candidate: str) -> str:
@@ -131,6 +205,28 @@ def _valid_source(file: SourceContext) -> None:
     if file.diagnostics:
         diagnostic = file.diagnostics[0]
         raise EditError(f"{file.path}: {diagnostic.code} {diagnostic.message}")
+
+
+def _candidate_source(
+    file: SourceContext, updated: str, encoding: str, feature_version: int | None
+) -> tuple[bytes, SourceContext]:
+    try:
+        candidate = updated.encode(encoding)
+    except UnicodeError as error:
+        raise EditError(
+            f"{file.path}: replacement cannot use the original encoding"
+        ) from error
+    revised = analyse_source(Path(file.path), candidate, feature_version)
+    _valid_source(revised)
+    revised_encoding, _ = tokenize.detect_encoding(io.BytesIO(candidate).readline)
+    if revised.source != updated or revised_encoding != encoding:
+        raise EditError(f"{file.path}: replacement changes the source encoding")
+    return candidate, revised
+
+
+def _require_unchanged_ast(file: SourceContext, revised: SourceContext) -> None:
+    if ast.dump(file.tree) != ast.dump(revised.tree):
+        raise EditError(f"{file.path}: a safe edit would change the syntax tree")
 
 
 def _edits(
@@ -157,7 +253,7 @@ def _plan(
     *,
     allow_unsafe: bool,
     require_idempotence: bool,
-    inline: dict[int, frozenset[str]] | None = None,
+    inline: dict[int, InlineIgnore] | None = None,
 ) -> EditPlan:
     if any(edit.safety not in ("safe", "unsafe") for edit in edits):
         raise EditError(f"{file.path}: unknown edit safety")
@@ -167,37 +263,32 @@ def _plan(
         return EditPlan(path, "", raw, raw)
     if not stat.S_ISREG(path.lstat().st_mode):
         raise EditError(f"{file.path}: expected a regular file for editing")
-    updated = _apply_to_text(file, edits)
     encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
-    try:
-        if file.source.encode(encoding) != raw:
-            raise EditError(f"{file.path}: source encoding does not round-trip")
-        candidate = updated.encode(encoding)
-    except UnicodeError as error:
-        raise EditError(
-            f"{file.path}: replacement cannot use the original encoding"
-        ) from error
-    revised = analyse_source(Path(file.path), candidate, feature_version)
-    _valid_source(revised)
-    if revised.source != updated:
-        raise EditError(f"{file.path}: replacement changes the source encoding")
-    revised_encoding, _ = tokenize.detect_encoding(io.BytesIO(candidate).readline)
-    if revised_encoding != encoding:
-        raise EditError(f"{file.path}: replacement changes the source encoding")
-    if all(edit.safety == "safe" for edit in edits) and ast.dump(file.tree) != ast.dump(
-        revised.tree
-    ):
-        raise EditError(f"{file.path}: a safe edit would change the syntax tree")
+    if file.source.encode(encoding) != raw:
+        raise EditError(f"{file.path}: source encoding does not round-trip")
+
+    safe_edits = tuple(edit for edit in edits if edit.safety == "safe")
+    if 0 < len(safe_edits) < len(edits):
+        safe_text, _ = _apply_to_text(file, safe_edits)
+        _, safe_source = _candidate_source(file, safe_text, encoding, feature_version)
+        _require_unchanged_ast(file, safe_source)
+
+    updated, changes = _apply_to_text(file, edits)
+    candidate, revised = _candidate_source(file, updated, encoding, feature_version)
+    if len(safe_edits) == len(edits):
+        _require_unchanged_ast(file, revised)
     after = tuple(evaluate_file(revised, rules))
-    if _findings(after) - _findings(before):
+    if _findings(after) - _findings(before, changes):
         raise EditError(f"{file.path}: proposed edits introduce new findings")
     if inline is not None:
         revised_inline = inline_ignores(revised)
-        if tuple(inline.values()) != tuple(revised_inline.values()):
+        if _suppression_anchors(inline, changes) != _suppression_anchors(
+            revised_inline
+        ):
             raise EditError(f"{file.path}: proposed edits change lint suppressions")
         before = tuple(visible_findings(before, inline))
         after = tuple(visible_findings(after, revised_inline))
-        if _findings(after) - _findings(before):
+        if _findings(after) - _findings(before, changes):
             raise EditError(f"{file.path}: proposed edits expose suppressed findings")
     if require_idempotence and _edits(after, allow_unsafe):
         raise EditError(f"{file.path}: proposed rule edits are not idempotent")
