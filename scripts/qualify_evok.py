@@ -1,0 +1,219 @@
+"""Compare pytest and Peaches against disposable copies of an Evok snapshot."""
+
+import argparse
+import ast
+import json
+import shutil
+import subprocess
+import tempfile
+from collections import Counter
+from itertools import accumulate
+from pathlib import Path, PurePosixPath
+from xml.etree import ElementTree
+
+_CONTROL = """\
+from pathlib import Path
+import pytest
+
+@pytest.fixture
+def resource(tmp_path, monkeypatch):
+    monkeypatch.setenv("PEACHES_PARITY_CONTROL", "held")
+    yield tmp_path
+    Path(__file__).with_name("cleaned").write_text("released", encoding="utf-8")
+
+def test_deliberate_failure(resource, capsys):
+    print("captured")
+    assert capsys.readouterr().out == "captured\\n"
+    assert False, "intentional qualification failure"
+"""
+
+
+def _convert(path: Path) -> None:
+    source = path.read_bytes()
+    tree = ast.parse(source.decode("utf-8"), filename=str(path))
+    offsets = list(accumulate(map(len, source.splitlines(keepends=True)), initial=0))
+    changes = []
+    for node in ast.walk(tree):
+        replacement = None
+        if isinstance(node, ast.Import) and any(
+            alias.name == "pytest" for alias in node.names
+        ):
+            if len(node.names) != 1 or node.names[0].asname is not None:
+                raise ValueError(f"Unsupported pytest import in {path}")
+            replacement = b"import peaches.testing as pt"
+        elif isinstance(node, ast.Attribute):
+            qualifier = ast.unparse(node)
+            replacement = {
+                "pytest.fixture": b"pt.fixture",
+                "pytest.raises": b"pt.raises",
+                "pytest.mark.parametrize": b"pt.parametrize",
+            }.get(qualifier)
+        if replacement is not None:
+            start = offsets[node.lineno - 1] + node.col_offset
+            end = offsets[node.end_lineno - 1] + node.end_col_offset
+            changes.append((start, end, replacement))
+    for start, end, replacement in sorted(changes, reverse=True):
+        source = source[:start] + replacement + source[end:]
+    converted = ast.parse(source, filename=str(path))
+    if any(
+        (isinstance(node, ast.Name) and node.id == "pytest")
+        or (
+            isinstance(node, ast.ImportFrom)
+            and (node.module or "").split(".")[0] == "pytest"
+        )
+        or (
+            isinstance(node, ast.Import)
+            and any(alias.name.split(".")[0] == "pytest" for alias in node.names)
+        )
+        for node in ast.walk(converted)
+    ):
+        raise ValueError(f"Unsupported pytest usage in {path}")
+    path.write_bytes(source)
+
+
+def _run(
+    python: Path, module: str, args: list[str], cwd: Path, expected: int = 0
+) -> str:
+    result = subprocess.run(
+        [str(python), "-I", "-m", module, *args],
+        cwd=cwd,
+        capture_output=True,
+        check=False,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+    )
+    if result.returncode != expected:
+        output = result.stdout
+        if module == "peaches" and "--json" in args:
+            try:
+                report = json.loads(output)
+            except json.JSONDecodeError:
+                pass
+            else:
+                problems = [
+                    event["detail"] or event["test_id"]
+                    for event in report["events"]
+                    if event["outcome"] in ("failure", "error", "unexpected_success")
+                ]
+                output = "\n".join(
+                    part for part in (report["problem"], *problems) if part
+                )
+        raise RuntimeError(
+            f"{module} exited {result.returncode}, expected {expected}\n{output}\n{result.stderr}"
+        )
+    return result.stdout
+
+
+def _reference(python: Path, project: Path, directory: str, xml: Path, expected: int):
+    common = [directory, "-q", "-p", "no:cacheprovider"]
+    listing = _run(python, "pytest", [*common, "--collect-only"], project)
+    collected = []
+    for line in listing.splitlines():
+        path, separator, name = line.partition("::")
+        if separator and path.startswith(f"{directory}/"):
+            parts = PurePosixPath(path).relative_to(directory).with_suffix("").parts
+            collected.append(".".join((*parts, name)))
+    _run(python, "pytest", [*common, f"--junitxml={xml}"], project, expected)
+    outcomes = []
+    for case in ElementTree.parse(xml).iter("testcase"):
+        module = case.attrib["classname"].removeprefix(f"{directory}.")
+        failure = any(case.find(kind) is not None for kind in ("failure", "error"))
+        outcome = (
+            "failed"
+            if failure
+            else "skipped"
+            if case.find("skipped") is not None
+            else "passed"
+        )
+        outcomes.append((f"{module}.{case.attrib['name']}", outcome))
+    return Counter(collected), Counter(outcomes)
+
+
+def _native(python: Path, project: Path, directory: str, expected: int):
+    common = ["test", directory, "--backend", "native", "--json"]
+    listing = json.loads(_run(python, "peaches", [*common, "--list"], project))
+    report = json.loads(_run(python, "peaches", common, project, expected))
+    return Counter(listing["test_ids"]), Counter(
+        (
+            event["test_id"],
+            "failed" if event["outcome"] in ("failure", "error") else event["outcome"],
+        )
+        for event in report["events"]
+        if event["kind"] == "test_finished"
+    )
+
+
+def _compare(
+    pytest_python: Path, native_python: Path, root: Path, directory: str, expected: int
+):
+    reference, native = root / "reference", root / "native"
+    collect_ref, outcomes_ref = _reference(
+        pytest_python, reference, directory, root / f"{directory}.xml", expected
+    )
+    collect_native, outcomes_native = _native(
+        native_python, native, directory, expected
+    )
+    for label, original, migrated in (
+        ("collection", collect_ref, collect_native),
+        ("outcomes", outcomes_ref, outcomes_native),
+    ):
+        if not original or original != migrated:
+            raise RuntimeError(
+                f"{directory} {label} differ\n"
+                f"pytest only: {dict(original - migrated)}\n"
+                f"Peaches only: {dict(migrated - original)}"
+            )
+    return sum(collect_ref.values())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("snapshot", type=Path, help="Pinned Evok source tree")
+    parser.add_argument(
+        "--pytest-python", type=Path, required=True, help="Reference interpreter"
+    )
+    parser.add_argument(
+        "--native-python",
+        type=Path,
+        required=True,
+        help="Interpreter with Peaches and Evok installed",
+    )
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="peaches-evok-") as directory:
+        root = Path(directory)
+        for kind in ("reference", "native"):
+            project = root / kind
+            shutil.copytree(
+                args.snapshot,
+                project,
+                ignore=shutil.ignore_patterns(
+                    ".git", ".venv", "__pycache__", ".pytest_cache", "dist"
+                ),
+            )
+            (project / "control").mkdir()
+            (project / "control" / "test_control.py").write_text(
+                _CONTROL, encoding="utf-8"
+            )
+        for directory_name in ("tests", "control"):
+            for path in (root / "native" / directory_name).rglob("*.py"):
+                _convert(path)
+        pytest_python, native_python = (
+            args.pytest_python.absolute(),
+            args.native_python.absolute(),
+        )
+        cases = _compare(pytest_python, native_python, root, "tests", 0)
+        controls = _compare(pytest_python, native_python, root, "control", 1)
+        for kind in ("reference", "native"):
+            marker = root / kind / "control" / "cleaned"
+            if not marker.is_file() or marker.read_text(encoding="utf-8") != "released":
+                raise RuntimeError(
+                    f"{kind} did not clean up the deliberately failing case"
+                )
+    print(
+        f"Matched {cases} Evok cases and {controls} deliberate failure with fixture cleanup"
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -6,6 +6,7 @@ from typing import Literal
 Outcome = Literal[
     "passed", "failure", "error", "skipped", "expected_failure", "unexpected_success"
 ]
+Backend = Literal["unittest", "native"]
 _UNSUCCESSFUL = frozenset({"failure", "error", "unexpected_success"})
 
 
@@ -102,3 +103,4 @@ class _TestRequest:
     pattern: str = "test*.py"
     select: tuple[str, ...] = ()
     list_only: bool = False
+    backend: Backend = "unittest"

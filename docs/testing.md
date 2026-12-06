@@ -1,6 +1,7 @@
 # Run Python tests
 
-`peaches test` discovers and runs trusted standard-library unittest suites.
+`peaches test` discovers and runs trusted Python tests. The default backend
+runs standard-library unittest suites. Use `--backend native` for test functions.
 It defaults to the `tests` directory and the filename glob `test*.py`.
 
 ```sh
@@ -11,19 +12,71 @@ peaches test tests/ --timeout 90 --events
 ```
 
 Repeat `--select` to run any test whose fully qualified ID matches one of
-the case-sensitive shell globs. Use `--top-level-directory` to set the
+the case-sensitive shell globs or exactly matches a supplied ID. Use
+`--top-level-directory` to set the
 unittest import root for package-relative imports. For example, use
 `peaches test tests -t .` for a regular `tests` package. The worker imports
 test modules and invokes unittest discovery hooks during `--list`. Test
 methods and their fixtures run in execution mode.
 
 The worker uses the same Python environment and working directory as the
-runner, with a fresh interpreter and closed stdin. It runs one suite so
-unittest manages module and class setup and teardown in discovery order,
+runner, with a fresh interpreter and closed stdin. The unittest backend
+runs one suite so module and class fixtures execute in discovery order,
 including when selecting individual cases. Tests execute with your account's
-permissions. The 60-second default timeout covers discovery and execution. On timeout or
-interruption, Peaches stops the worker and, on POSIX, its process group.
+permissions. The default 60-second timeout covers discovery and execution.
+On timeout or interruption, Peaches stops the worker and its process group
+on POSIX.
 Tests that launch their own processes should manage their lifetime.
+
+## Native function tests
+
+```python
+from peaches.testing import fixture, parametrize, raises
+
+
+@fixture
+def records(tmp_path):
+    path = tmp_path / "records.txt"
+    path.write_text("ready", encoding="utf-8")
+    return path
+
+
+@parametrize("count", [1, 2])
+def test_records(records, count):
+    assert records.read_text(encoding="utf-8") == "ready"
+    assert count > 0
+    with raises(ValueError, match="invalid"):
+        int("invalid")
+```
+
+```sh
+peaches test tests --backend native --list
+peaches test tests --backend native --json
+```
+
+The native backend collects synchronous, module-level functions named
+`test_*`. Parametrization expands a function into separately selectable
+IDs. `raises` accepts exception types and an optional regular expression.
+The object entered by `with raises(...) as caught` exposes the caught
+exception as `caught.value` after the block.
+
+Required arguments resolve to parameters or named fixture providers.
+Providers are visible in their test module or from a `conftest.py`
+between the import root and the test module's directory. The test module
+and then the nearest directory take precedence. Each case gets its own
+fixture values. The runner validates the selected dependency graphs before
+execution and finalizes yield fixtures in reverse acquisition order.
+
+| Fixture | Behavior |
+| --- | --- |
+| `tmp_path` | A temporary directory as a `Path`, removed after the case. |
+| `monkeypatch` | `setattr` supports objects and dotted names, and `setenv` temporarily changes an environment variable. Both restore their changes after the case. |
+| `capsys` | Captures Python text streams. |
+| `capfd` | Captures stdout and stderr descriptors, including inherited subprocess output. |
+
+The capture fixtures return `(out, err)` from `readouterr()` and drain
+the captured output. Remaining text joins the worker output when the
+fixture is finalized.
 
 ## Python API
 
@@ -40,6 +93,7 @@ print(report.passed, report.counts)
 ```
 
 Pass `list_only=True` to return selected IDs in `report.test_ids`.
+Pass `backend="native"` to collect native function tests.
 `on_event` is optional and receives each `TestEvent` in order while the
 worker runs. `report.events` retains the received events. `report.to_dict()`
 produces the schema-1 report.

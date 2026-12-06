@@ -12,6 +12,9 @@ from .runner import run_tests
 def configure_test_command(command: argparse.ArgumentParser) -> None:
     command.add_argument("directory", nargs="?", default="tests", help="Test directory")
     command.add_argument(
+        "--backend", choices=("unittest", "native"), default="unittest"
+    )
+    command.add_argument(
         "-p", "--pattern", default="test*.py", help="Discovery filename glob"
     )
     command.add_argument(
@@ -79,6 +82,7 @@ def run_test_command(args: argparse.Namespace) -> int:
     try:
         report = run_tests(
             args.directory,
+            backend=args.backend,
             pattern=args.pattern,
             top_level_directory=args.top_level_directory,
             select=args.select,
