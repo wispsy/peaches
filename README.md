@@ -71,3 +71,5 @@ Scopes describe syntax and do not resolve names or model annotation scopes.
 Undecodable files have a decoding diagnostic and empty source facts. Files
 with syntax or compile errors have no AST or scope; compile-only failures
 retain the tokens from parsing.
+
+To write or enable Python checks, see [Python rules](docs/rules.md).

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from parse_py3 import ImportSite
 
-from .analysis import analyse_files
+from .analysis import SourceContext, analyse_files
 from .diagnostics import Diagnostic
 from .discovery import select_sources
 
@@ -60,9 +60,12 @@ def check(
         feature_version=feature_version,
         config=config,
     )
-    return ProjectReport(
-        tuple(
-            FileReport(file.path, file.diagnostics, file.imports)
-            for file in analyse_files(selection)
-        )
+    return ProjectReport(tuple(file_report(file) for file in analyse_files(selection)))
+
+
+def file_report(file: SourceContext, findings: Iterable[Diagnostic] = ()) -> FileReport:
+    diagnostics = sorted(
+        (*file.diagnostics, *findings),
+        key=lambda item: (item.span.start, item.code, item.span.end, item.message),
     )
+    return FileReport(file.path, tuple(diagnostics), file.imports)
