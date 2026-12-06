@@ -1,0 +1,157 @@
+"""Opt-in source analysis for conditional implementation advice."""
+
+import ast
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+from .analysis import AnalysisSession, SourceContext
+from .assessment import (
+    Alternative,
+    Assessment,
+    Assumption,
+    Certainty,
+    Claim,
+    Evidence,
+    Observation,
+    Recommendation,
+)
+from .diagnostics import Diagnostic
+from .discovery import select_sources
+
+
+@dataclass(frozen=True)
+class FileAdvice:
+    path: str
+    diagnostics: tuple[Diagnostic, ...]
+    assessments: tuple[Assessment, ...]
+
+
+@dataclass(frozen=True)
+class AdviceReport:
+    files: tuple[FileAdvice, ...]
+
+    @property
+    def passed(self) -> bool:
+        return all(
+            diagnostic.severity != "error"
+            for file in self.files
+            for diagnostic in file.diagnostics
+        )
+
+
+def advise(
+    paths: Iterable[str | Path] | str | Path | None = None,
+    *,
+    feature_version: int | None = None,
+    source_roots: Iterable[str | Path] | None = None,
+    exclude: Iterable[str] | None = None,
+    config: str | Path | None = None,
+) -> AdviceReport:
+    """Return evidence and conditional alternatives without executing source."""
+    selection = select_sources(
+        paths,
+        source_roots=source_roots,
+        exclude=exclude,
+        feature_version=feature_version,
+        config=config,
+    )
+    return AdviceReport(
+        tuple(
+            FileAdvice(
+                file.path,
+                file.diagnostics,
+                tuple(
+                    sorted(_assess(file), key=lambda item: item.observation.span.start)
+                ),
+            )
+            for file in AnalysisSession(selection).files()
+        )
+    )
+
+
+def _assess(file: SourceContext) -> Iterator[Assessment]:
+    tree = file.tree
+    if tree is None:
+        return
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.For) or not isinstance(node.iter, ast.ListComp):
+            continue
+        if any(
+            isinstance(part, ast.Await)
+            or (isinstance(part, ast.comprehension) and part.is_async)
+            for part in ast.walk(node.iter)
+        ):
+            continue
+        yield _eager_loop(file, node)
+
+
+def _eager_loop(file: SourceContext, loop: ast.For) -> Assessment:
+    span = file.span(loop.iter)
+    return Assessment(
+        "PCH201",
+        Observation("This for loop iterates over a list comprehension.", span),
+        evidence=(
+            Evidence("list", "The iterable expression constructs a list.", span),
+            Evidence("loop", "The loop consumes the list directly.", file.span(loop)),
+        ),
+        assumptions=(
+            Assumption(
+                "order",
+                "Moving item production between loop iterations preserves required behavior.",
+            ),
+            Assumption(
+                "early-exit",
+                "Skipping unconsumed work after an early exit is acceptable.",
+            ),
+            Assumption(
+                "retention",
+                "The workload benefits from avoiding list storage and the consumer retains few items.",
+            ),
+        ),
+        consequences=(
+            Claim(
+                "The list is built before the loop body runs and stores a reference for each produced item.",
+                Certainty.ESTABLISHED,
+                ("list", "loop"),
+            ),
+        ),
+        alternatives=(
+            Alternative(
+                "generator",
+                "Use a generator expression as the loop iterable.",
+                advantages=(
+                    Claim(
+                        "Producing items on demand can reduce peak memory.",
+                        Certainty.INFERRED,
+                        ("list", "loop"),
+                        ("retention",),
+                    ),
+                ),
+                disadvantages=(
+                    Claim(
+                        "The effect on runtime is workload-dependent and has not been measured.",
+                        Certainty.UNKNOWN,
+                    ),
+                ),
+                preconditions=("order", "early-exit", "retention"),
+                risks=(
+                    Claim(
+                        "Loop side effects can interleave with item production. An exception may arrive after the loop has already processed some items.",
+                        Certainty.INFERRED,
+                        ("list", "loop"),
+                    ),
+                    Claim(
+                        "A break or other early exit can leave later items unevaluated.",
+                        Certainty.INFERRED,
+                        ("list", "loop"),
+                    ),
+                ),
+            ),
+        ),
+        recommendation=Recommendation(
+            "Consider a generator expression after checking evaluation order and early exits.",
+            "generator",
+            ("order", "early-exit", "retention"),
+        ),
+    )
