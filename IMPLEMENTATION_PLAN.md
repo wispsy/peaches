@@ -1,17 +1,22 @@
 # Peaches implementation plan
 
-Peaches is a Python-native library for understanding and verifying Python code. A developer should be able to define a rule as an ordinary Python function, run it against a project, and consume the same structured diagnostics from Python and CI. The first substantial use case is architectural linting for Wispsy repositories, including dependency directions, import cycles, and eventually public API boundaries.
+Peaches is a programmable system for understanding and verifying Python software. It has four equally important capabilities:
+
+- **Verification** checks correctness, consistency, and architectural policies.
+- **Reasoning** explains the evidence for findings and the conditions under which an alternative makes sense.
+- **Optimization** evaluates computational cost and resource use, supported by static evidence and repeatable measurements.
+- **Testing** executes software explicitly and records whether its observed behavior meets expectations.
 
 Track scope, acceptance criteria, dependencies, and progress in the [Peaches GitHub Project](https://github.com/orgs/wispsy/projects/33). This plan records the product and architecture decisions that the issues implement.
 
-## First release
+## Checker alpha
 
-Publish the existing checker as `peaches 0.2.0a1` under the `peaches` distribution, import, and command names. Python 3.12 is the minimum supported version. The first-party `parse-py3` library is the only runtime dependency.
+`peaches 0.2.0a1` established the `peaches` distribution, import, and command names. Python 3.12 is the minimum supported version. The first-party `parse-py3` library is the only runtime dependency.
 
 - `peaches.check(paths)` and `peaches check` verify syntax and collect static import sites from Python files and directories, including `.pyi` stubs. `peaches inspect` displays import sites. These operations read and compile source for analysis without importing or executing it.
 - `--json` emits the schema-1 report in UTF-8. The API and JSON report expose half-open source spans with one-based lines and zero-based UTF-8 byte columns. The CLI exits 0 for a successful check, 1 for a source diagnostic, and 2 for invalid inputs or an I/O error.
 - The parser's optional target grammar uses the running interpreter's best-effort approximation. Report that mode distinctly from host compilation. Exact target compatibility requires tests under the target interpreter.
-- Publish `parse-py3 0.1.0` first. Remove the source override, lock the indexed dependency, qualify the Peaches wheel and sdist in clean environments on the existing Linux, macOS, and Windows matrix, and check distribution metadata. Publish with Trusted Publishing and verify a fresh indexed install, both artifact records, and the CLI and library entry points.
+- The wheel and sdist use the indexed parser. Release qualification covers clean installs, the Linux, macOS, and Windows CI matrix, distribution metadata, and PyPI Trusted Publishing.
 
 ## Architecture
 
@@ -26,7 +31,7 @@ Publish the existing checker as `peaches 0.2.0a1` under the `peaches` distributi
 
 Keep the core pure Python with a small first-party dependency surface. Evok owns environment and interpreter selection. Astree can consume or expose structural views where that reduces duplicate work. Carets and Escape Colors belong in optional presentation adapters. Keep Hidden Moves, Enforce Type, and other ecosystem integrations opt-in and driven by a concrete consumer.
 
-## Delivery order
+## Foundation delivery
 
 | Checkpoint | Work | Exit criteria |
 | --- | --- | --- |
@@ -35,12 +40,47 @@ Keep the core pure Python with a small first-party dependency surface. Evok owns
 | Programmable linting | [PEACH-09](https://github.com/wispsy/peaches/issues/12) public rule API, [PEACH-10](https://github.com/wispsy/peaches/issues/13) curated initial rules | A separately packaged rule can be explicitly enabled and returns the same ordered diagnostics in Python and JSON. Fixtures cover rule selection, diagnostic locations, and rule failures. |
 | Project and architecture analysis | [PEACH-11](https://github.com/wispsy/peaches/issues/14) import graph, [PEACH-12](https://github.com/wispsy/peaches/issues/15) architecture policies | Source roots and relative imports resolve deterministically. Fixtures distinguish local, external, and unresolved edges. A Wispsy repository can run a configured dependency policy and inspect evidence for violations and cycles. |
 | Edits and adoption | [PEACH-13](https://github.com/wispsy/peaches/issues/16) safe fix previews and apply, [PEACH-14](https://github.com/wispsy/peaches/issues/17) compatibility and editor adoption | Authorized safe edits are minimal, validated, and idempotent. Compatibility claims come from differential fixtures. Performance and editor work follow measured use. |
+| Verification foundation alpha | [PEACH-15](https://github.com/wispsy/peaches/issues/29) roadmap, [PEACH-16](https://github.com/wispsy/peaches/issues/30) rule policy, [PEACH-17](https://github.com/wispsy/peaches/issues/31) suppressions, [PEACH-18](https://github.com/wispsy/peaches/issues/32) qualification and publication | Lint and fix use the same rule policy. PyPI publishes the qualified wheel and sdist for `0.2.0a2`, with repeatable timing measurements recorded alongside the release. |
 
-PEACH-06 and PEACH-07 can proceed independently after the alpha gate. PEACH-08 uses their contracts. A dependency policy should land before adding broader semantic inference. Start with a small rule set and document any overlapping Ruff codes only when meaning, location, and behavior have been checked. Keep the existing static `check` behavior during the alpha series and introduce `lint` when the rule API is usable.
+The second alpha carries the programmable lint, architecture, and edit work into a published release, along with built-in rule selection, severity, and scoped lint suppressions. Preserve explicit paths, existing JSON schemas, and the opt-in boundary for trusted Python rules. Document overlapping Ruff codes only when meaning, location, and behavior have been checked.
+
+## Roadmap
+
+These milestones describe intended capabilities. GitHub issues carry the scope and acceptance criteria for individual deliveries.
+
+| Milestone | Focus | Intended outcome |
+| --- | --- | --- |
+| 0.2 | Verification foundation | Qualify syntax checks, programmable lint, dependency policies, and validated edits. Establish a performance baseline. |
+| 0.3 | Semantic understanding | Add bindings, references, import phases, and control flow through shared, demand-driven analysis. |
+| 0.4 | Reasoning and advice | Represent observations, evidence, assumptions, inferences, consequences, and conditional alternatives in queryable assessments. |
+| 0.5 | Test execution | Build a programmable `unittest` backend with discovery, selection, subprocess execution, test events, and structured results. Preserve module and class fixtures when adding workers. |
+| 0.6 | Performance intelligence | Add static optimization analysis, explicit profiling and benchmarking, and measurable regression contracts. |
+| 0.7 | Unified verification | Combine static and dynamic results in a configured workflow. Use import and coverage evidence to prioritize tests before considering selective execution. |
+| 0.8 | Replacement qualification | Expand lint and import organization, format source, qualify caching and compatibility profiles, and document migration behavior. |
+| 0.9 | Developer integration | Qualify incremental editor analysis, LSP, and terminal presentation with real consumers. |
+| 1.0 | Stable verification platform | Qualify supported APIs, contracts, and deployment workflows. |
+
+### Reasoning and execution boundaries
+
+Static commands treat target source as data. Test, profiling, and benchmark commands explicitly run trusted target code in a separate execution lifecycle. Subprocesses isolate interpreter state. Dynamic results can share source locations, evidence, identities, and report contracts with static findings.
+
+Assessments will distinguish established source facts, conditional inferences, measurements, and unknowns. Alternatives can carry expected benefits, costs, preconditions, risks, and optional edits. For example, switching a list comprehension to a generator can reduce peak memory when consumers retain a bounded number of values. Exception timing and evaluation order can change, and speed on a real workload requires measurement. Keep deeper analysis opt-in and measure startup, full-project work, and changed-file work separately.
+
+Keep a single repository and distribution. Establish subsystem boundaries as each develops and preserve existing public imports as internals move. Analysis should share immutable facts and compute them on demand. Stage resource improvements against measurements before adding workers, cache invalidation, or native acceleration.
+
+### Ruff replacement
+
+| Level | Qualification |
+| --- | --- |
+| Organizational | Wispsy projects can remove Ruff from their workflows after qualifying their own rules, suppressions, CI reports, and source selection. |
+| Linter | General Python projects can migrate from `ruff check` with documented rule, configuration, suppression, and import behavior. |
+| Complete | Formatting and editor integration are also qualified for migration. |
+
+Qualify organizational adoption first. Compatibility profiles, hierarchical configuration, broader file formats, and standardized CI reports belong in the roadmap as evidence-backed follow-ups.
 
 ## Verification and later scope
 
 - Use focused fixtures for encodings, newline variants, syntax and compile-only errors, import aliases, relative and conditional imports, and source that would have visible side effects if executed.
 - Check project discovery on the supported operating systems, including overlapping roots, symlinks, ordering, and file exclusions. Pin report examples so JSON coordinates and exit behavior stay predictable.
 - Use a representative Wispsy repository as the architectural linting pilot. Start with explained, advisory findings and promote a policy to required CI after its false positives have been reviewed.
-- Defer formatter parity, full type checking, test and coverage execution, notebook support, LSP integration, caching, and native acceleration until the rule and project analysis APIs have real consumers. Benchmark cold and incremental runs before choosing a cache or accelerator.
+- Run repeatable adoption measurements with each milestone. Treat performance goals as provisional until equivalent workloads, rules, and hardware establish a comparison. Qualify changed-file and persistent-session performance independently.

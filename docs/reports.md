@@ -1,8 +1,9 @@
 # Diagnostic reports
 
-`peaches check --json` and `peaches inspect --json` emit schema 1. The
-file records contain `path`, `diagnostics` and `imports`. Each diagnostic
-contains `code`, `message` and `span`.
+`peaches check --json` and `peaches inspect --json` default to schema 1.
+`peaches lint --json` and `peaches arch --json` default to schema 2.
+The file records contain `path`, `diagnostics` and `imports`. Each
+diagnostic contains `code`, `message` and `span`.
 
 Select schema 2 with `--json-schema 2` or `ProjectReport.to_dict()`. It
 preserves the schema-1 fields and adds these diagnostic fields.

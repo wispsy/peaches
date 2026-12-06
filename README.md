@@ -4,11 +4,15 @@ Peaches verifies Python source with syntax checks, programmable lint
 rules, dependency policies, and validated edit previews. It reports
 findings as structured diagnostics or readable command output.
 
-Run the current checkout on Python 3.12 or newer with `uv sync --locked`.
-The published checker alpha is available as `peaches==0.2.0a1`.
+Install the alpha on Python 3.12 or newer with
+`python -m pip install peaches==0.2.0a2`. Run the checkout with
+`uv sync --locked`.
 
     peaches check src tests
     peaches inspect src --json
+    peaches lint src --json
+    peaches arch --source-root src
+    peaches fix src
 
     from peaches import check
 
@@ -17,9 +21,10 @@ The published checker alpha is available as `peaches==0.2.0a1`.
         print(file.path, file.diagnostics, file.imports)
 
 Peaches reads and compiles syntax for verification without executing target
-code. It uses the first-party parse-py3 library. Exit status 1 indicates a
-source diagnostic and status 2 indicates invalid inputs or a read failure.
-JSON reports use schema 1 and UTF-8 byte coordinates from parse-py3.
+code. It uses the first-party parse-py3 library. For report commands,
+exit 1 indicates an error diagnostic and exit 2 indicates an invocation
+failure. JSON uses UTF-8 byte coordinates. `check` and `inspect` default to
+schema 1, while `lint` and `arch` default to schema 2.
 
 For development, run `uv sync --locked` and `uv run python -m unittest discover -s tests`.
 
@@ -72,7 +77,8 @@ Undecodable files have a decoding diagnostic and empty source facts. Files
 with syntax or compile errors have no AST or scope; compile-only failures
 retain the tokens from parsing.
 
-To write or enable Python checks, see [Python rules](docs/rules.md).
+For rule selection, severity, suppressions, and fixes, see
+[Python rules](docs/rules.md).
 
 Use [the project import graph](docs/architecture.md) to trace static imports,
 including unresolved and ambiguous dependencies across source roots.

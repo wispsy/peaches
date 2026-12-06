@@ -6,10 +6,151 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from peaches import Finding, Rule, RuleError, lint
+from parse_py3 import Span
+
+from peaches import BUILTIN_RULES, Finding, Rule, RuleError, lint, preview_fixes
 
 
 class RuleTests(unittest.TestCase):
+    def test_configured_selection_and_severity_are_shared_by_lint_and_fix(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "target.py"
+            source.write_text("def function():  \n    global value\n")
+            config = root / "pyproject.toml"
+            config.write_text(
+                "[tool.peaches.lint]\n"
+                'select = ["PCH101"]\n'
+                "[tool.peaches.lint.severity]\n"
+                'PCH101 = "warning"\n'
+            )
+
+            report = lint(config=config)
+            self.assertTrue(report.passed)
+            self.assertEqual(
+                [(item.code, item.severity) for item in report.files[0].diagnostics],
+                [("PCH101", "warning")],
+            )
+            self.assertEqual(preview_fixes(config=config), ())
+            self.assertEqual(len(preview_fixes(config=config, rules=BUILTIN_RULES)), 1)
+            command = [
+                sys.executable,
+                "-m",
+                "peaches",
+                "lint",
+                "--json",
+                "--config",
+                str(config),
+            ]
+            result = subprocess.run(
+                command, check=False, capture_output=True, timeout=10
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                json.loads(result.stdout)["files"],
+                json.loads(json.dumps(report.to_dict()["files"])),
+            )
+            explicit = subprocess.run(
+                [*command, "--rule", "PCH001"],
+                check=False,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(explicit.returncode, 1, explicit.stderr)
+            self.assertEqual(
+                [
+                    item["code"]
+                    for item in json.loads(explicit.stdout)["files"][0]["diagnostics"]
+                ],
+                ["PCH001"],
+            )
+
+    def test_invalid_configuration_is_rejected_without_loading_rules(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            config = Path(temporary) / "pyproject.toml"
+            for settings, expected in (
+                ('select = ["package:rule"]', "Unknown built-in"),
+                ('select = ["PCH001", "PCH001"]', "Duplicate"),
+                ('severity = { PCH101 = ["warning"] }', "lint.severity"),
+                ("selected = []", "Unknown lint setting"),
+                ('ignore = ["*"]', "lint.ignore"),
+                ('per-file-ignores = { "*.py" = "PCH001" }', "lint.per-file-ignores"),
+            ):
+                with self.subTest(settings=settings):
+                    config.write_text(f"[tool.peaches.lint]\n{settings}\n")
+                    with self.assertRaisesRegex(ValueError, expected):
+                        lint(config=config)
+
+    def test_suppressions_apply_to_explicit_rules_and_fixes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / "project"
+            generated = project / "generated" / "nested"
+            generated.mkdir(parents=True)
+            config = project / "pyproject.toml"
+            config.write_text(
+                '[tool.peaches.lint]\nignore = ["PCH101", "PY001"]\n'
+                "[tool.peaches.lint.per-file-ignores]\n"
+                '"generated/*" = ["PCH001"]\n'
+            )
+            contents = (
+                "def function():  \n"
+                "    global value\n"
+                "value = 1  # peaches: ignore[PCH001, PCH101]  \n"
+            )
+            retained = project / "target.py"
+            excluded = generated / "target.py"
+            outside = root / "generated" / "target.py"
+            outside.parent.mkdir()
+            for source in (retained, excluded, outside):
+                source.write_text(contents)
+            report = lint([project, outside], config=config, rules=BUILTIN_RULES)
+            by_path = {Path(file.path): file.diagnostics for file in report.files}
+            self.assertEqual(by_path[excluded], ())
+            for source in (retained, outside):
+                self.assertEqual(
+                    [(item.code, item.span.start.line) for item in by_path[source]],
+                    [("PCH001", 1)],
+                )
+            plans = preview_fixes(project, config=config)
+            self.assertEqual([plan.path for plan in plans], [retained])
+            plans[0].apply()
+            self.assertEqual(
+                retained.read_text(),
+                contents.replace("function():  \n", "function():\n"),
+            )
+            self.assertTrue(lint(project, config=config).passed)
+            self.assertEqual(preview_fixes(project, config=config), ())
+
+            broken = generated / "broken.py"
+            broken.write_text("return 1  # peaches: ignore[PY001]\n")
+            report = lint(broken, config=config)
+            self.assertEqual(
+                [item.code for item in report.files[0].diagnostics], ["PY001"]
+            )
+
+    def test_inline_suppression_requires_a_real_comment_on_the_finding_line(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "target.py"
+            source.write_text(
+                'example = """\n'
+                "# peaches: ignore[TEAM001]\n"
+                '"""\n'
+                "value = 1  # peaches: ignore[TEAM002]\n"
+                "value = 2  # peaches: ignore[TEAM001]\n"
+            )
+
+            def every_line(context):
+                for number in range(1, 6):
+                    point = context.position(number, 0)
+                    yield Finding(Span(point, point), "Line")
+
+            report = lint(source, rules=[Rule("TEAM001", every_line)])
+            self.assertEqual(
+                [item.span.start.line for item in report.files[0].diagnostics],
+                [1, 2, 3, 4],
+            )
+
     def test_order_and_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "target.py"

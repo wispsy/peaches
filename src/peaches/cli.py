@@ -76,7 +76,7 @@ def main(argv=None) -> int:
                     for name in args.rule
                 ]
                 if args.rule
-                else BUILTIN_RULES
+                else None
             )
             if args.command == "fix":
                 plans = preview_fixes(
@@ -109,7 +109,11 @@ def main(argv=None) -> int:
                 print(
                     f"{file.path}:{position.line}:{position.byte_column + 1}: "
                     f"{diagnostic.code} {diagnostic.message}"
-                    + (f" [{diagnostic.severity}]" if args.command == "arch" else "")
+                    + (
+                        f" [{diagnostic.severity}]"
+                        if args.command == "arch" or diagnostic.severity != "error"
+                        else ""
+                    )
                 )
             if args.command == "inspect":
                 for site in file.imports:

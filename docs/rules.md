@@ -36,9 +36,23 @@ raise `RuleError` in Python or exit 2 on the CLI.
 
 ## Built-in rules
 
-`peaches lint src` runs the built-in collection. Repeating `--rule`
-selects only the named built-ins or trusted package rules. The Python
-equivalent of the default CLI selection is `lint("src", rules=BUILTIN_RULES)`.
+`peaches lint src` and `lint("src")` run the built-in collection by default.
+Configure a project's default selection and severity in its Peaches settings.
+
+```toml
+[tool.peaches.lint]
+select = ["PCH001", "PCH101"]
+
+[tool.peaches.lint.severity]
+PCH101 = "warning"
+```
+
+`select` accepts exact built-in rule IDs. An empty list leaves syntax
+verification enabled. Repeating `--rule` or supplying `rules=` in Python
+replaces the default selection. Severity overrides apply to selected rules,
+including explicitly loaded package rules. Warning and info findings appear
+in reports and only errors affect lint's exit status. `lint` and `fix`
+share this configuration.
 
 | Rule | Finding | Example |
 | --- | --- | --- |
@@ -48,6 +62,31 @@ equivalent of the default CLI selection is `lint("src", rules=BUILTIN_RULES)`.
 `PCH001` overlaps Ruff `W291` on ordinary lines. Unlike Ruff `W291`,
 Peaches skips trailing whitespace that is part of a multiline string.
 Blank-only lines are outside `PCH001` and correspond to Ruff `W293`.
+
+## Suppress findings
+
+```toml
+[tool.peaches.lint]
+ignore = ["PCH101"]
+
+[tool.peaches.lint.per-file-ignores]
+"legacy.py" = ["PCH001"]
+"generated/*" = ["PCH001"]
+```
+
+Project and file ignores apply after rule selection, including explicit
+`--rule` and `rules=` selections. File patterns match case-sensitively against
+the resolved, slash-separated path relative to the configuration directory.
+`*` can cross directory separators. Matching patterns combine their ignored
+IDs. Files outside the configuration directory are outside these patterns.
+
+On a particular line, use a Python comment such as
+`# peaches: ignore[PCH001, PCH101]`. It suppresses the named findings whose
+span starts on that line. A directive inside a string has no effect.
+
+These settings apply to rule findings from lint. Syntax, encoding, and
+compatibility errors remain visible. Rule-driven fixes skip suppressed
+findings and preserve active inline directives when validating a candidate.
 
 ## Preview and apply edits
 

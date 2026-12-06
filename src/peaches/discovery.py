@@ -18,6 +18,8 @@ class SourceSelection:
     roots: tuple[Path, ...]
     exclude: tuple[str, ...]
     feature_version: int | None
+    config_path: Path
+    settings: dict
 
 
 def read_settings(config: str | Path | None) -> tuple[Path, dict]:
@@ -41,7 +43,9 @@ def select_sources(
 ) -> SourceSelection:
     config_path, settings = read_settings(config)
     if source_roots is None:
-        configured_roots = _strings(settings.get("source-roots", ["."]), "source-roots")
+        configured_roots = configured_strings(
+            settings.get("source-roots", ["."]), "source-roots"
+        )
         source_roots = (
             config_path.parent / directory for directory in configured_roots
         )
@@ -56,7 +60,7 @@ def select_sources(
     elif isinstance(paths, (str, Path)):
         paths = (paths,)
     if exclude is None:
-        exclude = _strings(settings.get("exclude", []), "exclude")
+        exclude = configured_strings(settings.get("exclude", []), "exclude")
     if isinstance(exclude, str):
         raise TypeError("Expected exclude to be a sequence of glob patterns")
     patterns = tuple(exclude)
@@ -75,10 +79,12 @@ def select_sources(
     selected = tuple(Path(path) for path in paths)
     if not selected:
         raise ValueError("Expected at least one source path")
-    return SourceSelection(selected, roots, patterns, feature_version)
+    return SourceSelection(
+        selected, roots, patterns, feature_version, config_path, settings
+    )
 
 
-def _strings(value: object, name: str) -> list[str]:
+def configured_strings(value: object, name: str) -> list[str]:
     if not isinstance(value, list) or any(
         not isinstance(item, str) or not item for item in value
     ):

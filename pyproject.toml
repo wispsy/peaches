@@ -1,7 +1,7 @@
 [project]
 name = "peaches"
-version = "0.2.0a1"
-description = "Programmable syntax checks and source inspection for Python projects"
+version = "0.2.0a2"
+description = "Programmable syntax checks, linting, and architecture verification for Python"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
