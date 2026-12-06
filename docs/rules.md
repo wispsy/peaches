@@ -33,3 +33,18 @@ iterable of findings. Files with syntax, encoding or compile errors retain
 their compiler diagnostics. Findings are sorted by position and identifier
 in the shared report. Evaluation errors identify the rule and file and
 raise `RuleError` in Python or exit 2 on the CLI.
+
+## Built-in rules
+
+`peaches lint src` runs the built-in collection. Repeating `--rule`
+selects only the named built-ins or trusted package rules. The Python
+equivalent of the default CLI selection is `lint("src", rules=BUILTIN_RULES)`.
+
+| Rule | Finding | Example |
+| --- | --- | --- |
+| `PCH001` | Trailing spaces or tabs on a nonblank line, outside string literals. | `value = 1` followed by spaces |
+| `PCH101` | A `global` declaration in a function scope, including nested functions. | `def reset(): global state; state = None` |
+
+`PCH001` overlaps Ruff `W291` on ordinary lines. Unlike Ruff `W291`,
+Peaches skips trailing whitespace that is part of a multiline string.
+Blank-only lines are outside `PCH001` and correspond to Ruff `W293`.

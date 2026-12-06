@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 
+from .builtins import BUILTIN_RULES
 from .checker import check
 from .discovery import target_minor
 from .rules import RuleError, lint, load_rule
@@ -22,9 +23,8 @@ def main(argv=None) -> int:
         if name == "lint":
             command.add_argument(
                 "--rule",
-                required=True,
                 action="append",
-                help="Trusted module:attribute",
+                help="Built-in identifier or trusted module:attribute",
             )
         command.add_argument("--config", help="Read [tool.peaches] from this TOML file")
         command.add_argument("--source-root", action="append", help="Source directory")
@@ -35,7 +35,11 @@ def main(argv=None) -> int:
             "--target-version", help="Approximate Python grammar, e.g. 3.12"
         )
         output = command.add_mutually_exclusive_group()
-        output.add_argument("--json", action="store_true", help="Emit schema-1 JSON")
+        output.add_argument(
+            "--json",
+            action="store_true",
+            help=f"Emit schema-{2 if name == 'lint' else 1} JSON",
+        )
         output.add_argument(
             "--json-schema",
             type=int,
@@ -53,9 +57,16 @@ def main(argv=None) -> int:
             else None,
         }
         if args.command == "lint":
-            result = lint(
-                args.paths or None, rules=map(load_rule, args.rule), **options
+            builtins = {rule.code: rule for rule in BUILTIN_RULES}
+            rules = (
+                [
+                    builtins[name] if name in builtins else load_rule(name)
+                    for name in args.rule
+                ]
+                if args.rule
+                else BUILTIN_RULES
             )
+            result = lint(args.paths or None, rules=rules, **options)
         else:
             result = check(args.paths or None, **options)
     except (OSError, RuleError, ValueError) as error:

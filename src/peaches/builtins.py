@@ -1,0 +1,62 @@
+"""Curated built-in Peaches rules."""
+
+from collections.abc import Iterator
+
+from parse_py3 import Span
+
+from .analysis import LexicalScope
+from .diagnostics import SourceEdit
+from .rules import Finding, Rule, RuleContext
+
+
+def _trailing_whitespace(context: RuleContext) -> Iterator[Finding]:
+    strings = iter(
+        token.span
+        for token in context.tokens
+        if token.kind in {"STRING", "FSTRING_MIDDLE", "TSTRING_MIDDLE"}
+    )
+    string = next(strings, None)
+    for line_number, line in enumerate(context.lines, 1):
+        content = line.rstrip("\r\n")
+        trimmed = content.rstrip(" \t")
+        if not trimmed or content == trimmed:
+            continue
+        start = context.position(line_number, len(trimmed.encode("utf-8")))
+        end = context.position(line_number, len(content.encode("utf-8")))
+        while string is not None and string.end <= start:
+            string = next(strings, None)
+        if string is not None and string.start < end:
+            continue
+        span = Span(start, end)
+        yield Finding(
+            span,
+            "Trailing whitespace",
+            edits=(SourceEdit(span, "", content[len(trimmed) :], "safe"),),
+        )
+
+
+def _global_in_function(context: RuleContext) -> Iterator[Finding]:
+    def visit(scope: LexicalScope) -> Iterator[Finding]:
+        if scope.kind == "function":
+            for declaration in scope.declarations:
+                if declaration.kind == "global":
+                    yield Finding(
+                        declaration.span,
+                        "Global declaration in a function",
+                        explanation="Pass state explicitly to keep function dependencies visible.",
+                        evidence=declaration.names,
+                    )
+        for child in scope.children:
+            yield from visit(child)
+
+    yield from visit(context.scope)
+
+
+TRAILING_WHITESPACE = Rule(
+    "PCH001",
+    _trailing_whitespace,
+    category="style",
+    requires={"tokens"},
+)
+GLOBAL_IN_FUNCTION = Rule("PCH101", _global_in_function, requires={"scope"})
+BUILTIN_RULES = (TRAILING_WHITESPACE, GLOBAL_IN_FUNCTION)
