@@ -1,0 +1,223 @@
+"""Shared source facts for one analysis run."""
+
+import ast
+import re
+from collections.abc import Iterator
+from copy import deepcopy
+from dataclasses import dataclass, replace
+from functools import cached_property
+from pathlib import Path
+
+from parse_py3 import ImportSite, ParseResult, Position, Span, Token, parse
+
+from .diagnostics import Diagnostic
+from .discovery import SourceSelection, source_paths
+
+
+def _compile_span(source: str, error: SyntaxError) -> Span:
+    lines = re.split(r"(?<=\n)|(?<=\r)(?!\n)", source)
+
+    def position(line: int, offset: int) -> Position:
+        preceding = sum(len(item.encode("utf-8")) for item in lines[: line - 1])
+        length = len(lines[line - 1].encode("utf-8")) if line <= len(lines) else 0
+        column = min(max(0, offset - 1), length)
+        return Position(line, column, preceding + column)
+
+    line = error.lineno or 1
+    offset = error.offset or 1
+    start = position(line, offset)
+    end = position(error.end_lineno or line, error.end_offset or offset)
+    return Span(start, max(start, end))
+
+
+def _analyse(source: bytes, path: Path, feature_version: int | None) -> ParseResult:
+    parsed = parse(source, filename=str(path), feature_version=feature_version)
+    if parsed.tree is None:
+        diagnostics = []
+        for item in parsed.diagnostics:
+            if feature_version is not None and item.code == "PY001":
+                diagnostic = Diagnostic(
+                    "PY003",
+                    f"Python 3.{feature_version} grammar: {item.message}",
+                    item.span,
+                    category="compatibility",
+                    explanation="The host parser rejected this source in its approximate target grammar.",
+                )
+            else:
+                diagnostic = Diagnostic(item.code, item.message, item.span)
+            diagnostics.append(diagnostic)
+        return replace(parsed, diagnostics=tuple(diagnostics))
+    try:
+        compile(parsed.tree, str(path), "exec", dont_inherit=True)
+    except SyntaxError as error:
+        message = (
+            error.msg if feature_version is None else f"Host compiler: {error.msg}"
+        )
+        diagnostic = Diagnostic("PY001", message, _compile_span(parsed.source, error))
+        return replace(parsed, tree=None, imports=(), diagnostics=(diagnostic,))
+    return parsed
+
+
+@dataclass(frozen=True)
+class ScopeDeclaration:
+    kind: str
+    names: tuple[str, ...]
+    span: Span
+
+
+@dataclass(frozen=True)
+class LexicalScope:
+    kind: str
+    name: str
+    span: Span
+    declarations: tuple[ScopeDeclaration, ...]
+    children: tuple["LexicalScope", ...]
+
+
+@dataclass(frozen=True)
+class SourceContext:
+    """Read-only source facts and an isolated AST snapshot."""
+
+    path: str
+    _parsed: ParseResult
+
+    @property
+    def source(self) -> str:
+        return self._parsed.source
+
+    @property
+    def diagnostics(self) -> tuple[Diagnostic, ...]:
+        return self._parsed.diagnostics
+
+    @property
+    def imports(self) -> tuple[ImportSite, ...]:
+        return self._parsed.imports
+
+    @property
+    def tokens(self) -> tuple[Token, ...]:
+        return self._parsed.tokens
+
+    @property
+    def tree(self) -> ast.Module | None:
+        return deepcopy(self._parsed.tree)
+
+    @cached_property
+    def lines(self) -> tuple[str, ...]:
+        return tuple(re.split(r"(?<=\n)|(?<=\r)(?!\n)", self.source))
+
+    @cached_property
+    def _line_offsets(self) -> tuple[int, ...]:
+        offsets = [0]
+        for line in self.lines:
+            offsets.append(offsets[-1] + len(line.encode("utf-8")))
+        return tuple(offsets)
+
+    def position(self, line: int, byte_column: int) -> Position:
+        """Build a position from a line and UTF-8 byte column."""
+        if (
+            not 1 <= line <= len(self.lines)
+            or not 0
+            <= byte_column
+            <= self._line_offsets[line] - self._line_offsets[line - 1]
+        ):
+            raise ValueError("Position lies outside the source")
+        return Position(line, byte_column, self._line_offsets[line - 1] + byte_column)
+
+    def span(self, node: ast.stmt | ast.expr) -> Span:
+        """Return a source span for a located node from this file."""
+        if node.end_lineno is None or node.end_col_offset is None:
+            raise ValueError("Expected an AST node with a complete source span")
+        return Span(
+            self.position(node.lineno, node.col_offset),
+            self.position(node.end_lineno, node.end_col_offset),
+        )
+
+    @cached_property
+    def scope(self) -> LexicalScope | None:
+        if self._parsed.tree is None:
+            return None
+        start = self.position(1, 0)
+        end = self.position(len(self.lines), len(self.lines[-1].encode("utf-8")))
+        visitor = _ScopeVisitor(self)
+        visitor.visit(self._parsed.tree)
+        return LexicalScope(
+            "module",
+            self.path,
+            Span(start, end),
+            tuple(visitor.declarations),
+            tuple(visitor.children),
+        )
+
+
+class _ScopeVisitor(ast.NodeVisitor):
+    def __init__(self, context: SourceContext):
+        self.context = context
+        self.declarations: list[ScopeDeclaration] = []
+        self.children: list[LexicalScope] = []
+
+    def _scope(self, kind, name, node, body):
+        child = _ScopeVisitor(self.context)
+        for item in body:
+            child.visit(item)
+        self.children.append(
+            LexicalScope(
+                kind,
+                name,
+                self.context.span(node),
+                tuple(child.declarations),
+                tuple(child.children),
+            )
+        )
+
+    def visit_FunctionDef(self, node):
+        self.visit(node.args)
+        for expression in node.decorator_list:
+            self.visit(expression)
+        if node.returns:
+            self.visit(node.returns)
+        self._scope("function", node.name, node, node.body)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        for expression in [*node.decorator_list, *node.bases, *node.keywords]:
+            self.visit(expression)
+        self._scope("class", node.name, node, node.body)
+
+    def visit_Lambda(self, node):
+        self.visit(node.args)
+        self._scope("lambda", "<lambda>", node, (node.body,))
+
+    def _comprehension(self, node):
+        first, *rest = node.generators
+        self.visit(first.iter)
+        values = (
+            (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+        )
+        body = (first.target, *first.ifs, *rest, *values)
+        self._scope("comprehension", "<comprehension>", node, body)
+
+    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = (
+        _comprehension
+    )
+
+    def visit_Global(self, node):
+        self.declarations.append(
+            ScopeDeclaration("global", tuple(node.names), self.context.span(node))
+        )
+
+    def visit_Nonlocal(self, node):
+        self.declarations.append(
+            ScopeDeclaration("nonlocal", tuple(node.names), self.context.span(node))
+        )
+
+
+def analyse_source(
+    path: Path, source: bytes, feature_version: int | None
+) -> SourceContext:
+    return SourceContext(path.as_posix(), _analyse(source, path, feature_version))
+
+
+def analyse_files(selection: SourceSelection) -> Iterator[SourceContext]:
+    for path in sorted(source_paths(selection)):
+        yield analyse_source(path, path.read_bytes(), selection.feature_version)
