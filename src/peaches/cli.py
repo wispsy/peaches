@@ -4,8 +4,10 @@ import argparse
 import json
 import sys
 
+from .builtins import BUILTIN_RULES
 from .checker import check
 from .discovery import target_minor
+from .rules import RuleError, lint, load_rule
 
 
 def main(argv=None) -> int:
@@ -14,9 +16,16 @@ def main(argv=None) -> int:
     for name, help_text in (
         ("check", "Check Python syntax"),
         ("inspect", "Inspect Python import sites"),
+        ("lint", "Run explicitly selected Python rules"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("paths", nargs="*")
+        if name == "lint":
+            command.add_argument(
+                "--rule",
+                action="append",
+                help="Built-in identifier or trusted module:attribute",
+            )
         command.add_argument("--config", help="Read [tool.peaches] from this TOML file")
         command.add_argument("--source-root", action="append", help="Source directory")
         command.add_argument(
@@ -26,7 +35,11 @@ def main(argv=None) -> int:
             "--target-version", help="Approximate Python grammar, e.g. 3.12"
         )
         output = command.add_mutually_exclusive_group()
-        output.add_argument("--json", action="store_true", help="Emit schema-1 JSON")
+        output.add_argument(
+            "--json",
+            action="store_true",
+            help=f"Emit schema-{2 if name == 'lint' else 1} JSON",
+        )
         output.add_argument(
             "--json-schema",
             type=int,
@@ -35,20 +48,34 @@ def main(argv=None) -> int:
         )
     args = parser.parse_args(argv)
     try:
-        result = check(
-            args.paths or None,
-            config=args.config,
-            source_roots=args.source_root,
-            exclude=args.exclude,
-            feature_version=target_minor(args.target_version)
+        options = {
+            "config": args.config,
+            "source_roots": args.source_root,
+            "exclude": args.exclude,
+            "feature_version": target_minor(args.target_version)
             if args.target_version is not None
             else None,
-        )
-    except (OSError, ValueError) as error:
+        }
+        if args.command == "lint":
+            builtins = {rule.code: rule for rule in BUILTIN_RULES}
+            rules = (
+                [
+                    builtins[name] if name in builtins else load_rule(name)
+                    for name in args.rule
+                ]
+                if args.rule
+                else BUILTIN_RULES
+            )
+            result = lint(args.paths or None, rules=rules, **options)
+        else:
+            result = check(args.paths or None, **options)
+    except (OSError, RuleError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 2
     if args.json or args.json_schema:
-        payload = result.to_dict(schema=args.json_schema or 1)
+        payload = result.to_dict(
+            schema=args.json_schema or (2 if args.command == "lint" else 1)
+        )
         sys.stdout.buffer.write(
             (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
         )

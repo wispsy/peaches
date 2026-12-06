@@ -62,3 +62,14 @@ use `PY001`. For exact compatibility, run Peaches with the target interpreter.
 
 Use `--json-schema 2` for severity, categories, and diagnostic evidence.
 See the [report contract](docs/reports.md) for fields, coordinates and exit codes.
+
+File analysis shares one parse for syntax, source, tokens, and import sites.
+The rule-facing source context presents immutable records and a defensive AST
+snapshot. Its cached lexical scope tree exposes modules, functions, classes,
+lambdas, comprehensions, and explicit global and nonlocal declarations.
+Scopes describe syntax and do not resolve names or model annotation scopes.
+Undecodable files have a decoding diagnostic and empty source facts. Files
+with syntax or compile errors have no AST or scope; compile-only failures
+retain the tokens from parsing.
+
+To write or enable Python checks, see [Python rules](docs/rules.md).
