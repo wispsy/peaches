@@ -32,3 +32,23 @@ completed. Input and I/O errors go to standard error.
 See the [schema-1 fixture](report-v1.json) and the [schema-2 fixture](report-v2.json)
 for the report for `b.py` containing `é = 0; return 1`, followed by a newline,
 and an empty `a.pyi`.
+
+## Advice reports
+
+`peaches advise --json` emits version 1 of the advice report. The Python
+equivalent is `AdviceReport.to_dict()`. The report has `schema`, `passed`,
+and `files` fields. Each file has a `path`, `diagnostics` in the detailed
+diagnostic format above, and `assessments` ordered by observation span.
+
+An assessment includes its `code`, `observation`, and ordered `evidence`,
+`assumptions`, `inferences`, `consequences`, and `alternatives`. The
+`recommendation` is either a record or `null`. Observation spans and
+optional evidence spans use the same coordinates as diagnostics. Claim
+certainty is a string. References to evidence, assumptions, and
+alternatives use their IDs within the assessment. See the
+[reasoning contract](reasoning.md) for what these records mean.
+
+An assessment is informational. The `passed` field and exit status reflect
+source diagnostics, with the same input-error behavior as `check`. See the
+[advice JSON fixture](advice-v1.json) for `loop.py` containing
+`for i in [n for n in items]: pass` followed by a newline.

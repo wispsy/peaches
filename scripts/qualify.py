@@ -50,6 +50,9 @@ def main():
             )
             entry_point = python.with_name("peaches.exe" if os.name == "nt" else "peaches")
             run([str(entry_point), "check", str(ROOT / "src")], outside)
+            example = outside / "loop.py"
+            example.write_bytes(b"for i in [n for n in items]: pass\n")
+            run([str(entry_point), "advise", "--json", example.name], outside)
             run(["uv", "pip", "check", "--python", str(python)], outside)
 
 

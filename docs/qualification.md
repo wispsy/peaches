@@ -122,3 +122,30 @@ baseline=$(mktemp -d)
 git archive v0.2.0a3 src | tar -x -C "$baseline"
 uv run python scripts/qualify_session.py --baseline-src "$baseline/src"
 ```
+
+## Reasoning and advice in 0.4.0
+
+The workload uses the 64 Pretty Notebook files from `5dc06a3` and one
+additional `loop.py` containing `for i in [n for n in items]: pass`.
+From the fixture root, run `peaches lint --json src loop.py` against
+`0.3.0a1` at `d4dd897` and `0.4.0` with the same interpreter and parser
+installation. Run `peaches advise --json src loop.py` against `0.4.0`.
+
+| Workload | Median (range) | Exit status |
+| --- | ---: | ---: |
+| 0.3.0a1 lint | 448.9 ms (444.5–477.1) | 1 |
+| 0.4.0 lint | 451.3 ms (443.6–459.1) | 1 |
+| 0.4.0 advice | 587.3 ms (581.2–593.1) | 0 |
+
+Seven fresh processes per workload on macOS arm64 and CPython 3.14.7
+include startup, source discovery, analysis, and JSON serialization.
+Runs alternated the order of the three workloads. Lint output was
+byte-identical across revisions. Advice consistently reported two
+assessments, including the fixture loop. These timings characterize the
+cost of the analyses on this workload. They do not measure the runtime
+effect of changing a comprehension into a generator expression.
+
+Both 0.4.0 artifacts passed strict metadata checks and all 37 tests in
+clean macOS installations on Python 3.14.7. The package qualification
+also exercises the installed `peaches advise` entry point. GitHub Actions
+qualifies both artifacts on the supported Linux, macOS, and Windows matrix.
