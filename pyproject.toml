@@ -22,4 +22,4 @@ requires = ["uv_build>=0.13.6,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-source-include = ["tests/*.py", "scripts/*.py", "IMPLEMENTATION_PLAN.md"]
+source-include = ["tests/*.py", "scripts/*.py", "IMPLEMENTATION_PLAN.md", "docs/*.md", "docs/*.json"]

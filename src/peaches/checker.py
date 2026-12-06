@@ -1,10 +1,14 @@
 """Read Python source and report syntax and static imports."""
 
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from parse_py3 import Diagnostic, ImportSite, parse_file
+from parse_py3 import ImportSite
+
+from .analysis import SourceContext, analyse_files
+from .diagnostics import Diagnostic
+from .discovery import select_sources
 
 
 @dataclass(frozen=True)
@@ -20,55 +24,48 @@ class ProjectReport:
 
     @property
     def passed(self) -> bool:
-        return all(not report.diagnostics for report in self.files)
+        return all(
+            diagnostic.severity != "error"
+            for report in self.files
+            for diagnostic in report.diagnostics
+        )
 
-
-_IGNORED = {"__pycache__", "build", "dist", "node_modules", "venv"}
-_SUFFIXES = {".py", ".pyi"}
-
-
-def _source_paths(roots: Iterable[str | Path]) -> Iterator[Path]:
-    seen = set()
-    for supplied in roots:
-        root = Path(supplied)
-        if root.is_file():
-            if root.suffix not in _SUFFIXES:
-                raise ValueError(f"Expected a Python source file: {root}")
-            candidates = (root,)
-        elif root.is_dir():
-            found = []
-            for directory, subdirectories, files in root.walk():
-                subdirectories[:] = sorted(
-                    name
-                    for name in subdirectories
-                    if not name.startswith(".") and name not in _IGNORED
+    def to_dict(self, *, schema: int = 2) -> dict:
+        """Serialize this report with an explicit wire schema."""
+        if schema not in (1, 2):
+            raise ValueError(f"Unsupported report schema: {schema}")
+        files = asdict(self)["files"]
+        if schema == 1:
+            for file in files:
+                file["diagnostics"] = tuple(
+                    {key: item[key] for key in ("code", "message", "span")}
+                    for item in file["diagnostics"]
                 )
-                found.extend(
-                    directory / name
-                    for name in sorted(files)
-                    if Path(name).suffix in _SUFFIXES
-                    and not (directory / name).is_symlink()
-                )
-            candidates = tuple(found)
-        else:
-            raise FileNotFoundError(f"Source path not found: {root}")
-        for path in candidates:
-            key = path.resolve()
-            if key not in seen:
-                seen.add(key)
-                yield path
+        return {"schema": schema, "passed": self.passed, "files": files}
 
 
 def check(
-    paths: Iterable[str | Path] | str | Path = ".",
+    paths: Iterable[str | Path] | str | Path | None = None,
     *,
     feature_version: int | None = None,
+    source_roots: Iterable[str | Path] | None = None,
+    exclude: Iterable[str] | None = None,
+    config: str | Path | None = None,
 ) -> ProjectReport:
     """Check syntax and collect statically visible Python import sites."""
-    if isinstance(paths, (str, Path)):
-        paths = (paths,)
-    files = []
-    for path in sorted(_source_paths(paths)):
-        parsed = parse_file(path, feature_version=feature_version, check_compile=True)
-        files.append(FileReport(path.as_posix(), parsed.diagnostics, parsed.imports))
-    return ProjectReport(tuple(files))
+    selection = select_sources(
+        paths,
+        source_roots=source_roots,
+        exclude=exclude,
+        feature_version=feature_version,
+        config=config,
+    )
+    return ProjectReport(tuple(file_report(file) for file in analyse_files(selection)))
+
+
+def file_report(file: SourceContext, findings: Iterable[Diagnostic] = ()) -> FileReport:
+    diagnostics = sorted(
+        (*file.diagnostics, *findings),
+        key=lambda item: (item.span.start, item.code, item.span.end, item.message),
+    )
+    return FileReport(file.path, tuple(diagnostics), file.imports)

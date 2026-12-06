@@ -1,0 +1,33 @@
+# Diagnostic reports
+
+`peaches check --json` and `peaches inspect --json` emit schema 1. The
+file records contain `path`, `diagnostics` and `imports`. Each diagnostic
+contains `code`, `message` and `span`.
+
+Select schema 2 with `--json-schema 2` or `ProjectReport.to_dict()`. It
+preserves the schema-1 fields and adds these diagnostic fields.
+
+| Field | Meaning |
+| --- | --- |
+| `code` | Stable identifier for a check. `PY001` covers syntax or host compilation, `PY002` covers source decoding, and `PY003` covers approximate target grammar rejection. |
+| `severity` | `error`, `warning` or `info`. |
+| `category` | `syntax`, `compatibility`, `correctness`, `style` or `architecture`. |
+| `explanation` | Additional context, or `null`. |
+| `evidence` | Ordered short observations supporting the report. |
+| `related` | Ordered records with a `path`, `span` and `message`. |
+| `edits` | Ordered proposals in the diagnostic's own file. Each has a `span`, the `expected` original text, the `replacement` text, and `safety` (`safe` or `unsafe`). |
+
+Spans are half-open. Each endpoint has a one-based `line`, a zero-based
+UTF-8 `byte_column` and a zero-based UTF-8 `byte_offset` in the decoded
+source. This coordinate system also applies to sources declared in other
+encodings. Paths are sorted by their reported spelling. Within a file,
+imports and diagnostics are ordered by source position, with diagnostic
+identifiers breaking ties.
+
+Exit status is 0 when no errors are reported, 1 when at least one error is
+reported, and 2 when inputs are invalid or the operation cannot be
+completed. Input and I/O errors go to standard error.
+
+See the [schema-1 fixture](report-v1.json) and the [schema-2 fixture](report-v2.json)
+for the report for `b.py` containing `é = 0; return 1`, followed by a newline,
+and an empty `a.pyi`.
