@@ -204,3 +204,76 @@ class NativeTests(unittest.TestCase):
             any("setup failed" in (event.detail or "") for event in report.events)
         )
         self.assertEqual(report.stdout.splitlines(), ["acquired", "released"])
+
+    def test_builtin_temp_and_patching_are_restored_after_test_failure(self):
+        self.write(
+            "test_sample.py",
+            """
+            import os
+            import sys
+            from pathlib import Path
+
+            temp = None
+            key = 'PEACHES_TEST_PATCH'
+            original = os.environ.get(key)
+
+            def test_01_mutate(tmp_path, monkeypatch):
+                global temp
+                temp = tmp_path
+                assert isinstance(tmp_path, Path)
+                (tmp_path / 'file').touch()
+                monkeypatch.setenv(key, 'temporary')
+                monkeypatch.setattr(sys, '_peaches_test_patch', 'value', raising=False)
+                monkeypatch.setattr('os.getpid', lambda: 1)
+                assert os.environ[key] == 'temporary' and os.getpid() == 1
+                assert False, 'deliberate failure'
+
+            def test_02_restored():
+                assert temp is not None and not temp.exists()
+                assert os.environ.get(key) == original
+                assert not hasattr(sys, '_peaches_test_patch')
+                assert os.getpid() != 1
+            """,
+        )
+        report = run_tests(self.directory, backend="native")
+        self.assertEqual(report.counts["passed"], 1)
+        self.assertEqual(report.counts["failure"], 1)
+        self.assertTrue(
+            any("deliberate failure" in (event.detail or "") for event in report.events)
+        )
+
+    def test_builtin_capture_separates_python_and_descriptor_output(self):
+        self.write(
+            "test_sample.py",
+            r"""
+            import os
+            import subprocess
+            import sys
+
+            def test_sys(capsys):
+                print('captured text')
+                print('captured error', file=sys.stderr)
+                os.write(1, b'bypassed text capture\n')
+                assert capsys.readouterr() == ('captured text\n', 'captured error\n')
+                assert capsys.readouterr() == ('', '')
+
+            def test_fd(capfd):
+                print('text via descriptor')
+                os.write(2, b'raw stderr\n')
+                subprocess.run([sys.executable, '-c', "print('child stdout')"], check=True)
+                captured = capfd.readouterr()
+                assert captured.out == 'text via descriptor\nchild stdout\n', captured
+                assert captured.err == 'raw stderr\n'
+                assert capfd.readouterr() == ('', '')
+                print('unread captured text')
+
+            def test_restored():
+                print('restored stdout')
+            """,
+        )
+        report = run_tests(self.directory, backend="native")
+        self.assertTrue(report.passed, report.events)
+        self.assertEqual(
+            report.stdout.splitlines(),
+            ["bypassed text capture", "unread captured text", "restored stdout"],
+        )

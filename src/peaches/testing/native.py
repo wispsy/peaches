@@ -11,6 +11,7 @@ from contextlib import ExitStack
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from . import resources
 from .fixtures import (
     _acquire_fixture,
     _Fixture,
@@ -85,7 +86,7 @@ def _directory_fixtures(
 ) -> dict[str, _Fixture]:
     if directory not in cache:
         fixtures = (
-            {}
+            _registered_fixtures(resources)
             if directory == top
             else _directory_fixtures(directory.parent, top, cache).copy()
         )
