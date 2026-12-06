@@ -74,13 +74,13 @@ class Assessment:
 
     def __post_init__(self):
         evidence = {item.id: item for item in self.evidence}
-        assumptions = {item.id for item in self.assumptions}
+        assumption_ids = {item.id for item in self.assumptions}
         alternatives = {item.id: item for item in self.alternatives}
         if not all(
             len(ids) == len(items) and all(ids)
             for ids, items in (
                 (evidence, self.evidence),
-                (assumptions, self.assumptions),
+                (assumption_ids, self.assumptions),
                 (alternatives, self.alternatives),
             )
         ):
@@ -102,14 +102,14 @@ class Assessment:
                     *alternative.risks,
                 )
             )
-            if set(alternative.preconditions) - assumptions:
+            if set(alternative.preconditions) - assumption_ids:
                 raise ValueError(
                     f"Unknown precondition for alternative {alternative.id!r}"
                 )
         for claim in claims:
             if (
                 set(claim.evidence) - evidence.keys()
-                or set(claim.assumptions) - assumptions
+                or set(claim.assumptions) - assumption_ids
             ):
                 raise ValueError("Claim refers to unknown evidence or assumptions")
             if claim.certainty != Certainty.UNKNOWN and not claim.evidence:
@@ -131,7 +131,7 @@ class Assessment:
             conditions = set(self.recommendation.when)
             if (
                 not conditions
-                or conditions - assumptions
+                or conditions - assumption_ids
                 or set(alternative.preconditions) - conditions
             ):
                 raise ValueError(

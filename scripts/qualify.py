@@ -1,5 +1,6 @@
 """Qualify the wheel and sdist in clean environments."""
 
+import json
 import os
 import subprocess
 import sys
@@ -9,8 +10,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run(command, cwd):
-    subprocess.run(command, cwd=cwd, check=True, timeout=180)
+def run(command, cwd, *, capture_output=False):
+    return subprocess.run(
+        command, cwd=cwd, check=True, timeout=180, capture_output=capture_output
+    )
 
 
 def main():
@@ -48,11 +51,22 @@ def main():
                 ],
                 outside,
             )
-            entry_point = python.with_name("peaches.exe" if os.name == "nt" else "peaches")
+            entry_point = python.with_name(
+                "peaches.exe" if os.name == "nt" else "peaches"
+            )
             run([str(entry_point), "check", str(ROOT / "src")], outside)
             example = outside / "loop.py"
             example.write_bytes(b"for i in [n for n in items]: pass\n")
-            run([str(entry_point), "advise", "--json", example.name], outside)
+            advice = run(
+                [str(entry_point), "advise", "--json", example.name],
+                outside,
+                capture_output=True,
+            )
+            expected = json.loads((ROOT / "docs" / "advice-v1.json").read_bytes())
+            if json.loads(advice.stdout) != expected:
+                raise SystemExit(
+                    f"Unexpected installed advice report from {artifact.name}"
+                )
             run(["uv", "pip", "check", "--python", str(python)], outside)
 
 
