@@ -73,3 +73,6 @@ with syntax or compile errors have no AST or scope; compile-only failures
 retain the tokens from parsing.
 
 To write or enable Python checks, see [Python rules](docs/rules.md).
+
+Use [the project import graph](docs/architecture.md) to trace static imports,
+including unresolved and ambiguous dependencies across source roots.
