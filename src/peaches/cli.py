@@ -6,6 +6,7 @@ import sys
 from dataclasses import asdict
 
 from .checker import check
+from .discovery import target_minor
 
 
 def main(argv=None) -> int:
@@ -16,11 +17,27 @@ def main(argv=None) -> int:
         ("inspect", "Inspect Python import sites"),
     ):
         command = commands.add_parser(name, help=help_text)
-        command.add_argument("paths", nargs="*", default=["."])
+        command.add_argument("paths", nargs="*")
+        command.add_argument("--config", help="Read [tool.peaches] from this TOML file")
+        command.add_argument("--source-root", action="append", help="Source directory")
+        command.add_argument(
+            "--exclude", action="append", help="Directory-relative glob"
+        )
+        command.add_argument(
+            "--target-version", help="Approximate Python grammar, e.g. 3.12"
+        )
         command.add_argument("--json", action="store_true", help="Emit schema-1 JSON")
     args = parser.parse_args(argv)
     try:
-        result = check(args.paths)
+        result = check(
+            args.paths or None,
+            config=args.config,
+            source_roots=args.source_root,
+            exclude=args.exclude,
+            feature_version=target_minor(args.target_version)
+            if args.target_version is not None
+            else None,
+        )
     except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 2

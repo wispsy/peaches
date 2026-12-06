@@ -24,3 +24,38 @@ JSON reports use schema 1 and UTF-8 byte coordinates from parse-py3.
 For development, run `uv sync --locked` and `uv run python -m unittest discover -s tests`.
 
 See the [implementation plan](IMPLEMENTATION_PLAN.md) and [Peaches GitHub Project](https://github.com/orgs/wispsy/projects/33) for the roadmap.
+
+## Source selection and target Python
+
+`check` and `inspect` accept paths to `.py` and `.pyi` files or to
+directories. With no paths, they scan the configured source roots, which
+default to the current directory. Both commands read `[tool.peaches]` from
+the current directory's `pyproject.toml` by default. Use `--config PATH`
+to read a different TOML file.
+
+```toml
+[tool.peaches]
+source-roots = ["src", "tests"]
+exclude = ["generated", "fixtures/*.py"]
+target-version = "3.12"
+```
+
+Configured roots are relative to the configuration file. Positional paths
+and explicit `--source-root` arguments are relative to the working
+directory. Repeat `--source-root` or `--exclude` to replace the respective
+configured list. An explicit `--target-version` replaces the configured
+target. Python callers can pass `config`, `source_roots`, `exclude`, or
+`feature_version=12` to `check`.
+
+Directory scans skip hidden directories, common build and environment
+directories, and symlinks. Excludes use case-sensitive shell glob matching
+against slash-separated paths relative to each scanned directory. A
+matching directory prunes its descendants, and `*` can cross separators.
+Explicit files and directories can select paths skipped by a broader scan,
+including symlinks. Files are deduplicated by resolved path, keeping the
+first spelling, and reported in sorted path order.
+
+Target selection asks the host parser to approximate the chosen grammar.
+`PY003` means that approximation rejected the source. Compilation of a
+successfully parsed tree still runs on the host, and host compiler errors
+use `PY001`. For exact compatibility, run Peaches with the target interpreter.

@@ -1,10 +1,13 @@
 """Read Python source and report syntax and static imports."""
 
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from parse_py3 import Diagnostic, ImportSite, parse_file
+from parse_py3 import Diagnostic, ImportSite, Position, Span, parse_file
+
+from .discovery import select_sources, source_paths
 
 
 @dataclass(frozen=True)
@@ -23,52 +26,67 @@ class ProjectReport:
         return all(not report.diagnostics for report in self.files)
 
 
-_IGNORED = {"__pycache__", "build", "dist", "node_modules", "venv"}
-_SUFFIXES = {".py", ".pyi"}
+def _compile_span(source: str, error: SyntaxError) -> Span:
+    lines = re.split(r"(?<=\n)|(?<=\r)(?!\n)", source)
+
+    def position(line: int, offset: int) -> Position:
+        preceding = sum(len(item.encode("utf-8")) for item in lines[: line - 1])
+        length = len(lines[line - 1].encode("utf-8")) if line <= len(lines) else 0
+        column = min(max(0, offset - 1), length)
+        return Position(line, column, preceding + column)
+
+    line = error.lineno or 1
+    offset = error.offset or 1
+    start = position(line, offset)
+    end = position(error.end_lineno or line, error.end_offset or offset)
+    return Span(start, max(start, end))
 
 
-def _source_paths(roots: Iterable[str | Path]) -> Iterator[Path]:
-    seen = set()
-    for supplied in roots:
-        root = Path(supplied)
-        if root.is_file():
-            if root.suffix not in _SUFFIXES:
-                raise ValueError(f"Expected a Python source file: {root}")
-            candidates = (root,)
-        elif root.is_dir():
-            found = []
-            for directory, subdirectories, files in root.walk():
-                subdirectories[:] = sorted(
-                    name
-                    for name in subdirectories
-                    if not name.startswith(".") and name not in _IGNORED
-                )
-                found.extend(
-                    directory / name
-                    for name in sorted(files)
-                    if Path(name).suffix in _SUFFIXES
-                    and not (directory / name).is_symlink()
-                )
-            candidates = tuple(found)
-        else:
-            raise FileNotFoundError(f"Source path not found: {root}")
-        for path in candidates:
-            key = path.resolve()
-            if key not in seen:
-                seen.add(key)
-                yield path
+def _analyse(path: Path, feature_version: int | None):
+    parsed = parse_file(path, feature_version=feature_version)
+    if parsed.tree is None:
+        if feature_version is None:
+            return parsed
+        diagnostics = tuple(
+            replace(
+                item,
+                code="PY003",
+                message=f"Python 3.{feature_version} grammar: {item.message}",
+            )
+            if item.code == "PY001"
+            else item
+            for item in parsed.diagnostics
+        )
+        return replace(parsed, diagnostics=diagnostics)
+    try:
+        compile(parsed.tree, str(path), "exec", dont_inherit=True)
+    except SyntaxError as error:
+        message = (
+            error.msg if feature_version is None else f"Host compiler: {error.msg}"
+        )
+        diagnostic = Diagnostic("PY001", message, _compile_span(parsed.source, error))
+        return replace(parsed, imports=(), diagnostics=(diagnostic,))
+    return parsed
 
 
 def check(
-    paths: Iterable[str | Path] | str | Path = ".",
+    paths: Iterable[str | Path] | str | Path | None = None,
     *,
     feature_version: int | None = None,
+    source_roots: Iterable[str | Path] | None = None,
+    exclude: Iterable[str] | None = None,
+    config: str | Path | None = None,
 ) -> ProjectReport:
     """Check syntax and collect statically visible Python import sites."""
-    if isinstance(paths, (str, Path)):
-        paths = (paths,)
+    selection = select_sources(
+        paths,
+        source_roots=source_roots,
+        exclude=exclude,
+        feature_version=feature_version,
+        config=config,
+    )
     files = []
-    for path in sorted(_source_paths(paths)):
-        parsed = parse_file(path, feature_version=feature_version, check_compile=True)
+    for path in sorted(source_paths(selection)):
+        parsed = _analyse(path, selection.feature_version)
         files.append(FileReport(path.as_posix(), parsed.diagnostics, parsed.imports))
     return ProjectReport(tuple(files))
