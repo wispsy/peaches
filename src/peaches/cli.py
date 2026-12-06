@@ -1,4 +1,4 @@
-"""Check Python source, inspect imports, or assess implementation choices."""
+"""Verify Python source, assess implementation choices, and run tests."""
 
 import argparse
 import json
@@ -11,6 +11,7 @@ from .discovery import target_minor
 from .edits import preview_fixes
 from .policy import check_architecture
 from .rules import RuleError, lint, load_rule
+from .testing.cli import configure_test_command, run_test_command
 
 
 def main(argv=None) -> int:
@@ -60,7 +61,12 @@ def main(argv=None) -> int:
             choices=(1,) if name == "advise" else (1, 2),
             help="Emit the selected JSON schema",
         )
+    configure_test_command(
+        commands.add_parser("test", help="Discover or run trusted unittest tests")
+    )
     args = parser.parse_args(argv)
+    if args.command == "test":
+        return run_test_command(args)
     try:
         options = {
             "config": args.config,
