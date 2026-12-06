@@ -11,7 +11,7 @@ from pathlib import Path
 from time import monotonic
 
 from .contracts import Outcome, TestEvent, _TestRequest
-from .native import _collect_native
+from .native import _collect_native, _FunctionCase
 
 _OUTCOME_PRIORITY = {
     "passed": 0,
@@ -150,6 +150,9 @@ def _run(request: _TestRequest, emit: Callable[[TestEvent], None]):
             )
         )
     elif not request.list_only:
+        for case in selected:
+            if isinstance(case, _FunctionCase):
+                case.prepare()
         result = _RecordingResult(emit)
         (unittest.TestSuite(selected) if request.select else suite).run(result)
 

@@ -7,24 +7,48 @@ import inspect
 import os
 import sys
 import unittest
+from contextlib import ExitStack
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from .fixtures import (
+    _acquire_fixture,
+    _Fixture,
+    _fixture_plan,
+    _registered_fixtures,
+    _required_arguments,
+)
 from .parameters import _parameter_cases
 
 
 class _FunctionCase(unittest.TestCase):
-    def __init__(self, name, function, arguments):
+    def __init__(self, name, function, arguments, fixtures):
         super().__init__()
         self.name = name
         self.function = function
         self.arguments = arguments
+        self.fixtures = fixtures
 
     def id(self):
         return self.name
 
+    def prepare(self):
+        try:
+            self.required = _required_arguments(self.function, self.arguments)
+            self.plan = _fixture_plan(self.required, self.fixtures, self.arguments)
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"{self.name}: {error}") from error
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        values = self.arguments.copy()
+        for provider in self.plan:
+            values[provider.name] = _acquire_fixture(provider, values, stack)
+        self.values = self.arguments | {name: values[name] for name in self.required}
+
     def runTest(self):
-        self.function(**self.arguments)
+        self.function(**self.values)
 
 
 def _load_module(path: Path, top: Path):
@@ -56,12 +80,29 @@ def _load_module(path: Path, top: Path):
     return module
 
 
+def _directory_fixtures(
+    directory: Path, top: Path, cache: dict[Path, dict[str, _Fixture]]
+) -> dict[str, _Fixture]:
+    if directory not in cache:
+        fixtures = (
+            {}
+            if directory == top
+            else _directory_fixtures(directory.parent, top, cache).copy()
+        )
+        conftest = directory / "conftest.py"
+        if conftest.is_file():
+            fixtures.update(_registered_fixtures(_load_module(conftest, top)))
+        cache[directory] = fixtures
+    return cache[directory]
+
+
 def _collect_native(
     directory: str, top_level_directory: str, pattern: str
 ) -> unittest.TestSuite:
     start, top = Path(directory), Path(top_level_directory)
     sys.path.insert(0, str(top))
     suite = unittest.TestSuite()
+    scopes: dict[Path, dict[str, _Fixture]] = {}
     for path in sorted(start.rglob("*.py")):
         if (
             path.name == "conftest.py"
@@ -69,13 +110,16 @@ def _collect_native(
             or not fnmatchcase(path.name, pattern)
         ):
             continue
+        inherited = _directory_fixtures(path.parent, top, scopes)
         module = _load_module(path, top)
+        fixtures = inherited | _registered_fixtures(module)
         prefix = ".".join(path.relative_to(top).with_suffix("").parts)
         for name, function in vars(module).items():
             if (
                 name.startswith("test_")
                 and inspect.isfunction(function)
                 and function.__module__ == module.__name__
+                and not hasattr(function, "__peaches_fixture__")
             ):
                 if (
                     inspect.iscoroutinefunction(function)
@@ -87,6 +131,8 @@ def _collect_native(
                     )
                 for label, arguments in _parameter_cases(function):
                     suite.addTest(
-                        _FunctionCase(f"{prefix}.{name}{label}", function, arguments)
+                        _FunctionCase(
+                            f"{prefix}.{name}{label}", function, arguments, fixtures
+                        )
                     )
     return suite
