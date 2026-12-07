@@ -68,6 +68,17 @@ their compiler diagnostics. Findings are sorted by position and identifier
 in the shared report. Evaluation errors identify the rule and file and
 raise `RuleError` in Python or exit 2 on the CLI.
 
+## Function-local binding availability
+
+Rules and advisories can request `requires={"binding_availability"}`.
+Each fact links a read to its lexical reference, an availability status,
+and the possible declarations that reach it. Statuses distinguish
+`bound`, `possibly-bound`, `unbound`, `unresolved`, and
+`indeterminate`. The analysis models local assignments and deletion,
+branch merges, possible loop iterations, returns, and exception suites.
+It retains uncertainty for dynamic namespace access, unsupported
+compound statements, and reads through unresolved or nonlocal scopes.
+
 ## Import execution
 
 Rules and advisories can request `requires={"import_execution"}` to read

@@ -14,10 +14,11 @@ from parse_py3 import ImportSite, ParseResult, Position, Span, Token, parse
 from .bindings import BindingIndex, LocatedNode, index_bindings
 from .diagnostics import Diagnostic
 from .discovery import SourceSelection, source_paths
+from .flow import BindingAvailability, index_binding_availability
 from .import_execution import ImportExecution, index_import_execution
 
-Analysis = Literal["tree", "tokens", "imports", "scope", "bindings", "import_execution"]
-_ANALYSES = frozenset(("tree", "tokens", "imports", "scope", "bindings", "import_execution"))
+Analysis = Literal["tree", "tokens", "imports", "scope", "bindings", "import_execution", "binding_availability"]
+_ANALYSES = frozenset(("tree", "tokens", "imports", "scope", "bindings", "import_execution", "binding_availability"))
 _ANALYSIS_ID = r"[A-Z][A-Z0-9_-]*[0-9][A-Z0-9_-]*"
 _ANALYSIS_CODE = re.compile(_ANALYSIS_ID)
 
@@ -186,6 +187,14 @@ class SourceContext:
         )
 
     @cached_property
+    def binding_availability(self) -> tuple[BindingAvailability, ...]:
+        tree = self._session_tree
+        index = self.bindings
+        if tree is None or index is None:
+            return ()
+        return index_binding_availability(tree, self.span, index)
+
+    @cached_property
     def scope(self) -> LexicalScope | None:
         if self._parsed.tree is None:
             return None
@@ -254,6 +263,11 @@ class _AnalysisContext:
     def import_execution(self) -> tuple[ImportExecution, ...]:
         self._require("import_execution")
         return self._source.import_execution
+
+    @property
+    def binding_availability(self) -> tuple[BindingAvailability, ...]:
+        self._require("binding_availability")
+        return self._source.binding_availability
 
     @property
     def scope(self) -> LexicalScope:

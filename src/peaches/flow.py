@@ -1,0 +1,176 @@
+"""Conservative reaching definitions for function-local Python reads."""
+
+import ast
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
+
+from parse_py3 import Span
+
+from .bindings import BindingIndex, Declaration, LocatedNode, Reference
+
+Availability = Literal["bound", "possibly-bound", "unbound", "unresolved", "indeterminate"]
+State = dict[str, frozenset[Span | None]]
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_DYNAMIC = {"eval", "exec", "locals", "globals", "vars"}
+_UNBOUND = frozenset({None})
+
+
+@dataclass(frozen=True)
+class BindingAvailability:
+    reference: Reference
+    status: Availability
+    definitions: tuple[Span, ...] = ()
+
+
+def _join(*states: State | None) -> State | None:
+    live = [state for state in states if state is not None]
+    if not live:
+        return None
+    result = {}
+    for name in live[0]:
+        reaching = [state[name] for state in live]
+        result[name] = frozenset().union(*reaching) if all(reaching) else frozenset()
+    return result
+
+
+class _FunctionFlow:
+    def __init__(
+        self, references: dict[Span, Reference], declarations: tuple[Declaration, ...],
+        span: Callable[[LocatedNode], Span], facts: dict[Span, BindingAvailability],
+    ):
+        self.references = references
+        self.declarations = declarations
+        self.span = span
+        self.facts = facts
+
+    def read(self, node: ast.AST, state: State) -> None:
+        if isinstance(node, ast.Name) and (ref := self.references.get(self.span(node))):
+            reaching = state[ref.name]
+            if not reaching:
+                status: Availability = "indeterminate"
+            elif reaching == _UNBOUND:
+                status = "unbound"
+            elif None in reaching:
+                status = "possibly-bound"
+            else:
+                status = "bound"
+            definitions = tuple(sorted(
+                (site for site in reaching if site is not None), key=lambda site: site.start
+            ))
+            self.facts[ref.span] = BindingAvailability(ref, status, definitions)
+        for child in ast.iter_child_nodes(node):
+            self.read(child, state)
+
+    def writes(self, node: LocatedNode) -> tuple[Declaration, ...]:
+        region = self.span(node)
+        return tuple(
+            site for site in self.declarations
+            if region.start <= site.span.start and site.span.end <= region.end
+            and site.kind != "parameter"
+        )
+
+    def possible_writes(self, node: LocatedNode, state: State) -> State:
+        merged = state.copy()
+        for site in self.writes(node):
+            if merged[site.name]:
+                definition = None if site.kind in ("deletion", "exception") else site.span
+                merged[site.name] |= {definition}
+        return merged
+
+    def apply(self, sites: tuple[Declaration, ...], state: State) -> State:
+        result = state.copy()
+        for site in sites:
+            if site.kind == "annotation" and not site.simple_assignment:
+                continue
+            result[site.name] = _UNBOUND if site.kind == "deletion" else frozenset({site.span})
+        return result
+
+    def block(self, statements: list[ast.stmt], state: State) -> State | None:
+        for node in statements:
+            state = self.statement(node, state)
+            if state is None:
+                break
+        return state
+
+    def statement(self, node: ast.stmt, state: State) -> State | None:
+        if isinstance(node, (ast.Match, ast.With, ast.AsyncWith)) or any(
+            isinstance(item, ast.NamedExpr) for item in ast.walk(node)
+        ):
+            unknown = {name: frozenset() for name in state}
+            self.read(node, unknown)
+            return unknown
+        if isinstance(node, ast.If):
+            self.read(node.test, state)
+            return _join(self.block(node.body, state), self.block(node.orelse, state))
+        if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+            possible = self.possible_writes(node, state)
+            if isinstance(node, (ast.For, ast.AsyncFor)):
+                self.read(node.iter, state)
+                inside = self.apply(self.writes(node.target), possible)
+            else:
+                self.read(node.test, possible)
+                inside = possible
+            self.block(node.body, inside)
+            completed = self.block(node.orelse, possible)
+            return _join(possible, completed)
+        if isinstance(node, (ast.Try, ast.TryStar)):
+            during = self.possible_writes(node, state)
+            normal = self.block(node.body, state)
+            if normal is not None:
+                normal = self.block(node.orelse, normal)
+            exits = [normal]
+            for handler in node.handlers:
+                if handler.type:
+                    self.read(handler.type, during)
+                handled = during.copy()
+                exception = handler.name
+                if exception in handled:
+                    handled[exception] = frozenset({self.span(handler)})
+                handled = self.block(handler.body, handled)
+                if handled is not None and exception in handled:
+                    handled[exception] = _UNBOUND
+                exits.append(handled)
+            live = _join(*exits)
+            if node.finalbody:
+                after = self.block(node.finalbody, _join(during, live))
+                return after if live is not None else None
+            return live
+        self.read(node, state)
+        if isinstance(node, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+            return None
+        return self.apply(self.writes(node), state)
+
+
+def index_binding_availability(
+    tree: ast.Module, span: Callable[[LocatedNode], Span], index: BindingIndex,
+) -> tuple[BindingAvailability, ...]:
+    facts: dict[Span, BindingAvailability] = {}
+    functions = {scope.span: scope.id for scope in index.scopes if scope.kind == "function"}
+    declarations: dict[int, list[Declaration]] = {}
+    for binding in index.bindings:
+        declarations.setdefault(binding.scope, []).extend(binding.declarations)
+    references: dict[int, dict[Span, Reference]] = {}
+    dynamic_scopes = set()
+    for read in index.references:
+        if read.name in _DYNAMIC:
+            dynamic_scopes.add(read.scope)
+        if read.owner == read.scope:
+            references.setdefault(read.scope, {})[read.span] = read
+    for node in ast.walk(tree):
+        if not isinstance(node, _FUNCTIONS) or (scope := functions.get(span(node))) is None:
+            continue
+        sites = tuple(site for site in declarations.get(scope, ()) if site.scope == scope)
+        local_reads = {
+            location: read for location, read in references.get(scope, {}).items()
+            if any(site.name == read.name for site in sites)
+        }
+        if scope in dynamic_scopes:
+            facts.update((loc, BindingAvailability(read, "indeterminate")) for loc, read in local_reads.items())
+            continue
+        initial = {site.name: _UNBOUND for site in sites}
+        initial.update(
+            (site.name, frozenset({site.span})) for site in sites if site.kind == "parameter"
+        )
+        _FunctionFlow(local_reads, sites, span, facts).block(node.body, initial)
+    return tuple(facts.get(ref.span, BindingAvailability(ref, "unresolved")) for ref in index.references)

@@ -10,6 +10,89 @@ from peaches.analysis import analyse_source
 
 
 class BindingTests(unittest.TestCase):
+    def test_flow_distinguishes_reaching_definitions_from_lexical_scope(self):
+        source = """\
+def choose(flag, values):
+    print(later)  # before
+    if flag:
+        later = 1
+    print(later)  # conditional
+    if flag:
+        merged = 1
+    else:
+        merged = 2
+    print(merged)  # merged
+    for value in values:
+        print(value)  # target
+        loop = value
+    print(loop)  # zero
+    del merged
+    print(merged)  # deleted
+    if flag:
+        return
+    surviving = 3
+    print(surviving)  # surviving
+    try:
+        maybe = 4
+        call()
+    except ValueError as caught:
+        print(caught)  # handler
+    finally:
+        print(maybe)  # cleanup
+    print(caught)  # expired
+
+def dynamic():
+    value = 1
+    print(locals())
+    print(value)  # dynamic
+"""
+        context = analyse_source(Path("flow.py"), source.encode(), None)
+        lines = source.splitlines()
+        marked = {
+            line.split("  # ", 1)[1]: fact
+            for fact in context.binding_availability
+            if fact.reference.name != "print"
+            and "  # " in (line := lines[fact.reference.span.start.line - 1])
+        }
+        expected = {
+            "before": "unbound", "conditional": "possibly-bound", "merged": "bound",
+            "target": "bound", "zero": "possibly-bound", "deleted": "unbound",
+            "surviving": "bound", "handler": "bound", "cleanup": "possibly-bound",
+            "expired": "unbound", "dynamic": "indeterminate",
+        }
+        self.assertEqual({label: fact.status for label, fact in marked.items()}, expected)
+        self.assertEqual(len(marked["merged"].definitions), 2)
+        self.assertEqual(len(marked["before"].definitions), 0)
+        symbols = next(
+            child for child in symtable.symtable(source, "flow.py", "exec").get_children()
+            if child.get_name() == "choose"
+        )
+        self.assertTrue(all(symbols.lookup(name).is_local() for name in ("later", "merged", "caught")))
+
+    def test_reaching_definitions_agree_with_cpython_on_selected_paths(self):
+        source = """\
+def qualified(flag):
+    if flag:
+        value = 42
+    return value
+
+def filtered(flag):
+    if flag:
+        return None
+    item = 17
+    return item
+"""
+        context = analyse_source(Path("branches.py"), source.encode(), None)
+        facts = {fact.reference.name: fact.status for fact in context.binding_availability}
+        namespace = {}
+        exec(compile(source, "branches.py", "exec"), namespace)
+        self.assertEqual(namespace["qualified"](True), 42)
+        with self.assertRaises(UnboundLocalError):
+            namespace["qualified"](False)
+        self.assertEqual(facts["value"], "possibly-bound")
+        self.assertEqual(namespace["filtered"](False), 17)
+        self.assertEqual(facts["item"], "bound")
+
     def test_import_execution_distinguishes_guards_handlers_and_lexical_scopes(self):
         raw = """\
 from __future__ import annotations
