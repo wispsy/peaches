@@ -101,7 +101,11 @@ and verified continued execution. pytest-cov 7.1.0 and coverage.py 7.17.2
 matched the executed and missing sets for all 30 Evok files, with 3,455 of
 3,956 lines executed. pytest's checkout `pythonpath` is disabled and both
 environments verify their installed Evok and Evok Build import paths.
-Both use published Evok Build 0.1.0 and Peaches uses parse-py3 0.1.0.
+The macOS run used published Evok Build 0.1.0 and parse-py3 0.1.0. A
+Linux rerun found that Evok Build 0.1.0 can produce different wheel hashes
+for identical sources because the `RECORD` ZIP entry uses the current
+time. The reciprocal matrix uses the fixed Evok Build 0.1.1 wheel built
+from the pinned Evok revision. Peaches continues to use published parse-py3.
 Published Peaches 0.5.0 lacks the native runner option, so Evok keeps
 its required pytest path while qualifying candidate wheels.
 

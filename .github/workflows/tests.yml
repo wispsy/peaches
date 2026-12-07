@@ -108,7 +108,7 @@ jobs:
       - name: Compare Peaches and pytest on Evok
         run: |
           "$RUNNER_TEMP/evok-tool/bin/ev" build ../evok --cache --dist "$RUNNER_TEMP/evok-dist" --receipt "$RUNNER_TEMP/evok-build-receipt.json"
-          python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/published" evok-build==0.1.0 parse-py3==0.1.0
+          python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/published" parse-py3==0.1.0
           uv venv "$RUNNER_TEMP/reference" --python "$(command -v python)"
           uv venv "$RUNNER_TEMP/native" --python "$(command -v python)"
           reference=(pytest==9.2.0)
@@ -118,9 +118,10 @@ jobs:
             qualification+=(--line-coverage)
           fi
           uv pip install --python "$RUNNER_TEMP/reference/bin/python" \
-            "${reference[@]}" "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/published/"evok_build-*.whl
+            "${reference[@]}" "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/bootstrap/"evok_build-*.whl
           uv pip install --python "$RUNNER_TEMP/native/bin/python" \
-            --no-index "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/peaches-dist/"*.whl "$RUNNER_TEMP/published/"*.whl
+            --no-index "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/peaches-dist/"*.whl \
+            "$RUNNER_TEMP/bootstrap/"evok_build-*.whl "$RUNNER_TEMP/published/"*.whl
           python scripts/qualify_evok.py ../evok \
             --pytest-python "$RUNNER_TEMP/reference/bin/python" \
             --native-python "$RUNNER_TEMP/native/bin/python" "${qualification[@]}"
@@ -130,7 +131,7 @@ jobs:
             git -C ../evok rev-parse HEAD
             git rev-parse HEAD
             "$RUNNER_TEMP/native/bin/python" -I -c 'import importlib.metadata as m; print({p:m.version(p) for p in ("evok", "evok-build", "peaches", "parse-py3")})'
-            (cd "$RUNNER_TEMP" && sha256sum evok-dist/*.whl peaches-dist/*.whl published/*.whl)
+            (cd "$RUNNER_TEMP" && sha256sum bootstrap/*.whl evok-dist/*.whl peaches-dist/*.whl published/*.whl)
           } | tee "$RUNNER_TEMP/qualification-inputs.txt"
       - name: Qualify Evok-built Peaches wheels and source distributions
         if: matrix.python == '3.12'
