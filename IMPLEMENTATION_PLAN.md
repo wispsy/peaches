@@ -167,6 +167,14 @@ development, deployment, and evidence-based development work.
 | Coverage | [PEACH-50](https://github.com/wispsy/peaches/issues/81) qualifies line and branch attribution, subprocess behavior, and stable totals against pytest-cov. Existing coverage stays active through parity. |
 | Workspace tooling | [PEACH-51](https://github.com/wispsy/peaches/issues/82) follows [Evok's workspace migration](https://github.com/wispsy/evok/issues/65). Qualify native environments, script, module and executable entry points, locking, workspace builds, installed dependency verification, and isolated wheel and sdist installs. Keep external tools available for independent compatibility checks. |
 
+Peaches 0.6 release gates include reference and usage facts, rule qualification
+with intentionally defective inputs, and test accounting across the supported
+interpreters. The Evok workspace pilot exercises lock replay and artifact
+production, and keeps the independent bootstrap documented. Coverage and the
+full configured Ruff profile require their own differential results before
+switching the corresponding CI gates. Broader interpreter and platform
+management can follow the Evok build and compatibility milestones.
+
 Peaches owns unittest qualification and Evok owns the native fixture
 pilot. Use Pretty Notebook for project analysis, parse-py3 for syntax and
 semantic fixtures, serve-asgi for behavioral and performance workloads,

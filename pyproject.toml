@@ -23,3 +23,6 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 source-include = ["tests/*.py", "scripts/*.py", "IMPLEMENTATION_PLAN.md", "docs/*.md", "docs/*.json"]
+
+[tool.evok.workspace]
+members = []
