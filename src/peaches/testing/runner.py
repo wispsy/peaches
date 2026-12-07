@@ -94,6 +94,7 @@ def run_tests(
     on_event: Callable[[TestEvent], None] | None = None,
     coverage_source: str | Path | None = None,
     coverage_exclude: Iterable[str] = (),
+    coverage_exclude_lines: Iterable[str] = (),
     coverage_minimum: float | None = None,
 ) -> TestReport:
     """Discover or execute trusted Python tests in a separate interpreter."""
@@ -115,7 +116,8 @@ def run_tests(
     if not pattern or any(not item for item in selection):
         raise ValueError("Test discovery and selection patterns must be nonempty")
     exclusions = tuple(coverage_exclude)
-    if coverage_source is None and (coverage_minimum is not None or exclusions):
+    line_exclusions = tuple(coverage_exclude_lines)
+    if coverage_source is None and (coverage_minimum is not None or exclusions or line_exclusions):
         raise ValueError("Coverage exclusions and minimum require a coverage source")
     if coverage_minimum is not None and not 0 <= coverage_minimum <= 100:
         raise ValueError("Coverage minimum must be between 0 and 100")
@@ -125,7 +127,8 @@ def run_tests(
         str(Path(coverage_source).resolve()) if coverage_source is not None else None
     )
     request = _TestRequest(
-        str(start), str(top), pattern, selection, list_only, backend, source, exclusions
+        str(start), str(top), pattern, selection, list_only, backend, source, exclusions,
+        line_exclusions,
     )
     events: list[TestEvent] = []
     event_error = None
