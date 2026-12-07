@@ -78,9 +78,14 @@ for file in report.files:
         print(file.path, assessment.code, assessment.recommendation)
 ```
 
-The advisory currently covers direct iteration. Expressions containing
-async comprehensions or `await` are skipped. A collection assigned to a
-name and consumed elsewhere requires usage analysis. `advise` uses the
+The advisory covers direct iteration and a function-local list comprehension
+assignment followed immediately by one or more loops over that binding.
+It uses lexical references to distinguish a single traversal site from
+repeated traversals and other reads, such as a return that can retain the
+list. With no other observed use, considering a generator still assumes
+that the collection is consumed once and that evaluation order is safe.
+Expressions containing async comprehensions or `await` are skipped.
+`advise` uses the
 common source selection and target grammar, and tracks syntax and
 compilation errors in `report.files`. `report.passed` reflects these
 errors. Reporting advice does not change the results of `lint` or `fix`.
