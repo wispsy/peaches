@@ -56,7 +56,9 @@ peaches test tests --backend native --json
 
 The native backend collects synchronous, module-level functions named
 `test_*`. Parametrization expands a function into separately selectable
-IDs. `raises` accepts exception types and an optional regular expression.
+IDs. Provide `ids=` for explicit labels. Automatic IDs use the parameter
+name and case index for strings longer than 100 characters. `raises`
+accepts exception types and an optional regular expression.
 The object entered by `with raises(...) as caught` exposes the caught
 exception as `caught.value` after the block.
 

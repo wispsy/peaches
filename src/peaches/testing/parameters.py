@@ -47,6 +47,14 @@ class _Parameters:
     labels: tuple[str, ...]
 
 
+def _default_label(value: object, name: str, index: int) -> str:
+    if isinstance(value, str) and len(value) <= 100:
+        return value.encode("unicode_escape").decode("ascii")
+    if value is None or isinstance(value, (int, float)):
+        return str(value)
+    return f"{name}{index}"
+
+
 def parametrize(
     names: str | Iterable[str], values: Iterable, *, ids: Iterable[str] | None = None
 ):
@@ -72,9 +80,7 @@ def parametrize(
         if ids is not None
         else tuple(
             "-".join(
-                str(value).encode("unicode_escape").decode("ascii")
-                if value is None or isinstance(value, (str, int, float))
-                else f"{name}{index}"
+                _default_label(value, name, index)
                 for name, value in zip(names, row, strict=True)
             )
             for index, row in enumerate(rows)

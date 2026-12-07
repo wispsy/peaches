@@ -69,6 +69,24 @@ class NativeTests(unittest.TestCase):
             any("assertion text" in (event.detail or "") for event in report.events)
         )
 
+    def test_long_string_parameters_have_stable_short_default_labels(self):
+        self.write(
+            "test_labels.py",
+            """
+            from peaches.testing import parametrize
+
+            @parametrize("body", ["x" * 100, "y" * 101])
+            def test_size(body):
+                assert len(body) in (100, 101)
+            """,
+        )
+        report = run_tests(self.directory, backend="native")
+        self.assertTrue(report.passed, report.problem)
+        self.assertEqual(
+            report.test_ids,
+            (f"test_labels.test_size[{'x' * 100}]", "test_labels.test_size[body1]"),
+        )
+
     def test_raises_checks_missing_mismatched_and_unexpected_exceptions(self):
         with (
             self.assertRaisesRegex(AssertionError, "Expected ValueError"),

@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: wispsy/evok
-          ref: cbd53e83b5011b624a5ba3be8d8d674fb5487196
+          ref: c906f897452129dd1fde5ff21fa9bc7e27def9b8
           path: evok
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -76,8 +76,19 @@ jobs:
           "$ev" exec peaches test tests --timeout 120 --json > "$RUNNER_TEMP/peaches-tests.json"
           python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert len(r["test_ids"]) == r["counts"]["passed"] > 0; print(r["counts"], r["duration_seconds"])' "$RUNNER_TEMP/peaches-tests.json"
           "$ev" exec -m peaches check src tests
-          "$ev" build --dist "$RUNNER_TEMP/peaches-dist"
-          "$ev" build --dist "$RUNNER_TEMP/peaches-repeat"
+          "$ev" env verify
+          export EVOK_CACHE_DIR="$RUNNER_TEMP/native-build-cache"
+          "$ev" build --cache --dist "$RUNNER_TEMP/peaches-dist" --receipt "$RUNNER_TEMP/build-first.json"
+          "$ev" build --cache --dist "$RUNNER_TEMP/peaches-repeat" --receipt "$RUNNER_TEMP/build-replay.json"
+          python - "$RUNNER_TEMP/build-first.json" "$RUNNER_TEMP/build-replay.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          for path, expected in zip(sys.argv[1:], ("miss", "hit"), strict=True):
+              receipt = json.loads(Path(path).read_bytes())
+              assert [artifact["cache"] for artifact in receipt["artifacts"]] == [expected] * 2
+          PY
           for artifact in "$RUNNER_TEMP/peaches-dist/"*; do
             cmp "$artifact" "$RUNNER_TEMP/peaches-repeat/${artifact##*/}"
           done
@@ -99,13 +110,27 @@ jobs:
           "$RUNNER_TEMP/evok-tool/bin/ev" build ../evok --workspace --dist "$RUNNER_TEMP/evok-dist"
           uv venv "$RUNNER_TEMP/reference" --python "$(command -v python)"
           uv venv "$RUNNER_TEMP/native" --python "$(command -v python)"
+          reference=(pytest==9.2.0)
+          qualification=()
+          if [ "${{ matrix.python }}" = "3.14" ]; then
+            reference+=(pytest-cov==7.1.0 coverage==7.17.2)
+            qualification+=(--line-coverage)
+          fi
           uv pip install --python "$RUNNER_TEMP/reference/bin/python" \
-            pytest==9.2.0 "$RUNNER_TEMP/evok-dist/"*.whl
+            "${reference[@]}" "$RUNNER_TEMP/evok-dist/"*.whl
           uv pip install --python "$RUNNER_TEMP/native/bin/python" \
             "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/peaches-dist/"*.whl
           python scripts/qualify_evok.py ../evok \
             --pytest-python "$RUNNER_TEMP/reference/bin/python" \
-            --native-python "$RUNNER_TEMP/native/bin/python"
+            --native-python "$RUNNER_TEMP/native/bin/python" "${qualification[@]}"
+      - name: Record qualification inputs
+        run: |
+          {
+            git -C ../evok rev-parse HEAD
+            git rev-parse HEAD
+            "$RUNNER_TEMP/native/bin/python" -I -c 'import importlib.metadata as m; print({p:m.version(p) for p in ("evok", "evok-build", "peaches", "parse-py3")})'
+            (cd "$RUNNER_TEMP" && sha256sum evok-dist/*.whl peaches-dist/*.whl)
+          } | tee "$RUNNER_TEMP/qualification-inputs.txt"
       - name: Qualify Evok-built Peaches wheels and source distributions
         if: matrix.python == '3.12'
         run: python scripts/qualify.py "$RUNNER_TEMP/peaches-dist"
@@ -116,4 +141,7 @@ jobs:
           path: |
             peaches/evok.lock
             ${{ runner.temp }}/peaches-tests.json
+            ${{ runner.temp }}/build-first.json
+            ${{ runner.temp }}/build-replay.json
+            ${{ runner.temp }}/qualification-inputs.txt
           if-no-files-found: ignore

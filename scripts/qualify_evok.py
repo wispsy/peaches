@@ -167,6 +167,75 @@ def _compare(
     return sum(collect_ref.values())
 
 
+def _compare_line_coverage(
+    pytest_python: Path, native_python: Path, root: Path
+) -> None:
+    output = root / "reference-coverage.json"
+    _run(
+        pytest_python,
+        "pytest",
+        [
+            "tests",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "--cov=evok",
+            f"--cov-report=json:{output}",
+        ],
+        root / "reference",
+    )
+    package = subprocess.check_output(
+        [
+            str(native_python),
+            "-I",
+            "-c",
+            "import evok; from pathlib import Path; print(Path(evok.__file__).parent)",
+        ],
+        cwd=root / "native",
+        timeout=30,
+        text=True,
+    ).strip()
+    report = json.loads(
+        _run(
+            native_python,
+            "peaches",
+            [
+                "test",
+                "tests",
+                "--backend",
+                "native",
+                "--timeout",
+                "120",
+                "--json",
+                "--coverage-source",
+                package,
+            ],
+            root / "native",
+            0,
+        )
+    )
+    actual = {
+        file["path"]: (file["executed"], file["missing"])
+        for file in report["coverage"]["files"]
+    }
+    expected = {}
+    for path, file in json.loads(output.read_bytes())["files"].items():
+        parts = PurePosixPath(path).parts
+        name = PurePosixPath(*parts[parts.index("evok") + 1 :]).as_posix()
+        expected[name] = (file["executed_lines"], file["missing_lines"])
+    if actual != expected:
+        different = [
+            key
+            for key in sorted(expected.keys() | actual.keys())
+            if actual.get(key) != expected.get(key)
+        ]
+        raise RuntimeError(f"Line coverage differs in {', '.join(different)}")
+    print(
+        f"Matched {len(actual)} file line sets against pytest-cov "
+        f"({report['coverage']['covered']}/{report['coverage']['statements']})"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="Pinned Evok source tree")
@@ -178,6 +247,9 @@ def main() -> None:
         type=Path,
         required=True,
         help="Interpreter with Peaches and Evok installed",
+    )
+    parser.add_argument(
+        "--line-coverage", action="store_true", help="Also compare with pytest-cov"
     )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="peaches-evok-") as directory:
@@ -204,6 +276,8 @@ def main() -> None:
         )
         cases = _compare(pytest_python, native_python, root, "tests", 0)
         controls = _compare(pytest_python, native_python, root, "control", 1)
+        if args.line_coverage:
+            _compare_line_coverage(pytest_python, native_python, root)
         for kind in ("reference", "native"):
             marker = root / kind / "control" / "cleaned"
             if not marker.is_file() or marker.read_text(encoding="utf-8") != "released":
