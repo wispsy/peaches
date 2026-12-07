@@ -1,6 +1,9 @@
 """Opt-in correctness rules using the shared lexical binding index."""
 
 import builtins
+from bisect import bisect_left
+from collections import defaultdict
+from itertools import pairwise
 
 from .bindings import Binding, BindingIndex
 from .rules import Finding, Rule, RuleContext
@@ -17,6 +20,8 @@ _MODULE_NAMES = frozenset(vars(builtins)) | {
     "__spec__",
 }
 _DYNAMIC_NAMES = {"eval", "exec", "globals", "locals", "vars"}
+_DEFINITIONS = {"function", "class"}
+_REPLACED_BY_DEFINITION = _DEFINITIONS | {"assignment"}
 
 
 def _unused(index: BindingIndex, binding: Binding) -> bool:
@@ -43,16 +48,20 @@ def _unused_imports(context: RuleContext):
             yield Finding(sites[-1].span, f"Imported name {binding.name!r} is unused")
 
 
-def _redefined_imports(context: RuleContext):
+def _redefined_unused(context: RuleContext):
     index = context.bindings
     if any(ref.name in _DYNAMIC_NAMES for ref in index.references):
         return
+    reads = defaultdict(list)
+    for ref in index.references:
+        reads[ref.owner, ref.name].append(ref.span.start)
+    names = None
     for binding in index.bindings:
         sites = binding.declarations
-        if len(sites) < 2 or not _unused(index, binding):
+        if len(sites) < 2 or binding.name in index.uncertain_names:
             continue
         first = sites[0]
-        if first.kind == "import" and all(
+        if first.kind == "import" and _unused(index, binding) and all(
             site.kind == "import"
             and site.imported_name == first.imported_name
             and not (site.explicit_export or site.conditional)
@@ -62,6 +71,34 @@ def _redefined_imports(context: RuleContext):
                 yield Finding(
                     site.span, f"Redefinition of unused import {binding.name!r}"
                 )
+            continue
+        positions = reads[binding.scope, binding.name]
+        for previous, current in pairwise(sites):
+            if (
+                previous.scope != binding.scope
+                or current.scope != binding.scope
+                or previous.conditional
+                or current.conditional
+                or previous.decorated
+                or not (
+                    previous.kind in _DEFINITIONS and current.simple_assignment
+                    or current.kind in _DEFINITIONS
+                    and previous.kind in _REPLACED_BY_DEFINITION
+                )
+            ):
+                continue
+            first_read = bisect_left(positions, previous.span.start)
+            bound_at = current.binding_after or current.span.start
+            if first_read < len(positions) and positions[first_read] < bound_at:
+                continue
+            span = current.span
+            if current.kind in _DEFINITIONS:
+                if names is None:
+                    names = tuple(token for token in context.tokens if token.kind == "NAME")
+                header = bisect_left(names, span.start, key=lambda token: token.span.start)
+                name_index = header + (2 if names[header].text == "async" else 1)
+                span = names[name_index].span
+            yield Finding(span, f"Redefinition of unused name {binding.name!r}")
 
 
 def _undefined_names(context: RuleContext):
@@ -101,7 +138,7 @@ def _unused_locals(context: RuleContext):
 
 RUFF_CORE_RULES = (
     Rule("F401", _unused_imports, requires={"bindings"}),
-    Rule("F811", _redefined_imports, requires={"bindings"}),
+    Rule("F811", _redefined_unused, requires={"bindings", "tokens"}),
     Rule("F821", _undefined_names, requires={"bindings"}),
     Rule("F841", _unused_locals, requires={"bindings"}),
 )

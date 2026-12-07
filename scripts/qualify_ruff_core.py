@@ -54,6 +54,38 @@ _FIXTURES = {
         "type Pair[T] = tuple[T, T]\ndef keep(pair: Pair[int]):\n    return pair\n",
         set(),
     ),
+    "functions_and_late_read": (
+        "def café(): pass\nasync def café(): pass\nprint(café)\n",
+        {"F811"},
+    ),
+    "classes_and_assignments": (
+        "class Choice: pass\nChoice = 1\nclass Choice: pass\n",
+        {"F811"},
+    ),
+    "read_before_replacement": (
+        "def example(): pass\nexample()\ndef example(): pass\n",
+        set(),
+    ),
+    "read_while_preparing_replacement": (
+        "def example(): pass\nexample = example()\n"
+        "def wrap(): pass\ndef wrap(default=wrap):\n    return default\n",
+        set(),
+    ),
+    "definitions_exclusive_branches": (
+        "if True:\n    def choice(): pass\nelse:\n    def choice(): pass\n",
+        set(),
+    ),
+    "augmented_assignment_and_overload": (
+        "from typing import overload\ncount = 1\ncount += 2\n"
+        "@overload\ndef convert(value: int) -> str: ...\n"
+        "@overload\ndef convert(value: str) -> int: ...\n"
+        "def convert(value):\n    return value\n",
+        set(),
+    ),
+    "qualified_noqa": (
+        "class Shared: pass\nclass Shared: pass  # noqa: F811\n",
+        set(),
+    ),
 }
 
 
