@@ -14,6 +14,7 @@ qualified diagnostics within their documented scope.
 | F811 | Repeated unused imports and supported function, class, and assignment replacements |
 | F821 | Undefined names with a resolved module lookup and no wildcard or recognized dynamic lookup |
 | F822 | Missing exports in one literal module-level `__all__` assignment without recognized dynamic exports |
+| F823 | Definitely unbound local reads with an earlier module binding of the same name |
 | F841 | Single unused local assignments in supported function bodies |
 | PCH001 | Trailing whitespace on nonblank lines outside string literals, comparable to the corresponding W291 subset |
 
