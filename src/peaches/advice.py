@@ -1,9 +1,12 @@
 """Opt-in source analysis for conditional implementation advice."""
 
 import ast
-from collections.abc import Callable, Iterable, Iterator
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from parse_py3 import Span
 
 from .analysis import (
     _ANALYSIS_CODE,
@@ -23,6 +26,7 @@ from .assessment import (
     Observation,
     Recommendation,
 )
+from .bindings import BindingIndex
 from .diagnostics import Diagnostic
 from .discovery import select_sources
 
@@ -162,21 +166,83 @@ def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
     for node in ast.walk(tree):
         if not isinstance(node, ast.For) or not isinstance(node.iter, ast.ListComp):
             continue
-        if any(
-            isinstance(part, ast.Await)
-            or (isinstance(part, ast.comprehension) and part.is_async)
-            for part in ast.walk(node.iter)
-        ):
+        if not _synchronous(node.iter):
             continue
         if references is None:
-            index = context.bindings
-            declared = {(item.scope, item.name) for item in index.bindings}
-            references = {
-                item.span: (item.owner, item.name)
-                for item in index.references
-                if (item.owner, item.name) in declared
-            }
+            references = _binding_references(context.bindings)
         yield _eager_loop(file, node, references)
+    yield from _materialized_loops(context, tree)
+
+
+def _synchronous(comprehension: ast.ListComp) -> bool:
+    return not any(
+        isinstance(part, ast.Await)
+        or (isinstance(part, ast.comprehension) and part.is_async)
+        for part in ast.walk(comprehension)
+    )
+
+
+def _binding_references(index: BindingIndex) -> dict:
+    declared = {(item.scope, item.name) for item in index.bindings}
+    return {
+        item.span: (item.owner, item.name)
+        for item in index.references
+        if (item.owner, item.name) in declared
+    }
+
+
+def _materialized_loops(context: AdvisoryContext, tree: ast.Module) -> Iterator[Assessment]:
+    file = context._source
+    bindings = None
+    for parent in ast.walk(tree):
+        for _, body in ast.iter_fields(parent):
+            if not isinstance(body, list):
+                continue
+            for position, assignment in enumerate(body):
+                if (
+                    not isinstance(assignment, ast.Assign)
+                    or len(assignment.targets) != 1
+                    or not isinstance(assignment.targets[0], ast.Name)
+                    or not isinstance(assignment.value, ast.ListComp)
+                    or not _synchronous(assignment.value)
+                ):
+                    continue
+                target = assignment.targets[0]
+                loops = []
+                for following in body[position + 1 :]:
+                    if not (
+                        isinstance(following, ast.For) and isinstance(following.iter, ast.Name)
+                        and following.iter.id == target.id
+                    ):
+                        break
+                    loops.append(following)
+                if not loops:
+                    continue
+                if bindings is None:
+                    index = context.bindings
+                    bindings = {
+                        item.declarations[0].span: item
+                        for item in index.bindings if len(item.declarations) == 1
+                    }
+                    references = _binding_references(index)
+                    reads_by_name = defaultdict(set)
+                    for read in index.references:
+                        reads_by_name[read.owner, read.name].add(read.span)
+                binding = bindings.get(file.span(target))
+                if binding is None or index.scopes[binding.scope].kind != "function":
+                    continue
+                traversals = {file.span(loop.iter) for loop in loops}
+                reads = reads_by_name[binding.scope, binding.name]
+                if not traversals <= reads:
+                    continue
+                other_reads = sorted(
+                    (reads - traversals) | reads_by_name[None, binding.name],
+                    key=lambda span: span.start,
+                )
+                yield _eager_loop(
+                    file, loops[0], references,
+                    materialized=assignment.value, traversals=loops, other_reads=other_reads,
+                )
 
 
 def _body_nodes(
@@ -293,15 +359,46 @@ def _loop_evidence(
             )
 
 
-def _eager_loop(file: SourceContext, loop: ast.For, references: dict) -> Assessment:
-    comprehension = loop.iter
+def _eager_loop(
+    file: SourceContext,
+    loop: ast.For,
+    references: dict,
+    *,
+    materialized: ast.ListComp | None = None,
+    traversals: Sequence[ast.For] = (),
+    other_reads: Sequence[Span] = (),
+) -> Assessment:
+    comprehension = loop.iter if materialized is None else materialized
     assert isinstance(comprehension, ast.ListComp)
     span = file.span(comprehension)
-    details = tuple(_loop_evidence(file, loop, comprehension, references))
+    details = list(_loop_evidence(file, loop, comprehension, references))
+    conditions = ("order", "early-exit", "retention")
+    assumptions = []
+    generator_risks = []
+    if materialized is not None:
+        conditions += ("single-consumption",)
+        assumptions.append(Assumption(
+            "single-consumption",
+            "The collection is traversed once and no other operation needs the materialized list.",
+        ))
+        if len(traversals) > 1:
+            details.append(Evidence(
+                "repeated-traversal", "Another loop reads the same materialized binding.",
+                file.span(traversals[1].iter),
+            ))
+            generator_risks.append(Claim(
+                "A shared generator can be exhausted when a later traversal starts.",
+                Certainty.INFERRED, ("repeated-traversal",),
+            ))
+        if other_reads:
+            details.append(Evidence(
+                "other-use", "The binding is read outside these traversals. Check for retention or escape.",
+                other_reads[0],
+            ))
     recommendation = Recommendation(
         "Consider a generator expression after checking evaluation order and early exits.",
         "generator",
-        ("order", "early-exit", "retention"),
+        conditions,
     )
     if any(item.id in {"break", "return"} for item in details):
         recommendation = Recommendation(
@@ -309,12 +406,31 @@ def _eager_loop(file: SourceContext, loop: ast.For, references: dict) -> Assessm
             "eager",
             ("eager-required",),
         )
+    if len(traversals) > 1 or other_reads:
+        assumptions.append(Assumption(
+            "needs-materialization",
+            "Later traversal or another consumer needs the materialized values.",
+        ))
+        recommendation = Recommendation(
+            "Keep the materialized list if later traversals or other uses need its contents.",
+            "eager",
+            ("needs-materialization",),
+        )
     return Assessment(
         "PCH201",
-        Observation("This for loop iterates over a list comprehension.", span),
+        Observation(
+            "This for loop iterates over a list comprehension."
+            if materialized is None else "A list comprehension is assigned before adjacent iteration.",
+            span,
+        ),
         evidence=(
             Evidence("list", "The iterable expression constructs a list.", span),
-            Evidence("loop", "The loop consumes the list directly.", file.span(loop)),
+            Evidence(
+                "loop",
+                "The loop consumes the list directly."
+                if materialized is None else "The loop consumes the named list.",
+                file.span(loop),
+            ),
             *details,
         ),
         assumptions=(
@@ -334,6 +450,7 @@ def _eager_loop(file: SourceContext, loop: ast.For, references: dict) -> Assessm
                 "eager-required",
                 "Item production must finish before consumption, even if the loop exits early.",
             ),
+            *assumptions,
         ),
         consequences=(
             Claim(
@@ -360,7 +477,7 @@ def _eager_loop(file: SourceContext, loop: ast.For, references: dict) -> Assessm
                         Certainty.UNKNOWN,
                     ),
                 ),
-                preconditions=("order", "early-exit", "retention"),
+                preconditions=conditions,
                 risks=(
                     Claim(
                         "Loop side effects can interleave with item production. An exception may arrive after the loop has already processed some items.",
@@ -372,6 +489,7 @@ def _eager_loop(file: SourceContext, loop: ast.For, references: dict) -> Assessm
                         Certainty.INFERRED,
                         ("list", "loop"),
                     ),
+                    *generator_risks,
                 ),
             ),
             Alternative(
