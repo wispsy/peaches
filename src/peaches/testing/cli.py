@@ -30,6 +30,8 @@ def configure_test_command(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--coverage-source", help="Source directory for worker line coverage"
     )
+    command.add_argument("--coverage-kind", help="Measurement kind (line)")
+    command.add_argument("--coverage-process-scope", help="Process selection (worker-only)")
     command.add_argument(
         "--coverage-exclude", action="append", default=[], help="Coverage path glob"
     )
@@ -122,6 +124,8 @@ def run_test_command(args: argparse.Namespace) -> int:
             list_only=args.list,
             timeout=args.timeout,
             coverage_source=args.coverage_source,
+            coverage_kind=args.coverage_kind,
+            coverage_process_scope=args.coverage_process_scope,
             coverage_exclude=args.coverage_exclude,
             coverage_exclude_lines=args.coverage_exclude_line,
             coverage_threads=args.coverage_threads,

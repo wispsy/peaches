@@ -45,6 +45,7 @@ class TestReport:
     interrupted: bool = False
     coverage: LineCoverage | None = None
     coverage_minimum: float | None = None
+    coverage_scope: str | None = None
 
     @property
     def test_ids(self) -> tuple[str, ...]:
@@ -133,6 +134,17 @@ class TestReport:
         }
         if self.coverage is not None:
             payload["coverage"] = self.coverage.to_dict()
+        if self.coverage_scope is not None:
+            payload["coverage_status"] = {
+                "kind": "line",
+                "process_scope": "worker-only",
+                "thread_scope": self.coverage_scope,
+                "state": (
+                    "complete" if self.coverage is not None else
+                    "interrupted" if self.interrupted else "incomplete"
+                ),
+                "detail": self.problem if self.coverage is None else None,
+            }
         if self.coverage_minimum is not None:
             payload["coverage_minimum"] = self.coverage_minimum
         if include_events:

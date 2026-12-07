@@ -172,6 +172,14 @@ rejects changes in file content, executable lines, exclusions, or thread
 scope. The default scope is the worker's main thread. Use
 `--coverage-threads` to also trace Python threads started through
 `threading.Thread` during collection and joined before it ends. A worker
-that leaves a thread running produces an incomplete run. The JSON scope
-records which mode was used. Branches, `pragma: no branch`, and child
-processes remain coverage qualification work.
+that leaves a thread running produces an incomplete run. JSON reports
+include `coverage_status` when measurement was requested, including on
+interruption or failure. A complete record covers line events in the
+test worker for the selected thread scope. Child processes are outside
+that scope, and their executed lines are absent from the result.
+
+The accepted measurement options are `--coverage-kind line` and
+`--coverage-process-scope worker-only`. Branch and process-tree requests
+exit 2. Keep coverage.py or pytest-cov for branch measurement and any
+subprocess measurement. The collector rejects detected trace replacement,
+changed sources, incomplete worker output, and unfinished threads.
