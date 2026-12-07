@@ -5,7 +5,7 @@ import json
 import sys
 
 from .advice import AdviceReport, AdvisoryError, advise
-from .builtins import BUILTIN_RULES
+from .builtins import RULE_CATALOG
 from .checker import check
 from .discovery import target_minor
 from .edits import preview_fixes
@@ -77,7 +77,7 @@ def main(argv=None) -> int:
             else None,
         }
         if args.command in ("lint", "fix"):
-            builtins = {rule.code: rule for rule in BUILTIN_RULES}
+            builtins = {rule.code: rule for rule in RULE_CATALOG}
             rules = (
                 [
                     builtins[name] if name in builtins else load_rule(name)

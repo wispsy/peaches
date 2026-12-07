@@ -200,6 +200,17 @@ Keep a single repository and distribution. Establish subsystem boundaries as eac
 
 ### Ruff replacement
 
+#### Peaches 0.6 release gate ledger
+
+| Gate | State | Evidence or remaining work |
+| --- | --- | --- |
+| Lexical name and import usage | Regression-tested | `tests/test_bindings.py` compares CPython scope facts. The opt-in correctness rules share reads, annotation names, import definitions, and explicit exports. Reachability and import phases are open in [PEACH-37](https://github.com/wispsy/peaches/issues/62). |
+| Opt-in core lint | Independently qualified for the fixture corpus | `scripts/qualify_ruff_core.py` compares code, file, source position, and status, including the original four-error control. The broader Evok configuration remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80). |
+| Test execution | Adopted for Peaches development | `scripts/qualify_evok.py` compares identities, outcomes, and deliberate failure cleanup. Fixture and interruption extensions are tracked separately. |
+| Independent coverage | Not implemented | [PEACH-50](https://github.com/wispsy/peaches/issues/81) tracks line, branch, subprocess, and coverage.py qualification. |
+| Matched performance | Blocked on candidate measurement | [PEACH-39](https://github.com/wispsy/peaches/issues/64) records the prior baseline. |
+| Published compatibility | Blocked | Starting main `075dab7` builds 0.5.1 with parse-py3 `>=0.1.0,<0.2`. GitHub and PyPI carry 0.5.0. Qualify and prepare the coordinated candidates after remaining gates. |
+
 | Level | Qualification |
 | --- | --- |
 | Organizational | Wispsy projects can remove Ruff from their workflows after qualifying their own rules, suppressions, CI reports, and source selection. |
