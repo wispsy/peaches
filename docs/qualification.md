@@ -61,7 +61,35 @@ against pytest. The separate package jobs establish independent artifact
 compatibility, including Windows. Retain Ruff and coverage qualification
 until the differential gates in the implementation plan pass.
 
+For a Wispsy library migration, name workspace and index sources in
+`[tool.evok.sources]` and opt a virtual root out of packaging with
+`[tool.evok.workspace] package = false`. Start with `ev install`, replay
+with `ev sync`, and inspect with `ev env verify`. Use `ev exec` for checks
+and tests. Use `ev build --backend declared` when exercising an external
+backend, or `ev build --cache --receipt build-receipt.json` for verified
+native build reuse. Independently install the wheel or sdist and run the
+existing reference checks before changing a required gate. Restore the
+previous development environment with its existing lock and frontend if a
+project fails qualification.
+
+### Evok line coverage comparison
+
+On macOS ARM64 with Python 3.14.7, wheel-installed Peaches 0.5.1 and
+pytest 9.2.0 with pytest-cov 7.1.0 and coverage.py 7.17.2 each ran 104
+Evok `c906f89` cases. The source trees and environment settings matched.
+Both measured 3,292 executed lines out of 3,778 and agreed on the
+executed and missing sets for all 30 files. The reciprocal job compares
+the same line sets on Linux with Python 3.14 and records the exact source
+and artifact identities in its uploaded evidence. Branch coverage,
+subprocess collection, and coverage pragma compatibility remain open.
+
 ## Ruff overlap
+
+The opt-in correctness corpus in `scripts/qualify_ruff_core.py` matches
+Ruff 0.17.4 on all seven cases, including the control for F401, F811,
+F821, and F841. Outside this corpus, defining an unused function twice
+produces F811 in Ruff only. Peaches currently checks duplicate unused
+imports for F811. Evok retains Ruff linting and formatting in CI.
 
 The comparison uses Ruff 0.17.4 with `W291` and `W293` explicitly enabled.
 The overlap covers trailing ASCII spaces and tabs on nonblank lines outside
