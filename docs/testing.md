@@ -147,6 +147,7 @@ discovered identities that had neither a terminal outcome nor a fixture block.
 ```sh
 peaches test tests --coverage-source src --coverage-exclude 'generated/*' --coverage-minimum 85
 peaches test tests --coverage-source src --coverage-exclude-line 'if settings.debug:'
+peaches test tests --coverage-source src --coverage-threads
 peaches test tests --coverage-source src --json
 ```
 
@@ -167,7 +168,10 @@ lines. Runs that fail or are interrupted cannot pass verification.
 
 Use `peaches.coverage.LineCollector` as a context manager for line collection
 outside the runner. `LineCoverage.merge` combines matching inventories and
-rejects changes in file content, executable lines, or exclusions. This
-implementation measures the worker's main thread. Branches, `pragma: no
-branch`, child processes, and other threads remain coverage qualification
-work.
+rejects changes in file content, executable lines, exclusions, or thread
+scope. The default scope is the worker's main thread. Use
+`--coverage-threads` to also trace Python threads started through
+`threading.Thread` during collection and joined before it ends. A worker
+that leaves a thread running produces an incomplete run. The JSON scope
+records which mode was used. Branches, `pragma: no branch`, and child
+processes remain coverage qualification work.
