@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cached_property
 
-from parse_py3 import Span
+from parse_py3 import Position, Span
 
 LocatedNode = (
     ast.stmt
@@ -40,6 +40,8 @@ class Declaration:
     explicit_export: bool = False
     simple_assignment: bool = False
     conditional: bool = False
+    decorated: bool = False
+    binding_after: Position | None = None
 
 
 @dataclass(frozen=True)
@@ -186,7 +188,13 @@ class _BindingVisitor(ast.NodeVisitor):
                 self._annotation(argument.annotation)
 
     def visit_FunctionDef(self, node):
-        self._declare(node.name, "function", node)
+        self._declare(
+            node.name,
+            "function",
+            node,
+            decorated=bool(node.decorator_list),
+            binding_after=self.span(node.body[0]).start,
+        )
         for decorator in node.decorator_list:
             self.visit(decorator)
         self._defaults(node.args)
@@ -202,7 +210,13 @@ class _BindingVisitor(ast.NodeVisitor):
         self._nested(node, "lambda", "<lambda>", (node.args, node.body))
 
     def visit_ClassDef(self, node):
-        self._declare(node.name, "class", node)
+        self._declare(
+            node.name,
+            "class",
+            node,
+            decorated=bool(node.decorator_list),
+            binding_after=self.span(node).end,
+        )
         for expression in node.decorator_list:
             self.visit(expression)
         type_parameters = self.type_parameters
@@ -279,7 +293,13 @@ class _BindingVisitor(ast.NodeVisitor):
     def visit_Assign(self, node):
         for target in node.targets:
             if isinstance(target, ast.Name):
-                self._declare(target.id, "assignment", target, simple_assignment=True)
+                self._declare(
+                    target.id,
+                    "assignment",
+                    target,
+                    simple_assignment=True,
+                    binding_after=self.span(node.value).end,
+                )
                 self._collect_exports(target, node.value)
             else:
                 self.visit(target)

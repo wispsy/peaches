@@ -110,11 +110,12 @@ docstrings are handled by the executable line inventory.
 ## Ruff overlap
 
 The opt-in correctness corpus in `scripts/qualify_ruff_core.py` matches
-Ruff 0.17.4 on all seven cases, including the control for F401, F811,
-F821, and F841. Outside this corpus, defining an unused function twice
-produces F811 in Ruff only. Peaches currently checks duplicate unused
-imports for F811. Evok retains `ruff check` in CI. The workflow's step name
-mentions formatting, while the command only runs the linter.
+Evok’s pinned Ruff 0.17.6 on 14 cases by code, file, start position, and exit
+status. It covers duplicate imports, repeated function and class definitions,
+replacements involving assignments, reads before and after replacement,
+overloads, exclusive branches, and inline suppressions. F811 remains
+conservative when decoration, control flow, or unresolved references obscure
+the binding. Evok retains its required `ruff check` gate.
 
 The comparison uses Ruff 0.17.4 with `W291` and `W293` explicitly enabled.
 The overlap covers trailing ASCII spaces and tabs on nonblank lines outside
