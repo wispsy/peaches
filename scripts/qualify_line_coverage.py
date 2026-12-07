@@ -35,17 +35,37 @@ def main():
         )
         (src / "unimported.py").write_text("unreached = 42\n", encoding="utf-8")
         (src / "excluded.py").write_text("excluded = 3\n", encoding="utf-8")
+        (src / "pragmas.py").write_text(
+            "def suite(flag):\n"
+            "    if (\n        flag  # pragma: no cover\n    ):\n"
+            "        return 1\n"
+            "    else:\n        return 2\n"
+            "def optional(flag):\n"
+            "    if flag:  # pragma: no branch\n        return 3\n"
+            "    return 4\n"
+            "def default(): # omit in qualification\n"
+            "    return 5\n"
+            "class Subject:\n"
+            "    @property\n"
+            "    def debug(self):  # pragma: no cover\n"
+            "        return 6\n",
+            encoding="utf-8",
+        )
         (tests / "test_suite.py").write_text(
             "import sys\nimport unittest\nfrom pathlib import Path\n"
             "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))\n"
             "from subject import choose\n"
+            "from pragmas import optional, suite\n"
             "class Sample(unittest.TestCase):\n"
-            "    def test_selected(self): self.assertEqual(choose(True), 1)\n",
+            "    def test_selected(self):\n"
+            "        self.assertEqual(choose(True), 1)\n"
+            "        self.assertEqual(suite(False), 2)\n"
+            "        self.assertEqual(optional(True), 3)\n",
             encoding="utf-8",
         )
         (root / ".coveragerc").write_text(
             "[run]\nsource = src\nomit = */excluded.py\n"
-            "[report]\nomit = */excluded.py\n",
+            "[report]\nomit = */excluded.py\nexclude_also = omit in qualification\n",
             encoding="utf-8",
         )
         subprocess.run(
@@ -64,6 +84,7 @@ def main():
             Path(path).relative_to("src").as_posix(): (
                 data["executed_lines"],
                 data["missing_lines"],
+                data["excluded_lines"] if path.endswith("/pragmas.py") else [],
             )
             for path, data in json.loads((root / "reference.json").read_text())[
                 "files"
@@ -81,6 +102,8 @@ def main():
                 "src",
                 "--coverage-exclude",
                 "excluded.py",
+                "--coverage-exclude-line",
+                "omit in qualification",
                 "--json",
             ],
             cwd=root,
@@ -90,7 +113,7 @@ def main():
         )
         coverage = json.loads(result.stdout)["coverage"]
         actual = {
-            file["path"]: (file["executed"], file["missing"])
+            file["path"]: (file["executed"], file["missing"], file["excluded"])
             for file in coverage["files"]
         }
         if actual != expected:

@@ -150,3 +150,4 @@ class _TestRequest:
     backend: Backend = "unittest"
     coverage_source: str | None = None
     coverage_exclude: tuple[str, ...] = ()
+    coverage_exclude_lines: tuple[str, ...] = ()

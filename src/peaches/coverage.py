@@ -3,6 +3,7 @@
 import ast
 import dis
 import hashlib
+import re
 import sys
 import tokenize
 from collections.abc import Iterable
@@ -11,6 +12,8 @@ from fnmatch import fnmatchcase
 from io import BytesIO
 from pathlib import Path
 from types import CodeType
+
+_NO_COVER = re.compile(r"^#\s*pragma\s*:\s*no\s+cover\b", re.IGNORECASE)
 
 
 def _executable_lines(code: CodeType) -> frozenset[int]:
@@ -32,10 +35,13 @@ def _executable_lines(code: CodeType) -> frozenset[int]:
 
 
 def _statement_lines(
-    source: bytes, path: Path
-) -> tuple[tuple[int, ...], dict[int, int]]:
+    source: bytes, path: Path, exclude_lines: tuple[re.Pattern[str], ...]
+) -> tuple[tuple[int, ...], dict[int, int], tuple[int, ...]]:
     starts = {}
+    marked = set()
+    statements = []
     statement_start = None
+    depth = 0
     trivia = {
         tokenize.ENCODING,
         tokenize.COMMENT,
@@ -45,6 +51,12 @@ def _statement_lines(
         tokenize.ENDMARKER,
     }
     for token in tokenize.tokenize(BytesIO(source).readline):
+        if token.type == tokenize.INDENT:
+            depth += 1
+        if token.type == tokenize.DEDENT:
+            depth -= 1
+        if token.type == tokenize.COMMENT and _NO_COVER.match(token.string):
+            marked.add(token.start[0])
         if token.type in trivia:
             continue
         if token.type == tokenize.NEWLINE:
@@ -54,6 +66,15 @@ def _statement_lines(
             statement_start = None
         elif statement_start is None:
             statement_start = token.start[0]
+            statements.append((statement_start, depth))
+
+    if exclude_lines:
+        encoding = tokenize.detect_encoding(BytesIO(source).readline)[0]
+        marked.update(
+            line for line, text in enumerate(source.decode(encoding).splitlines(), 1)
+            if any(pattern.search(text) for pattern in exclude_lines)
+        )
+    excluded = {starts.get(line, line) for line in marked}
 
     tree = compile(
         source, str(path), "exec", flags=ast.PyCF_ONLY_AST, dont_inherit=True
@@ -66,6 +87,11 @@ def _statement_lines(
     }
     docstrings = set()
     for node in ast.walk(tree):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            decorators = {decorator.lineno for decorator in node.decorator_list}
+            header = decorators | {node.lineno}
+            if header & excluded:
+                excluded.update(header)
         if (
             isinstance(
                 node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
@@ -85,12 +111,21 @@ def _statement_lines(
                 starts.get(decorator.lineno, decorator.lineno)
                 for decorator in node.decorator_list
             )
+    suite_depth = None
+    for line, depth in statements:
+        if suite_depth is not None and depth <= suite_depth:
+            suite_depth = None
+        if suite_depth is not None:
+            excluded.add(line)
+        elif line in excluded:
+            suite_depth = depth
     logical = (
         {starts.get(line, line) for line in _executable_lines(code)}
         - docstrings
         - placeholders
+        - excluded
     )
-    return tuple(sorted(logical)), starts
+    return tuple(sorted(logical)), starts, tuple(sorted(excluded))
 
 
 @dataclass(frozen=True)
@@ -99,6 +134,7 @@ class FileCoverage:
     sha256: str
     executable: tuple[int, ...]
     executed: tuple[int, ...]
+    excluded: tuple[int, ...] = ()
 
     @property
     def missing(self) -> tuple[int, ...]:
@@ -143,6 +179,7 @@ class LineCoverage:
                 file["sha256"],
                 tuple(file["executable"]),
                 tuple(file["executed"]),
+                tuple(file.get("excluded", ())),
             )
             for file in payload["files"]
         )
@@ -153,11 +190,13 @@ class LineCoverage:
             or len(file.sha256) != 64
             or any(
                 type(line) is not int or line < 1
-                for line in (*file.executable, *file.executed)
+                for line in (*file.executable, *file.executed, *file.excluded)
             )
             or file.executable != tuple(sorted(set(file.executable)))
             or file.executed != tuple(sorted(set(file.executed)))
+            or file.excluded != tuple(sorted(set(file.excluded)))
             or not set(file.executed) <= set(file.executable)
+            or not set(file.excluded).isdisjoint(file.executable)
             for file in files
         ) or [file.path for file in files] != sorted({file.path for file in files}):
             raise ValueError("Invalid line-coverage facts")
@@ -170,8 +209,8 @@ class LineCoverage:
         return coverage
 
     def merge(self, other: "LineCoverage") -> "LineCoverage":
-        if [(f.path, f.sha256, f.executable) for f in self.files] != [
-            (f.path, f.sha256, f.executable) for f in other.files
+        if [(f.path, f.sha256, f.executable, f.excluded) for f in self.files] != [
+            (f.path, f.sha256, f.executable, f.excluded) for f in other.files
         ]:
             raise ValueError("Coverage inventories or source revisions differ")
         return LineCoverage(
@@ -188,11 +227,17 @@ class LineCoverage:
 class LineCollector:
     """Measure Python line events for a source tree in the current thread."""
 
-    def __init__(self, source: Path | str, *, exclude: Iterable[str] = ()):
+    def __init__(
+        self, source: Path | str, *, exclude: Iterable[str] = (), exclude_lines: Iterable[str] = ()
+    ):
         self.root = Path(source).resolve(strict=True)
         if not self.root.is_dir():
             raise ValueError("Coverage source must be a directory")
         patterns = tuple(exclude)
+        try:
+            line_patterns = tuple(re.compile(pattern) for pattern in exclude_lines)
+        except re.error as error:
+            raise ValueError(f"Invalid coverage line exclusion regex: {error}") from error
         self.files = {}
         self.executed = {}
         self.statement_starts = {}
@@ -212,12 +257,13 @@ class LineCollector:
             ):
                 continue
             text = path.read_bytes()
-            lines, starts = _statement_lines(text, path)
+            lines, starts, excluded = _statement_lines(text, path, line_patterns)
             self.files[str(path)] = FileCoverage(
                 relative.as_posix(),
                 hashlib.sha256(text).hexdigest(),
                 lines,
                 (),
+                excluded,
             )
             self.executed[str(path)] = set()
             self.statement_starts[str(path)] = starts
