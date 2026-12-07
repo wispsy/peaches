@@ -10,7 +10,7 @@ from .checker import check
 from .discovery import target_minor
 from .edits import preview_fixes
 from .policy import check_architecture
-from .rules import RuleError, lint, load_rule
+from .rules import RuleError, lint, load_rule, rule_inventory
 from .testing.cli import configure_test_command, run_test_command
 
 
@@ -33,6 +33,8 @@ def main(argv=None) -> int:
                 action="append",
                 help="Built-in identifier or trusted module:attribute",
             )
+        if name == "lint":
+            command.add_argument("--profile", help="Versioned verification profile")
         command.add_argument("--config", help="Read [tool.peaches] from this TOML file")
         command.add_argument("--source-root", action="append", help="Source directory")
         command.add_argument(
@@ -61,6 +63,11 @@ def main(argv=None) -> int:
             choices=(1,) if name == "advise" else (1, 2),
             help="Emit the selected JSON schema",
         )
+    inventory = commands.add_parser("rules", help="Show effective rule availability as JSON")
+    inventory.add_argument("--profile")
+    inventory.add_argument("--config")
+    inventory.add_argument("--path", help="Apply configured ignores for this file")
+    inventory.add_argument("--rule", action="append", default=[], help="Inspect an additional rule identifier")
     configure_test_command(
         commands.add_parser("test", help="Discover or run trusted Python tests")
     )
@@ -68,6 +75,11 @@ def main(argv=None) -> int:
     if args.command == "test":
         return run_test_command(args)
     try:
+        if args.command == "rules":
+            print(json.dumps(rule_inventory(
+                profile=args.profile, config=args.config, path=args.path, requested=args.rule,
+            )))
+            return 0
         options = {
             "config": args.config,
             "source_roots": args.source_root,
@@ -95,7 +107,7 @@ def main(argv=None) -> int:
                         plan.apply()
                     sys.stdout.buffer.write(plan.diff.encode("utf-8"))
                 return 0
-            result = lint(args.paths or None, rules=rules, **options)
+            result = lint(args.paths or None, rules=rules, profile=args.profile, **options)
         elif args.command == "arch":
             result = check_architecture(args.paths or None, **options)
         elif args.command == "advise":

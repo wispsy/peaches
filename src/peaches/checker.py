@@ -16,6 +16,7 @@ class FileReport:
     path: str
     diagnostics: tuple[Diagnostic, ...]
     imports: tuple[ImportSite, ...]
+    suppressed: tuple[Diagnostic, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,9 @@ class ProjectReport:
         if schema not in (1, 2):
             raise ValueError(f"Unsupported report schema: {schema}")
         files = asdict(self)["files"]
+        for file in files:
+            if schema == 1 or not file["suppressed"]:
+                del file["suppressed"]
         if schema == 1:
             for file in files:
                 file["diagnostics"] = tuple(
@@ -65,9 +69,14 @@ def check(
     )
 
 
-def file_report(file: SourceContext, findings: Iterable[Diagnostic] = ()) -> FileReport:
+def file_report(
+    file: SourceContext,
+    findings: Iterable[Diagnostic] = (),
+    *,
+    suppressed: tuple[Diagnostic, ...] = (),
+) -> FileReport:
     diagnostics = sorted(
         (*file.diagnostics, *findings),
         key=lambda item: (item.span.start, item.code, item.span.end, item.message),
     )
-    return FileReport(file.path, tuple(diagnostics), file.imports)
+    return FileReport(file.path, tuple(diagnostics), file.imports, suppressed)

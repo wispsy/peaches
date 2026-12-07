@@ -1,5 +1,39 @@
 # Python rules
 
+## Wispsy Core v1
+
+Choose the versioned profile with `peaches lint --profile wispsy-core-v1`
+or set `profile = "wispsy-core-v1"` in `[tool.peaches.lint]`. The profile
+checks decoding, parsing, host compilation, and these independently
+qualified diagnostics within their documented scope.
+
+| Rule | Scope |
+| --- | --- |
+| F401 | Unused imports with an unambiguous lexical binding and no recognized dynamic lookup |
+| F403 | Wildcard imports |
+| F811 | Repeated unused imports and supported function, class, and assignment replacements |
+| F821 | Undefined names with a resolved module lookup and no wildcard or recognized dynamic lookup |
+| F822 | Missing exports in one literal module-level `__all__` assignment without recognized dynamic exports |
+| F841 | Single unused local assignments in supported function bodies |
+| PCH001 | Trailing whitespace on nonblank lines outside string literals, comparable to the corresponding W291 subset |
+
+Use `peaches rules --profile wispsy-core-v1 --rule E731` for the JSON
+inventory. It identifies experimental and advisory rules, reports requested
+unsupported IDs, and shows effective enablement and severity. Supply
+`--path` to include per-file ignores. Explicit configuration supports
+`ignore`, `per-file-ignores`, and `severity` for profile members.
+Profile rule selection is fixed. Unsupported rule requests, unknown lint
+settings, and empty source selections exit 2. Actionable findings exit 1.
+
+The profile uses Peaches source roots and exclusions, plus explicit input
+paths. Inline Peaches directives and line-level `noqa` apply as documented
+below. Schema-2 reports list inline-suppressed diagnostics under
+`suppressed` on affected files. Ruff file-level directives, ignore-file
+discovery, other Ruff selectors, and full rule parity are residual Ruff
+policy.
+
+## Custom rules
+
 A rule is an ordinary Python callable registered in a `Rule` record. A
 separate package can export rules as module attributes.
 

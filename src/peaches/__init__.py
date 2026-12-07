@@ -33,7 +33,7 @@ from .policy import (
     check_architecture,
     evaluate_architecture,
 )
-from .rules import Finding, Rule, RuleContext, RuleError, lint
+from .rules import Finding, Rule, RuleContext, RuleError, lint, rule_inventory
 
 __all__ = [
     "BUILTIN_ADVISORIES",
@@ -82,4 +82,5 @@ __all__ = [
     "lint",
     "plan_edits",
     "preview_fixes",
+    "rule_inventory",
 ]
