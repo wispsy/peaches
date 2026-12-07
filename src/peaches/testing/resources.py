@@ -72,6 +72,17 @@ class _MonkeyPatch:
     def __init__(self, stack: ExitStack):
         self._stack = stack
 
+    @contextmanager
+    def context(self):
+        """Restore changes made in this scope when the context closes."""
+        with ExitStack() as stack:
+            yield _MonkeyPatch(stack)
+
+    def chdir(self, path: str | Path) -> None:
+        previous = Path.cwd()
+        os.chdir(path)
+        self._stack.callback(os.chdir, previous)
+
     def setattr(self, target, name, value=_MISSING, *, raising=True):
         if isinstance(target, str):
             if value is not _MISSING:
