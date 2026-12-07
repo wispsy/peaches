@@ -93,6 +93,18 @@ the same line sets on Linux with Python 3.14 and records the exact source
 and artifact identities in its uploaded evidence. Branch and subprocess
 coverage remain open.
 
+The updated reciprocal workload uses Evok `5527e88`. In independent wheel
+environments on macOS ARM64 and Python 3.14.7, pytest 9.2.0 and Peaches
+matched all 109 Evok identities and outcomes plus five runner controls.
+The controls exercised assertion, setup, teardown, and subprocess failures
+and verified continued execution. pytest-cov 7.1.0 and coverage.py 7.17.2
+matched the executed and missing sets for all 30 Evok files, with 3,455 of
+3,956 lines executed. pytest's checkout `pythonpath` is disabled and both
+environments verify their installed Evok and Evok Build import paths.
+Both use published Evok Build 0.1.0 and Peaches uses parse-py3 0.1.0.
+Published Peaches 0.5.0 lacks the native runner option, so Evok keeps
+its required pytest path while qualifying candidate wheels.
+
 The same Python and coverage.py versions were used on two independently
 installed pilot wheels. Enforce Type `3422040` matched the executed and
 missing sets for all eight files (487 of 501 lines, 78 tests). Apiconn
@@ -116,6 +128,14 @@ replacements involving assignments, reads before and after replacement,
 overloads, exclusive branches, and inline suppressions. F811 remains
 conservative when decoration, control flow, or unresolved references obscure
 the binding. Evok retains its required `ruff check` gate.
+
+`docs/evok-ruff-profile.json` records the actual Evok configuration at
+`5527e88` under the locked Ruff 0.17.6. It includes 407 enabled rules,
+72 discovered files, one source suppression, and zero baseline findings.
+The configuration targets Python 3.12, respects ignore files and uses no
+per-file rule overrides. The opt-in fixture comparison qualifies the four
+tested rule identities for its corpus. Full mandatory-profile replacement
+remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
 
 The comparison uses Ruff 0.17.4 with `W291` and `W293` explicitly enabled.
 The overlap covers trailing ASCII spaces and tabs on nonblank lines outside

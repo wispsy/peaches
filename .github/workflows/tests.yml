@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: wispsy/evok
-          ref: c906f897452129dd1fde5ff21fa9bc7e27def9b8
+          ref: 5527e88834e49602fea026d0309aed998ca1143e
           path: evok
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -107,7 +107,8 @@ jobs:
           test ! -e "$RUNNER_TEMP/invalid-dist"
       - name: Compare Peaches and pytest on Evok
         run: |
-          "$RUNNER_TEMP/evok-tool/bin/ev" build ../evok --workspace --dist "$RUNNER_TEMP/evok-dist"
+          "$RUNNER_TEMP/evok-tool/bin/ev" build ../evok --cache --dist "$RUNNER_TEMP/evok-dist" --receipt "$RUNNER_TEMP/evok-build-receipt.json"
+          python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/published" evok-build==0.1.0 parse-py3==0.1.0
           uv venv "$RUNNER_TEMP/reference" --python "$(command -v python)"
           uv venv "$RUNNER_TEMP/native" --python "$(command -v python)"
           reference=(pytest==9.2.0)
@@ -117,9 +118,9 @@ jobs:
             qualification+=(--line-coverage)
           fi
           uv pip install --python "$RUNNER_TEMP/reference/bin/python" \
-            "${reference[@]}" "$RUNNER_TEMP/evok-dist/"*.whl
+            "${reference[@]}" "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/published/"evok_build-*.whl
           uv pip install --python "$RUNNER_TEMP/native/bin/python" \
-            "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/peaches-dist/"*.whl
+            --no-index "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/peaches-dist/"*.whl "$RUNNER_TEMP/published/"*.whl
           python scripts/qualify_evok.py ../evok \
             --pytest-python "$RUNNER_TEMP/reference/bin/python" \
             --native-python "$RUNNER_TEMP/native/bin/python" "${qualification[@]}"
@@ -129,7 +130,7 @@ jobs:
             git -C ../evok rev-parse HEAD
             git rev-parse HEAD
             "$RUNNER_TEMP/native/bin/python" -I -c 'import importlib.metadata as m; print({p:m.version(p) for p in ("evok", "evok-build", "peaches", "parse-py3")})'
-            (cd "$RUNNER_TEMP" && sha256sum evok-dist/*.whl peaches-dist/*.whl)
+            (cd "$RUNNER_TEMP" && sha256sum evok-dist/*.whl peaches-dist/*.whl published/*.whl)
           } | tee "$RUNNER_TEMP/qualification-inputs.txt"
       - name: Qualify Evok-built Peaches wheels and source distributions
         if: matrix.python == '3.12'
@@ -143,5 +144,6 @@ jobs:
             ${{ runner.temp }}/peaches-tests.json
             ${{ runner.temp }}/build-first.json
             ${{ runner.temp }}/build-replay.json
+            ${{ runner.temp }}/evok-build-receipt.json
             ${{ runner.temp }}/qualification-inputs.txt
           if-no-files-found: ignore

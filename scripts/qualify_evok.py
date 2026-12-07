@@ -137,7 +137,7 @@ def _run(
 
 
 def _reference(python: Path, project: Path, directory: str, xml: Path, expected: int):
-    common = [directory, "-q", "-p", "no:cacheprovider"]
+    common = [directory, "-q", "-p", "no:cacheprovider", "-o", "pythonpath="]
     listing = _run(python, "pytest", [*common, "--collect-only"], project)
     collected = []
     for line in listing.splitlines():
@@ -212,6 +212,8 @@ def _compare_line_coverage(
             "-q",
             "-p",
             "no:cacheprovider",
+            "-o",
+            "pythonpath=",
             "--cov=evok",
             f"--cov-report=json:{output}",
         ],
@@ -269,6 +271,23 @@ def _compare_line_coverage(
     )
 
 
+def _verify_installation(python: Path, cwd: Path) -> None:
+    subprocess.run(
+        [
+            str(python), "-I", "-c",
+            (
+                "from importlib.metadata import distribution; from importlib.util import find_spec; "
+                "from pathlib import Path; "
+                "packages = {'evok': 'evok', 'evok-build': 'evok_build'}; "
+                "assert all(Path(find_spec(mod).origin).resolve() == "
+                "Path(distribution(dist).locate_file(f'{mod}/__init__.py')).resolve() "
+                "for dist, mod in packages.items()), 'Expected wheel-installed Evok and Evok Build'"
+            ),
+        ],
+        cwd=cwd, timeout=30, check=True,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="Pinned Evok source tree")
@@ -307,6 +326,8 @@ def main() -> None:
             args.pytest_python.absolute(),
             args.native_python.absolute(),
         )
+        _verify_installation(pytest_python, root / "reference")
+        _verify_installation(native_python, root / "native")
         cases = _compare(pytest_python, native_python, root, "tests", 0)
         controls = _compare(pytest_python, native_python, root, "control", 1)
         if args.line_coverage:
