@@ -12,6 +12,8 @@ from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
 
 _CONTROL = """\
+import subprocess
+import sys
 from pathlib import Path
 import pytest
 
@@ -25,7 +27,36 @@ def test_deliberate_failure(resource, capsys):
     print("captured")
     assert capsys.readouterr().out == "captured\\n"
     assert False, "intentional qualification failure"
+
+@pytest.fixture
+def setup_dependency():
+    yield
+    Path(__file__).with_name("setup-dependency-cleaned").write_text("released", encoding="utf-8")
+
+@pytest.fixture
+def bad_setup(setup_dependency):
+    raise RuntimeError("intentional setup failure")
+
+def test_setup_failure(bad_setup):
+    Path(__file__).with_name("unexpected-body").touch()
+
+@pytest.fixture
+def bad_teardown():
+    yield
+    Path(__file__).with_name("teardown-reached").write_text("released", encoding="utf-8")
+    raise RuntimeError("intentional teardown failure")
+
+def test_teardown_failure(bad_teardown):
+    pass
+
+def test_subprocess_failure():
+    subprocess.run([sys.executable, "-I", "-c", "raise SystemExit(7)"], check=True)
+
+def test_remaining_case():
+    Path(__file__).with_name("remaining-case").write_text("released", encoding="utf-8")
 """
+
+_CONTROL_MARKERS = ("cleaned", "setup-dependency-cleaned", "teardown-reached", "remaining-case")
 
 
 def _convert(path: Path) -> None:
@@ -134,6 +165,8 @@ def _native(python: Path, project: Path, directory: str, expected: int):
     common = ["test", directory, "--backend", "native", "--json"]
     listing = json.loads(_run(python, "peaches", [*common, "--list"], project))
     report = json.loads(_run(python, "peaches", common, project, expected))
+    if report["problem"] or report["incomplete_test_ids"]:
+        raise RuntimeError(f"{directory} did not account for every selected test")
     return Counter(listing["test_ids"]), Counter(
         (
             event["test_id"],
@@ -279,13 +312,15 @@ def main() -> None:
         if args.line_coverage:
             _compare_line_coverage(pytest_python, native_python, root)
         for kind in ("reference", "native"):
-            marker = root / kind / "control" / "cleaned"
-            if not marker.is_file() or marker.read_text(encoding="utf-8") != "released":
-                raise RuntimeError(
-                    f"{kind} did not clean up the deliberately failing case"
-                )
+            control = root / kind / "control"
+            for name in _CONTROL_MARKERS:
+                marker = control / name
+                if not marker.is_file() or marker.read_text(encoding="utf-8") != "released":
+                    raise RuntimeError(f"{kind} did not complete control step {name}")
+            if (control / "unexpected-body").exists():
+                raise RuntimeError(f"{kind} ran a test body after a failed setup")
     print(
-        f"Matched {cases} Evok cases and {controls} deliberate failure with fixture cleanup"
+        f"Matched {cases} Evok cases and {controls} test-runner controls"
     )
 
 
