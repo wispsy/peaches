@@ -19,6 +19,14 @@ def _executable_lines(code: CodeType) -> frozenset[int]:
     }
     for item in code.co_consts:
         if isinstance(item, CodeType):
+            # CPython 3.14 executes deferred annotation evaluation separately.
+            if (
+                sys.version_info >= (3, 14)
+                and item.co_name == "__annotate__"
+                and item.co_argcount == item.co_posonlyargcount == 1
+                and item.co_varnames[0] == "format"
+            ):
+                continue
             lines.update(_executable_lines(item))
     return frozenset(lines)
 
@@ -68,9 +76,15 @@ def _statement_lines(
         if (
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and len(node.body) == 1
-            and node.body[0].lineno in placeholders
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+            and node.body[0].value.value is Ellipsis
         ):
             placeholders.add(node.lineno)
+            placeholders.update(
+                starts.get(decorator.lineno, decorator.lineno)
+                for decorator in node.decorator_list
+            )
     logical = (
         {starts.get(line, line) for line in _executable_lines(code)}
         - docstrings

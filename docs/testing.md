@@ -151,8 +151,9 @@ peaches test tests --coverage-source src --json
 
 The worker attributes Python line events to executable lines in the
 selected source directory, including unimported files. Continuation lines
-are attributed to their logical statement start. Docstrings and standalone
-ellipsis placeholders are excluded.
+are attributed to their logical statement start. Docstrings, ellipsis-only
+function stubs, and CPython 3.14's generated annotation functions are
+excluded.
 The JSON coverage
 record includes relative paths, source SHA256 digests and executable,
 executed, and missing lines. The percentage threshold uses the unrounded

@@ -83,6 +83,13 @@ the same line sets on Linux with Python 3.14 and records the exact source
 and artifact identities in its uploaded evidence. Branch coverage,
 subprocess collection, and coverage pragma compatibility remain open.
 
+The same Python and coverage.py versions were used on two independently
+installed pilot wheels. Enforce Type `3422040` matched the executed and
+missing sets for all eight files (487 of 501 lines, 78 tests). Apiconn
+`da69048` matched all seven files (445 of 480 lines, 10 tests). Both tools
+ran the same `unittest` suites. These pilots exposed and verified fixes
+for deferred annotation bytecode and inline ellipsis stubs.
+
 ## Ruff overlap
 
 The opt-in correctness corpus in `scripts/qualify_ruff_core.py` matches
