@@ -19,8 +19,13 @@ def main():
         src.mkdir()
         tests.mkdir()
         (src / "subject.py").write_text(
-            "def choose(flag):\n    if flag:\n        return 1\n    return 0\n"
-            "\ndef unused():\n    return -1\n",
+            '"""A module docstring.\nWith a continuation.\n"""\n'
+            "def choose(flag):\n"
+            "    if (\n        flag\n    ):\n"
+            "        return (\n            1\n        )\n"
+            "    return 0\n\ndef unused():\n"
+            '    """A function docstring."""\n    return -1\n'
+            "\nclass Contract:\n    def placeholder(self):\n        ...\n",
             encoding="utf-8",
         )
         (src / "unimported.py").write_text("unreached = 42\n", encoding="utf-8")

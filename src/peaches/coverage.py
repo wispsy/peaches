@@ -1,11 +1,14 @@
 """Collect and combine versioned Python line-coverage facts."""
 
+import ast
 import dis
 import hashlib
 import sys
+import tokenize
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
 from fnmatch import fnmatchcase
+from io import BytesIO
 from pathlib import Path
 from types import CodeType
 
@@ -18,6 +21,62 @@ def _executable_lines(code: CodeType) -> frozenset[int]:
         if isinstance(item, CodeType):
             lines.update(_executable_lines(item))
     return frozenset(lines)
+
+
+def _statement_lines(
+    source: bytes, path: Path
+) -> tuple[tuple[int, ...], dict[int, int]]:
+    starts = {}
+    statement_start = None
+    trivia = {
+        tokenize.ENCODING,
+        tokenize.COMMENT,
+        tokenize.NL,
+        tokenize.INDENT,
+        tokenize.DEDENT,
+        tokenize.ENDMARKER,
+    }
+    for token in tokenize.tokenize(BytesIO(source).readline):
+        if token.type in trivia:
+            continue
+        if token.type == tokenize.NEWLINE:
+            if statement_start is not None:
+                for line in range(statement_start + 1, token.end[0] + 1):
+                    starts[line] = statement_start
+            statement_start = None
+        elif statement_start is None:
+            statement_start = token.start[0]
+
+    tree = compile(
+        source, str(path), "exec", flags=ast.PyCF_ONLY_AST, dont_inherit=True
+    )
+    code = compile(tree, str(path), "exec", dont_inherit=True)
+    placeholders = {
+        lineno
+        for lineno, text in enumerate(source.splitlines(), 1)
+        if text.split(b"#", 1)[0].strip() == b"..."
+    }
+    docstrings = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(
+                node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+            )
+            and ast.get_docstring(node, clean=False) is not None
+        ):
+            docstrings.add(node.body[0].lineno)
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and len(node.body) == 1
+            and node.body[0].lineno in placeholders
+        ):
+            placeholders.add(node.lineno)
+    logical = (
+        {starts.get(line, line) for line in _executable_lines(code)}
+        - docstrings
+        - placeholders
+    )
+    return tuple(sorted(logical)), starts
 
 
 @dataclass(frozen=True)
@@ -122,6 +181,7 @@ class LineCollector:
         patterns = tuple(exclude)
         self.files = {}
         self.executed = {}
+        self.statement_starts = {}
         self._codes = {}
         for path in sorted(self.root.rglob("*.py")):
             relative = path.relative_to(self.root)
@@ -138,14 +198,15 @@ class LineCollector:
             ):
                 continue
             text = path.read_bytes()
-            code = compile(text, str(path), "exec", dont_inherit=True)
+            lines, starts = _statement_lines(text, path)
             self.files[str(path)] = FileCoverage(
                 relative.as_posix(),
                 hashlib.sha256(text).hexdigest(),
-                tuple(sorted(_executable_lines(code))),
+                lines,
                 (),
             )
             self.executed[str(path)] = set()
+            self.statement_starts[str(path)] = starts
         if not any(file.executable for file in self.files.values()):
             raise ValueError("Coverage source contains no executable lines")
 
@@ -179,6 +240,8 @@ class LineCollector:
                 raise ValueError(
                     f"Coverage source changed during measurement: {file.path}"
                 )
-            executed = tuple(sorted(set(file.executable) & self.executed[path]))
+            starts = self.statement_starts[path]
+            executed = {starts.get(line, line) for line in self.executed[path]}
+            executed = tuple(sorted(set(file.executable) & executed))
             files.append(replace(file, executed=executed))
         return LineCoverage(tuple(files))
