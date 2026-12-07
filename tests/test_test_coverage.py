@@ -97,6 +97,7 @@ class LineCoverageTests(unittest.TestCase):
         self.assertEqual(len(report.test_ids), 2)
         self.assertEqual(report.incomplete_test_ids, report.test_ids)
         self.assertIn("interrupted", report.problem)
+        self.assertEqual(report.to_dict()["coverage_status"]["state"], "interrupted")
 
     def test_line_exclusions_are_reported_and_affect_the_threshold(self):
         self.subject.write_text(
@@ -171,3 +172,41 @@ class LineCoverageTests(unittest.TestCase):
         self.assertEqual(report.exit_code, 2)
         self.assertIsNone(report.coverage)
         self.assertIn("threads were still running: unjoined-worker", report.problem)
+        self.assertEqual(report.to_dict()["coverage_status"]["state"], "incomplete")
+
+    def test_worker_scope_excludes_child_process_execution_and_rejects_tree_requests(self):
+        (self.tests / "test_sample.py").write_text(
+            "import subprocess\nimport sys\nimport unittest\n"
+            "class Sample(unittest.TestCase):\n"
+            "    def test_child(self):\n"
+            "        subprocess.run([sys.executable, '-I', '-c',\n"
+            "            'import runpy, sys; runpy.run_path(sys.argv[1])[\"choose\"](True)',\n"
+            f"            {str(self.subject)!r}], check=True)\n",
+            encoding="utf-8",
+        )
+        report = run_tests(
+            self.tests, coverage_source=self.src, coverage_process_scope="worker-only",
+        )
+        self.assertEqual(report.exit_code, 0)
+        self.assertEqual(report.coverage.files[0].executed, ())
+        payload = report.to_dict()
+        self.assertEqual(payload["coverage"]["process_scope"], "worker-only")
+        self.assertEqual(payload["coverage_status"]["state"], "complete")
+        with self.assertRaisesRegex(ValueError, "Unsupported coverage process scope"):
+            run_tests(self.tests, coverage_source=self.src, coverage_process_scope="tree")
+        with self.assertRaisesRegex(ValueError, "Unsupported coverage kind"):
+            run_tests(self.tests, coverage_source=self.src, coverage_kind="branch")
+
+    def test_worker_trace_replacement_reports_incomplete_coverage(self):
+        (self.tests / "test_sample.py").write_text(
+            "import sys\nimport unittest\n"
+            "class Sample(unittest.TestCase):\n"
+            "    def test_disables_trace(self):\n"
+            "        sys.settrace(None)\n",
+            encoding="utf-8",
+        )
+        report = run_tests(self.tests, coverage_source=self.src, coverage_minimum=0)
+        self.assertEqual(report.exit_code, 2)
+        self.assertIsNone(report.coverage)
+        self.assertEqual(report.to_dict()["coverage_status"]["state"], "incomplete")
+        self.assertIn("worker trace changed", report.problem)
