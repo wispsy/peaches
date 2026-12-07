@@ -46,6 +46,12 @@ measurement includes tracing, source inventory, and report serialization.
 
 ## Develop with Evok
 
+| Profile | Current workflow |
+| --- | --- |
+| Bootstrap | Install Peaches with a standard Python installer. Build Evok and Evok Build from their checked-in PEP 517 backend using a standard frontend. Each project can bootstrap independently. |
+| Native development | Evok manages the locked environment, tool execution, builds, and verification. Peaches runs its required tests in reciprocal CI, and published Peaches verifies Evok syntax on Python 3.12–3.14. Evok retains Ruff, pytest, and pytest-cov for its required lint and test jobs while the remaining capability gates are open. |
+| Independent reference | Use standard Python installers, uv, uv_build, unittest, Ruff, pytest, pytest-cov, and coverage.py for the relevant compatibility and differential checks. Peaches still declares uv_build as its source backend. |
+
 Peaches is the root of an Evok workspace, so installation makes the source
 checkout importable inside its managed environment. Its runtime dependency
 is declared in the project metadata. Run `ev install` to resolve, lock, and
@@ -102,6 +108,22 @@ the same line sets on Linux with Python 3.14 and records the exact source
 and artifact identities in its uploaded evidence. Branch and subprocess
 coverage remain open.
 
+The updated reciprocal workload uses Evok `5527e88`. In independent wheel
+environments on macOS ARM64 and Python 3.14.7, pytest 9.2.0 and Peaches
+matched all 109 Evok identities and outcomes plus five runner controls.
+The controls exercised assertion, setup, teardown, and subprocess failures
+and verified continued execution. pytest-cov 7.1.0 and coverage.py 7.17.2
+matched the executed and missing sets for all 30 Evok files, with 3,455 of
+3,956 lines executed. pytest's checkout `pythonpath` is disabled and both
+environments verify their installed Evok and Evok Build import paths.
+The macOS run used published Evok Build 0.1.0 and parse-py3 0.1.0. A
+Linux rerun found that Evok Build 0.1.0 can produce different wheel hashes
+for identical sources because the `RECORD` ZIP entry uses the current
+time. The reciprocal matrix uses the fixed Evok Build 0.1.1 wheel built
+from the pinned Evok revision. Peaches continues to use published parse-py3.
+Published Peaches 0.5.0 lacks the native runner option, so Evok keeps
+its required pytest path while qualifying candidate wheels.
+
 The same Python and coverage.py versions were used on two independently
 installed pilot wheels. Enforce Type `3422040` matched the executed and
 missing sets for all eight files (487 of 501 lines, 78 tests). Apiconn
@@ -110,10 +132,12 @@ ran the same `unittest` suites. These pilots exposed and verified fixes
 for deferred annotation bytecode and inline ellipsis stubs.
 
 The installed-wheel comparison in `scripts/qualify_line_coverage.py` matches
-coverage.py 7.17.2 across three files and 16 measured lines. It checks
+coverage.py 7.17.2 across three files and 18 measured lines. It checks
 executed and missing sets, explicit exclusions on a multiline conditional
 and a decorated method, a configured exclusion, and a `pragma: no branch`
-control that remains executable in line coverage. Stub ellipses and
+control that remains executable in line coverage. It includes a line
+executed exclusively in a joined Python thread. Coverage fails if a
+thread is still running when collection ends. Stub ellipses and
 docstrings are handled by the executable line inventory.
 
 ## Ruff overlap
@@ -125,6 +149,14 @@ replacements involving assignments, reads before and after replacement,
 overloads, exclusive branches, and inline suppressions. F811 remains
 conservative when decoration, control flow, or unresolved references obscure
 the binding. Evok retains its required `ruff check` gate.
+
+`docs/evok-ruff-profile.json` records the actual Evok configuration at
+`5527e88` under the locked Ruff 0.17.6. It includes 407 enabled rules,
+72 discovered files, one source suppression, and zero baseline findings.
+The configuration targets Python 3.12, respects ignore files and uses no
+per-file rule overrides. The opt-in fixture comparison qualifies the four
+tested rule identities for its corpus. Full mandatory-profile replacement
+remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
 
 The comparison uses Ruff 0.17.4 with `W291` and `W293` explicitly enabled.
 The overlap covers trailing ASCII spaces and tabs on nonblank lines outside
