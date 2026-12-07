@@ -20,7 +20,7 @@ from .assessment import (
     Observation,
     Recommendation,
 )
-from .bindings import Binding, BindingIndex, BindingScope, Declaration
+from .bindings import Binding, BindingIndex, BindingScope, Declaration, Reference
 from .builtins import BUILTIN_RULES
 from .checker import FileReport, ProjectReport, check
 from .diagnostics import Diagnostic, RelatedLocation, SourceEdit
@@ -66,6 +66,7 @@ __all__ = [
     "Observation",
     "ProjectReport",
     "Recommendation",
+    "Reference",
     "RelatedLocation",
     "Rule",
     "RuleContext",
