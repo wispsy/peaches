@@ -1,5 +1,30 @@
 # Lint compatibility and editor qualification
 
+## Matched semantic and lint performance
+
+`scripts/compare_performance.py` compared wheel-installed Peaches 0.5.1
+from `075dab7` and `0d0c10b` with parse-py3 0.1.0 on Python 3.14.7,
+macOS 27.2.1 ARM64. The fixed workload was Evok `eb93286` `src` with 27
+Python files and `evok/cli.py` for the single-file case. Each revision ran
+in a fresh process with warm filesystem caches. The script discarded one
+warm-up pair, alternated order, and recorded seven samples per revision.
+CLI timings include process startup and report serialization. The parse
+and bindings timings isolate those stages inside the child process.
+
+| Workload | Baseline median (range), ms | Candidate median (range), ms |
+| --- | --- | --- |
+| CLI startup | 57.24 (56.75–59.21) | 59.64 (58.89–64.48) |
+| Full default lint | 234.73 (234.09–237.53) | 238.87 (236.54–242.37) |
+| Single-file lint | 80.79 (80.58–83.94) | 83.20 (82.56–84.20) |
+| Advice | 225.97 (224.91–234.51) | 228.59 (227.19–229.91) |
+| Parse and compile | 157.63 (156.26–159.37) | 156.78 (156.25–158.13) |
+| Binding facts | 40.74 (40.48–40.81) | 44.42 (44.13–45.18) |
+
+Each build indexed 5,517 name reads. A separate `/usr/bin/time -l` full-lint
+sample reported peak RSS of 33.0 MiB and 35.4 MiB respectively. The added
+usage facts increased the binding phase by about 9% on this input. General
+memory and runtime conclusions require more workloads and platforms.
+
 ## Develop with Evok
 
 Peaches is the root of an Evok workspace, so installation makes the source

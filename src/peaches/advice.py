@@ -158,6 +158,7 @@ def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
     file = context._source
     tree = file._session_tree
     assert tree is not None
+    references = None
     for node in ast.walk(tree):
         if not isinstance(node, ast.For) or not isinstance(node.iter, ast.ListComp):
             continue
@@ -167,7 +168,15 @@ def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
             for part in ast.walk(node.iter)
         ):
             continue
-        yield _eager_loop(file, node)
+        if references is None:
+            index = context.bindings
+            declared = {(item.scope, item.name) for item in index.bindings}
+            references = {
+                item.span: (item.owner, item.name)
+                for item in index.references
+                if (item.owner, item.name) in declared
+            }
+        yield _eager_loop(file, node, references)
 
 
 def _body_nodes(
@@ -190,7 +199,7 @@ def _body_nodes(
 
 
 def _loop_evidence(
-    file: SourceContext, loop: ast.For, comprehension: ast.ListComp
+    file: SourceContext, loop: ast.For, comprehension: ast.ListComp, references: dict
 ) -> Iterator[Evidence]:
     body = [item for stmt in loop.body for item in _body_nodes(stmt)]
     for kind, statement in (
@@ -226,23 +235,28 @@ def _loop_evidence(
         )
 
     first_iterable = comprehension.generators[0].iter
-    input_names = {
-        node.id
+    input_bindings = {
+        references[file.span(node)]
         for node in ast.walk(first_iterable)
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        if isinstance(node, ast.Name)
+        and isinstance(node.ctx, ast.Load)
+        and file.span(node) in references
     }
     shared_name = next(
         (
             node
             for node, _ in body
-            if isinstance(node, ast.Name) and node.id in input_names
+            if isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and references.get(file.span(node)) in input_bindings
         ),
         None,
     )
     if shared_name is not None:
         yield Evidence(
             "shared-name",
-            f"The first input and loop body both mention {shared_name.id!r}. Check whether they access shared state.",
+            f"The first input and loop body read the same lexical binding {shared_name.id!r}. "
+            "Check whether the body changes state used by the input.",
             file.span(shared_name),
         )
 
@@ -279,11 +293,11 @@ def _loop_evidence(
             )
 
 
-def _eager_loop(file: SourceContext, loop: ast.For) -> Assessment:
+def _eager_loop(file: SourceContext, loop: ast.For, references: dict) -> Assessment:
     comprehension = loop.iter
     assert isinstance(comprehension, ast.ListComp)
     span = file.span(comprehension)
-    details = tuple(_loop_evidence(file, loop, comprehension))
+    details = tuple(_loop_evidence(file, loop, comprehension, references))
     recommendation = Recommendation(
         "Consider a generator expression after checking evaluation order and early exits.",
         "generator",
@@ -383,4 +397,6 @@ def _eager_loop(file: SourceContext, loop: ast.For) -> Assessment:
     )
 
 
-BUILTIN_ADVISORIES = (Advisory("PCH201", _assess, requires=frozenset({"tree"})),)
+BUILTIN_ADVISORIES = (
+    Advisory("PCH201", _assess, requires=frozenset({"tree", "bindings"})),
+)
