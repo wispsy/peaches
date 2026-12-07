@@ -25,7 +25,12 @@ def main():
             "        return (\n            1\n        )\n"
             "    return 0\n\ndef unused():\n"
             '    """A function docstring."""\n    return -1\n'
-            "\nclass Contract:\n    def placeholder(self):\n        ...\n",
+            "\nclass Contract:\n"
+            "    field: int\n"
+            "    other: str = 'assigned'\n"
+            "    def placeholder(self):\n        ...\n"
+            "    @property\n    def inline(self) -> str: ...\n"
+            "    async def typed(self, value: int) -> int: ...\n",
             encoding="utf-8",
         )
         (src / "unimported.py").write_text("unreached = 42\n", encoding="utf-8")

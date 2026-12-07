@@ -25,6 +25,16 @@ sample reported peak RSS of 33.0 MiB and 35.4 MiB respectively. The added
 usage facts increased the binding phase by about 9% on this input. General
 memory and runtime conclusions require more workloads and platforms.
 
+On the same platform and interpreter, a separate runner measurement
+compared Peaches `075dab7` and `1dfafde` with the 78 Enforce Type `3422040`
+unittest cases from a neutral working directory. Both Peaches wheels were
+0.5.1 and used parse-py3 0.1.0. Seven fresh invocations per configuration
+followed one discarded warm-up round, with alternating launch order and
+warm filesystem caches. Median wall times (ranges) include discovery, test
+execution, and JSON output. They were 171.51 ms (167.97–172.99) before and
+174.14 ms (173.14–176.23) after. With `--coverage-source` set to the installed
+Enforce Type package directory, the candidate took 756.94 ms (740.00–783.50).
+
 ## Develop with Evok
 
 Peaches is the root of an Evok workspace, so installation makes the source
@@ -83,13 +93,21 @@ the same line sets on Linux with Python 3.14 and records the exact source
 and artifact identities in its uploaded evidence. Branch coverage,
 subprocess collection, and coverage pragma compatibility remain open.
 
+The same Python and coverage.py versions were used on two independently
+installed pilot wheels. Enforce Type `3422040` matched the executed and
+missing sets for all eight files (487 of 501 lines, 78 tests). Apiconn
+`da69048` matched all seven files (445 of 480 lines, 10 tests). Both tools
+ran the same `unittest` suites. These pilots exposed and verified fixes
+for deferred annotation bytecode and inline ellipsis stubs.
+
 ## Ruff overlap
 
 The opt-in correctness corpus in `scripts/qualify_ruff_core.py` matches
 Ruff 0.17.4 on all seven cases, including the control for F401, F811,
 F821, and F841. Outside this corpus, defining an unused function twice
 produces F811 in Ruff only. Peaches currently checks duplicate unused
-imports for F811. Evok retains Ruff linting and formatting in CI.
+imports for F811. Evok retains `ruff check` in CI. The workflow's step name
+mentions formatting, while the command only runs the linter.
 
 The comparison uses Ruff 0.17.4 with `W291` and `W293` explicitly enabled.
 The overlap covers trailing ASCII spaces and tabs on nonblank lines outside
