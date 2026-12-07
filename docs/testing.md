@@ -70,7 +70,7 @@ execution and finalizes yield fixtures in reverse acquisition order.
 | Fixture | Behavior |
 | --- | --- |
 | `tmp_path` | A temporary directory as a `Path`, removed after the case. |
-| `monkeypatch` | `setattr` supports objects and dotted names, and `setenv` temporarily changes an environment variable. Both restore their changes after the case. |
+| `monkeypatch` | `setattr`, `setenv`, and `chdir` restore changes after the case. Use `context()` to restore a group of changes earlier, including when the block raises. |
 | `capsys` | Captures Python text streams. |
 | `capfd` | Captures stdout and stderr descriptors, including inherited subprocess output. |
 

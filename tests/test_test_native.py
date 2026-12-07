@@ -216,6 +216,7 @@ class NativeTests(unittest.TestCase):
             temp = None
             key = 'PEACHES_TEST_PATCH'
             original = os.environ.get(key)
+            original_cwd = Path.cwd()
 
             def test_01_mutate(tmp_path, monkeypatch):
                 global temp
@@ -226,7 +227,9 @@ class NativeTests(unittest.TestCase):
                 monkeypatch.setenv(key, 'temporary')
                 monkeypatch.setattr(sys, '_peaches_test_patch', 'value', raising=False)
                 monkeypatch.setattr('os.getpid', lambda: 1)
+                monkeypatch.chdir(tmp_path)
                 assert os.environ[key] == 'temporary' and os.getpid() == 1
+                assert Path.cwd() == tmp_path
                 assert False, 'deliberate failure'
 
             def test_02_restored():
@@ -234,6 +237,7 @@ class NativeTests(unittest.TestCase):
                 assert os.environ.get(key) == original
                 assert not hasattr(sys, '_peaches_test_patch')
                 assert os.getpid() != 1
+                assert Path.cwd() == original_cwd
             """,
         )
         report = run_tests(self.directory, backend="native")
@@ -242,6 +246,36 @@ class NativeTests(unittest.TestCase):
         self.assertTrue(
             any("deliberate failure" in (event.detail or "") for event in report.events)
         )
+
+    def test_nested_monkeypatch_restores_outer_state_when_a_block_raises(self):
+        self.write(
+            "test_sample.py",
+            """
+            import os
+            from pathlib import Path
+            from peaches.testing import raises
+
+            def test_scoped(tmp_path, monkeypatch):
+                key = 'PEACHES_SCOPED_PATCH'
+                original_cwd = Path.cwd()
+                monkeypatch.setenv(key, 'outer')
+                with raises(RuntimeError, match='stop'):
+                    with monkeypatch.context() as scoped:
+                        scoped.setenv(key, 'inner')
+                        scoped.chdir(tmp_path)
+                        assert Path.cwd() == tmp_path
+                        with scoped.context() as nested:
+                            nested.setenv(key, 'nested')
+                            assert os.environ[key] == 'nested'
+                        assert os.environ[key] == 'inner'
+                        raise RuntimeError('stop')
+                assert os.environ[key] == 'outer'
+                assert Path.cwd() == original_cwd
+            """,
+        )
+        report = run_tests(self.directory, backend="native")
+        self.assertTrue(report.passed, report.events)
+        self.assertEqual(report.counts["passed"], 1)
 
     def test_builtin_capture_separates_python_and_descriptor_output(self):
         self.write(
