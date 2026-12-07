@@ -96,6 +96,8 @@ def run_tests(
     coverage_exclude: Iterable[str] = (),
     coverage_exclude_lines: Iterable[str] = (),
     coverage_threads: bool = False,
+    coverage_kind: str | None = None,
+    coverage_process_scope: str | None = None,
     coverage_minimum: float | None = None,
 ) -> TestReport:
     """Discover or execute trusted Python tests in a separate interpreter."""
@@ -118,8 +120,13 @@ def run_tests(
         raise ValueError("Test discovery and selection patterns must be nonempty")
     exclusions = tuple(coverage_exclude)
     line_exclusions = tuple(coverage_exclude_lines)
+    if coverage_kind not in (None, "line"):
+        raise ValueError(f"Unsupported coverage kind {coverage_kind!r}; use line")
+    if coverage_process_scope not in (None, "worker-only"):
+        raise ValueError(f"Unsupported coverage process scope {coverage_process_scope!r}; use worker-only")
     if coverage_source is None and (
         coverage_minimum is not None or exclusions or line_exclusions or coverage_threads
+        or coverage_kind is not None or coverage_process_scope is not None
     ):
         raise ValueError("Coverage options require a coverage source")
     if coverage_minimum is not None and not 0 <= coverage_minimum <= 100:
@@ -129,6 +136,7 @@ def run_tests(
     source = (
         str(Path(coverage_source).resolve()) if coverage_source is not None else None
     )
+    scope = ("joined-threads" if coverage_threads else "main-thread") if source is not None else None
     request = _TestRequest(
         str(start), str(top), pattern, selection, list_only, backend, source, exclusions,
         line_exclusions, coverage_threads,
@@ -216,7 +224,10 @@ def run_tests(
                 coverage = LineCoverage.from_dict(
                     json.loads((root / "coverage.json").read_bytes())
                 )
+                if coverage.scope != scope:
+                    raise ValueError("Worker reported a different coverage thread scope")
             except (OSError, ValueError, KeyError, TypeError):
+                coverage = None
                 problem = "Test worker did not produce valid line coverage"
     return TestReport(
         events=tuple(events),
@@ -231,4 +242,5 @@ def run_tests(
         interrupted=interrupted,
         coverage=coverage,
         coverage_minimum=coverage_minimum,
+        coverage_scope=scope,
     )

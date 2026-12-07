@@ -167,6 +167,8 @@ class LineCoverage:
             "schema": 1,
             "kind": "line",
             "scope": self.scope,
+            "process_scope": "worker-only",
+            "complete": True,
             "statements": self.statements,
             "covered": self.covered,
             "percent": self.percent,
@@ -177,6 +179,10 @@ class LineCoverage:
     def from_dict(cls, payload: dict) -> "LineCoverage":
         if payload["schema"] != 1 or payload["kind"] != "line":
             raise ValueError("Unsupported coverage report")
+        if payload.get("process_scope", "worker-only") != "worker-only" or payload.get(
+            "complete", True
+        ) is not True:
+            raise ValueError("Expected complete worker-only line coverage")
         scope = payload.get("scope", "main-thread")
         if scope not in ("main-thread", "joined-threads"):
             raise ValueError("Invalid line-coverage scope")
@@ -210,7 +216,9 @@ class LineCoverage:
         coverage = cls(files, scope)
         if (
             not coverage.statements
-            or coverage.to_dict()["percent"] != payload["percent"]
+            or coverage.percent != payload["percent"]
+            or coverage.statements != payload["statements"]
+            or coverage.covered != payload["covered"]
         ):
             raise ValueError("Invalid coverage totals")
         return coverage
@@ -261,6 +269,7 @@ class LineCollector:
         self._active = False
         self._unfinished_threads: tuple[str, ...] = ()
         self._owner = None
+        self._trace_changed = False
         for path in sorted(self.root.rglob("*.py")):
             relative = path.relative_to(self.root)
             if (
@@ -318,8 +327,10 @@ class LineCollector:
         return self
 
     def __exit__(self, *_):
+        self._trace_changed = sys.gettrace() != self._trace
         sys.settrace(None)
         if self._include_threads:
+            self._trace_changed |= threading.gettrace() != self._trace_thread
             self._unfinished_threads = self._other_threads()
             self._active = False
             threading.settrace(None)
@@ -341,6 +352,8 @@ class LineCollector:
         if self._unfinished_threads:
             names = ", ".join(self._unfinished_threads)
             raise ValueError(f"Thread coverage is incomplete because threads were still running: {names}")
+        if self._trace_changed:
+            raise ValueError("Line coverage is incomplete because the worker trace changed")
         files = []
         for path, file in self.files.items():
             if hashlib.sha256(Path(path).read_bytes()).hexdigest() != file.sha256:
