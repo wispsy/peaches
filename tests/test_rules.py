@@ -8,10 +8,46 @@ from pathlib import Path
 
 from parse_py3 import Span
 
-from peaches import BUILTIN_RULES, Finding, Rule, RuleError, lint, preview_fixes
+from peaches import BUILTIN_RULES, Finding, Rule, RuleError, lint, preview_fixes, rule_inventory
 
 
 class RuleTests(unittest.TestCase):
+    def test_versioned_profile_inventory_and_failed_gate(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            conf = root / "pyproject.toml"
+            conf.write_text(
+                '[tool.peaches.lint]\nprofile = "wispsy-core-v1"\n'
+                '[tool.peaches.lint.per-file-ignores]\n"target.py" = ["F841"]\n'
+            )
+            source = root / "target.py"
+            source.write_text(
+                "import os  # noqa: F401\n"
+                "def run():\n    unused = 1\n    return undefined\n"
+            )
+            command = [sys.executable, "-m", "peaches", "lint", "--json", "--config", str(conf)]
+            result = subprocess.run(command, check=False, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            (file,) = json.loads(result.stdout)["files"]
+            self.assertEqual([item["code"] for item in file["diagnostics"]], ["F821"])
+            self.assertEqual([item["code"] for item in file["suppressed"]], ["F401"])
+            inventory = rule_inventory(config=conf, path=str(source), requested=("E731",))
+            rules = {rule["code"]: rule for rule in inventory["rules"]}
+            self.assertEqual(rules["F841"]["status"], "qualified")
+            self.assertFalse(rules["F841"]["enabled"])
+            self.assertEqual(rules["PCH101"]["status"], "experimental")
+            self.assertEqual(rules["PCH201"]["status"], "advisory")
+            self.assertEqual(rules["E731"]["status"], "unsupported")
+            source.write_text("def bad():\n    value = 1\n    global value\n")
+            self.assertEqual(lint(config=conf).files[0].diagnostics[0].code, "PY001")
+            conf.write_text('[tool.peaches.lint]\nprofile = "wispsy-core-v1"\nignore = ["E731"]\n')
+            with self.assertRaisesRegex(ValueError, "outside wispsy-core-v1"):
+                lint(config=conf)
+            conf.write_text('[tool.peaches.lint]\nprofile = "wispsy-core-v1"\n')
+            source.unlink()
+            with self.assertRaisesRegex(ValueError, "selected no Python files"):
+                lint(config=conf)
+
     def test_configured_selection_and_severity_are_shared_by_lint_and_fix(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

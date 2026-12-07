@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-_CODES = ("F401", "F811", "F821", "F841")
+_CODES = ("F401", "F403", "F811", "F821", "F822", "F823", "F841", "W291")
 _FIXTURES = {
     "original_negative_control": (
         (
@@ -37,7 +37,23 @@ _FIXTURES = {
     ),
     "wildcard_uncertainty": (
         "from dataclasses import *\nprint(maybe_present)\n",
+        {"F403"},
+    ),
+    "literal_exports": (
+        "from pathlib import Path\n__all__ = ['Path', 'Unknown']\n",
+        {"F822"},
+    ),
+    "module_name_read_before_local_assignment": (
+        "value = 42\ndef local():\n    print(value)\n    value = 1\n    return value\n",
+        {"F823"},
+    ),
+    "module_name_rebound_before_local_read": (
+        "value = 42\ndef local():\n    value = 1\n    return value\n",
         set(),
+    ),
+    "nonblank_trailing_whitespace": (
+        "sample = 'text'  \n",
+        {"W291"},
     ),
     "closure_and_comprehension": (
         (
@@ -105,7 +121,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "pyproject.toml").write_text(
-            "[tool.peaches.lint]\nselect = " + json.dumps(_CODES) + "\n",
+            '[tool.peaches.lint]\nprofile = "wispsy-core-v1"\n',
             encoding="utf-8",
         )
         for name, (source, expected_codes) in _FIXTURES.items():
@@ -160,7 +176,8 @@ def main():
                 column = (
                     len(lines[row - 1].encode()[: position["byte_column"]].decode()) + 1
                 )
-                actual.append((item["code"], row, column))
+                code = "W291" if item["code"] == "PCH001" else item["code"]
+                actual.append((code, row, column))
             if (
                 sorted(actual) != expected
                 or ruff_status != peach_status

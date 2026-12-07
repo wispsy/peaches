@@ -1,5 +1,6 @@
 """Opt-in correctness rules using the shared lexical binding index."""
 
+import ast
 import builtins
 from bisect import bisect_left
 from collections import defaultdict
@@ -115,6 +116,63 @@ def _undefined_names(context: RuleContext):
             yield Finding(read.span, f"Undefined name {read.name!r}")
 
 
+def _wildcard_imports(context: RuleContext):
+    for site in context.imports:
+        if any(alias.name == "*" for alias in site.names):
+            yield Finding(site.span, "Wildcard import prevents static name resolution")
+
+
+def _undefined_exports(context: RuleContext):
+    index = context.bindings
+    names = {binding.name: binding.declarations for binding in index.bindings if binding.scope == 0}
+    if (
+        "__getattr__" in names
+        or any(site.kind == "wildcard_import" for site in index.declarations)
+        or any(read.name in _DYNAMIC_NAMES | {"__all__"} for read in index.references)
+    ):
+        return
+    if len(names.get("__all__", ())) != 1:
+        return
+    for statement in context.tree.body:
+        if (
+            isinstance(statement, ast.Assign)
+            and len(statement.targets) == 1
+            and isinstance(statement.targets[0], ast.Name)
+            and statement.targets[0].id == "__all__"
+            and isinstance(statement.value, (ast.List, ast.Tuple))
+        ):
+            for entry in statement.value.elts:
+                if isinstance(entry, ast.Constant) and isinstance(entry.value, str) and entry.value not in names:
+                    yield Finding(context.span(entry), f"Undefined export {entry.value!r}")
+
+
+def _undefined_local(context: RuleContext):
+    index = context.bindings
+    module_bindings = {
+        binding.name: binding.declarations[0].span.start
+        for binding in index.bindings
+        if binding.scope == 0 and not binding.declarations[0].conditional
+    }
+    first_local = {
+        (binding.scope, binding.name): (
+            binding.declarations[0].binding_after or binding.declarations[0].span.start
+        )
+        for binding in index.bindings if binding.scope != 0
+    }
+    reported = set()
+    for fact in context.binding_availability:
+        name = fact.reference.name
+        key = fact.reference.scope, name
+        earlier = module_bindings.get(name)
+        if (
+            fact.status == "unbound" and key not in reported
+            and earlier is not None
+            and earlier < fact.reference.span.start < first_local[key]
+        ):
+            reported.add(key)
+            yield Finding(fact.reference.span, f"Local variable {name!r} read before binding")
+
+
 def _unused_locals(context: RuleContext):
     index = context.bindings
     dynamic_scopes = {
@@ -138,7 +196,10 @@ def _unused_locals(context: RuleContext):
 
 RUFF_CORE_RULES = (
     Rule("F401", _unused_imports, requires={"bindings"}),
+    Rule("F403", _wildcard_imports, requires={"imports"}),
     Rule("F811", _redefined_unused, requires={"bindings", "tokens"}),
     Rule("F821", _undefined_names, requires={"bindings"}),
+    Rule("F822", _undefined_exports, requires={"bindings", "tree"}),
+    Rule("F823", _undefined_local, requires={"bindings", "binding_availability"}),
     Rule("F841", _unused_locals, requires={"bindings"}),
 )

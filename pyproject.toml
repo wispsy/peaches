@@ -1,6 +1,6 @@
 [project]
 name = "peaches"
-version = "0.5.1"
+version = "0.6.0"
 description = "Programmable Python source verification, advice, and test execution"
 readme = "README.md"
 license = "MIT"
@@ -22,7 +22,7 @@ requires = ["uv_build>=0.13.6,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-source-include = ["tests/*.py", "scripts/*.py", "IMPLEMENTATION_PLAN.md", "docs/*.md", "docs/*.json"]
+source-include = ["tests/*.py", "scripts/*.py", "CHANGELOG.md", "IMPLEMENTATION_PLAN.md", "docs/*.md", "docs/*.json"]
 
 [tool.evok.workspace]
 members = []

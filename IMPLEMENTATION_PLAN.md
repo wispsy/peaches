@@ -122,7 +122,7 @@ bindings against CPython's symbol tables.
   worker events, and structured reporting so `peaches test tests/` can run
   Peaches' own suite. Keep process startup, timeouts, and termination usable
   by later profiling and benchmark commands.
-- [PEACH-39](https://github.com/wispsy/peaches/issues/64) introduces the 0.6
+- [PEACH-39](https://github.com/wispsy/peaches/issues/64) delivered bounded
   profiling, benchmark, and memory workloads. Record each measurement's
   metric, value, unit, workload and environment identifiers, source revision,
   and sample count. Keep measurement provenance separate from claim certainty
@@ -200,16 +200,26 @@ Keep a single repository and distribution. Establish subsystem boundaries as eac
 
 ### Ruff replacement
 
-#### Peaches 0.6 release gate ledger
+#### Peaches 0.6 product release gate ledger
 
 | Gate | State | Evidence or remaining work |
 | --- | --- | --- |
-| Lexical name and import usage | Regression-tested | `tests/test_bindings.py` compares CPython scope facts and exercises import execution contexts, type-checking guards, and shadowing. Reachability and conditional binding availability remain open in [PEACH-37](https://github.com/wispsy/peaches/issues/62). |
-| Opt-in core lint | Independently qualified for the fixture corpus | `scripts/qualify_ruff_core.py` compares code, file, source position, and status, including the original four-error control. The broader Evok configuration remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80). |
+| Lexical name and import usage | Regression-tested | `tests/test_bindings.py` compares CPython scope facts and exercises import execution contexts, type-checking guards, shadowing and conservative function-local binding availability. Broader control-flow analysis remains tracked in [PEACH-37](https://github.com/wispsy/peaches/issues/62). |
+| Wispsy Core v1 | Independently qualified for the fixture corpus | `scripts/qualify_ruff_core.py` runs the versioned profile against the pinned Ruff reference. The profile reports its rule inventory and validates supported configuration. |
 | Test execution | Adopted for Peaches development | `scripts/qualify_evok.py` compares identities, outcomes, and deliberate failure cleanup against pytest on Evok `5527e88`. `tests/test_test_coverage.py` also checks interruption and incomplete identities. Evok retains pytest in its required jobs while the native runner is qualified from candidate wheels. |
-| Independent coverage | Independently qualified for main-thread lines, line exclusions, and joined threads | `scripts/qualify_line_coverage.py` compares executed lines, missing lines, and explicit line exclusions with coverage.py, including execution in a joined thread. The [Evok comparison](docs/qualification.md#evok-line-coverage-comparison) verifies the installed candidate. Branches, `pragma: no branch`, and subprocess collection remain open in [PEACH-50](https://github.com/wispsy/peaches/issues/81). |
-| Matched performance | Independently reproducible baseline and candidate | [Matched semantic and lint performance](docs/qualification.md#matched-semantic-and-lint-performance) records exact revisions, medians, ranges and peak RSS. PCH201 now uses shared lexical bindings. Broader resource and behavior evidence remains open in [PEACH-39](https://github.com/wispsy/peaches/issues/64). |
-| Published compatibility | Blocked | Starting main `075dab7` builds 0.5.1 with parse-py3 `>=0.1.0,<0.2`. GitHub and PyPI carry 0.5.0. Qualify and prepare the coordinated candidates after remaining gates. |
+| Worker line coverage | Independently qualified for main-thread lines, line exclusions, and joined threads | `scripts/qualify_line_coverage.py` compares executed lines, missing lines, and explicit line exclusions with coverage.py. The coverage status identifies the measured scope and incomplete runs. The [Evok comparison](docs/qualification.md#evok-line-coverage-comparison) verifies the installed candidate. Branches, `pragma: no branch`, and subprocess measurement remain consumer adoption gates in [PEACH-50](https://github.com/wispsy/peaches/issues/81). |
+| Matched performance | Independently reproducible baseline and candidate | [Matched semantic and lint performance](docs/qualification.md#matched-semantic-and-lint-performance) records exact revisions, medians, ranges and peak RSS. The bounded PCH201 and provenance work is complete in [PEACH-39](https://github.com/wispsy/peaches/issues/64). |
+| Published compatibility | Candidate qualification | Qualify the exact 0.6 wheel and sdist with the declared parse-py3 dependency and reciprocal Evok artifacts. |
+
+#### Consumer adoption and broader compatibility
+
+Evok retains its full Ruff policy while qualifying Wispsy Core as an
+additional required check. The existing Ruff inventory records the residual
+policy for [PEACH-49](https://github.com/wispsy/peaches/issues/80).
+Branch and subprocess coverage require independent evidence before
+replacing coverage.py or pytest-cov ([PEACH-50](https://github.com/wispsy/peaches/issues/81)).
+Broader rule compatibility and general pytest plugin support are separate
+work from the bounded product release.
 
 | Level | Qualification |
 | --- | --- |

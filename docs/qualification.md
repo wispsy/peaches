@@ -143,7 +143,7 @@ docstrings are handled by the executable line inventory.
 ## Ruff overlap
 
 The opt-in correctness corpus in `scripts/qualify_ruff_core.py` matches
-Evok’s pinned Ruff 0.17.6 on 14 cases by code, file, start position, and exit
+Evok’s pinned Ruff 0.17.6 on 18 cases by code, file, start position, and exit
 status. It covers duplicate imports, repeated function and class definitions,
 replacements involving assignments, reads before and after replacement,
 overloads, exclusive branches, and inline suppressions. F811 remains
@@ -153,10 +153,13 @@ the binding. Evok retains its required `ruff check` gate.
 `docs/evok-ruff-profile.json` records the actual Evok configuration at
 `5527e88` under the locked Ruff 0.17.6. It includes 407 enabled rules,
 72 discovered files, one source suppression, and zero baseline findings.
-The configuration targets Python 3.12, respects ignore files and uses no
-per-file rule overrides. The opt-in fixture comparison qualifies the four
-tested rule identities for its corpus. Full mandatory-profile replacement
-remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
+The configuration targets Python 3.12, respects ignore files, and uses no
+per-file rule overrides. At Evok `c62e148`, Ruff 0.17.6 produced the same
+407-rule inventory and checked 74 files with no findings. The check
+selected the repository's configuration explicitly with
+`ruff check --config pyproject.toml --show-settings src/evok/index.py`.
+The versioned profile qualifies a bounded policy. Full mandatory-profile
+replacement remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
 
 The comparison uses Ruff 0.17.4 with `W291` and `W293` explicitly enabled.
 The overlap covers trailing ASCII spaces and tabs on nonblank lines outside
