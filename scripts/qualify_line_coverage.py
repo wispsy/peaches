@@ -48,19 +48,26 @@ def main():
             "class Subject:\n"
             "    @property\n"
             "    def debug(self):  # pragma: no cover\n"
-            "        return 6\n",
+            "        return 6\n"
+            "def thread_only(seen):\n"
+            "    seen.append(7)\n",
             encoding="utf-8",
         )
         (tests / "test_suite.py").write_text(
-            "import sys\nimport unittest\nfrom pathlib import Path\n"
+            "import sys\nimport threading\nimport unittest\nfrom pathlib import Path\n"
             "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))\n"
             "from subject import choose\n"
-            "from pragmas import optional, suite\n"
+            "from pragmas import optional, suite, thread_only\n"
             "class Sample(unittest.TestCase):\n"
             "    def test_selected(self):\n"
             "        self.assertEqual(choose(True), 1)\n"
             "        self.assertEqual(suite(False), 2)\n"
-            "        self.assertEqual(optional(True), 3)\n",
+            "        self.assertEqual(optional(True), 3)\n"
+            "        seen = []\n"
+            "        thread = threading.Thread(target=thread_only, args=(seen,))\n"
+            "        thread.start()\n"
+            "        thread.join()\n"
+            "        self.assertEqual(seen, [7])\n",
             encoding="utf-8",
         )
         (root / ".coveragerc").write_text(
@@ -104,6 +111,7 @@ def main():
                 "excluded.py",
                 "--coverage-exclude-line",
                 "omit in qualification",
+                "--coverage-threads",
                 "--json",
             ],
             cwd=root,
@@ -112,6 +120,8 @@ def main():
             timeout=30,
         )
         coverage = json.loads(result.stdout)["coverage"]
+        if coverage["scope"] != "joined-threads":
+            raise SystemExit("Expected joined-thread coverage")
         actual = {
             file["path"]: (file["executed"], file["missing"], file["excluded"])
             for file in coverage["files"]

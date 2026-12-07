@@ -5,6 +5,7 @@ import dis
 import hashlib
 import re
 import sys
+import threading
 import tokenize
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
@@ -12,6 +13,7 @@ from fnmatch import fnmatchcase
 from io import BytesIO
 from pathlib import Path
 from types import CodeType
+from typing import Literal
 
 _NO_COVER = re.compile(r"^#\s*pragma\s*:\s*no\s+cover\b", re.IGNORECASE)
 
@@ -144,6 +146,7 @@ class FileCoverage:
 @dataclass(frozen=True)
 class LineCoverage:
     files: tuple[FileCoverage, ...]
+    scope: Literal["main-thread", "joined-threads"] = "main-thread"
 
     @property
     def statements(self) -> int:
@@ -163,6 +166,7 @@ class LineCoverage:
         return {
             "schema": 1,
             "kind": "line",
+            "scope": self.scope,
             "statements": self.statements,
             "covered": self.covered,
             "percent": self.percent,
@@ -173,6 +177,9 @@ class LineCoverage:
     def from_dict(cls, payload: dict) -> "LineCoverage":
         if payload["schema"] != 1 or payload["kind"] != "line":
             raise ValueError("Unsupported coverage report")
+        scope = payload.get("scope", "main-thread")
+        if scope not in ("main-thread", "joined-threads"):
+            raise ValueError("Invalid line-coverage scope")
         files = tuple(
             FileCoverage(
                 file["path"],
@@ -200,7 +207,7 @@ class LineCoverage:
             for file in files
         ) or [file.path for file in files] != sorted({file.path for file in files}):
             raise ValueError("Invalid line-coverage facts")
-        coverage = cls(files)
+        coverage = cls(files, scope)
         if (
             not coverage.statements
             or coverage.to_dict()["percent"] != payload["percent"]
@@ -209,6 +216,8 @@ class LineCoverage:
         return coverage
 
     def merge(self, other: "LineCoverage") -> "LineCoverage":
+        if self.scope != other.scope:
+            raise ValueError("Coverage scopes differ")
         if [(f.path, f.sha256, f.executable, f.excluded) for f in self.files] != [
             (f.path, f.sha256, f.executable, f.excluded) for f in other.files
         ]:
@@ -220,15 +229,21 @@ class LineCoverage:
                     executed=tuple(sorted(set(file.executed) | set(incoming.executed))),
                 )
                 for file, incoming in zip(self.files, other.files, strict=True)
-            )
+            ),
+            self.scope,
         )
 
 
 class LineCollector:
-    """Measure Python line events for a source tree in the current thread."""
+    """Measure Python line events in the current thread and optional joined threads."""
 
     def __init__(
-        self, source: Path | str, *, exclude: Iterable[str] = (), exclude_lines: Iterable[str] = ()
+        self,
+        source: Path | str,
+        *,
+        exclude: Iterable[str] = (),
+        exclude_lines: Iterable[str] = (),
+        include_threads: bool = False,
     ):
         self.root = Path(source).resolve(strict=True)
         if not self.root.is_dir():
@@ -242,6 +257,10 @@ class LineCollector:
         self.executed = {}
         self.statement_starts = {}
         self._codes = {}
+        self._include_threads = include_threads
+        self._active = False
+        self._unfinished_threads: tuple[str, ...] = ()
+        self._owner = None
         for path in sorted(self.root.rglob("*.py")):
             relative = path.relative_to(self.root)
             if (
@@ -287,13 +306,41 @@ class LineCollector:
     def __enter__(self):
         if sys.gettrace() is not None:
             raise RuntimeError("Line coverage requires an available interpreter trace")
+        self._owner = threading.current_thread()
+        if self._include_threads:
+            if threading.gettrace() is not None:
+                raise RuntimeError("Thread coverage requires an available threading trace")
+            if self._other_threads():
+                raise RuntimeError("Start thread coverage before launching worker threads")
+            self._active = True
+            threading.settrace(self._trace_thread)
         sys.settrace(self._trace)
         return self
 
     def __exit__(self, *_):
         sys.settrace(None)
+        if self._include_threads:
+            self._unfinished_threads = self._other_threads()
+            self._active = False
+            threading.settrace(None)
+
+    def _other_threads(self) -> tuple[str, ...]:
+        return tuple(sorted(thread.name for thread in threading.enumerate() if thread is not self._owner))
+
+    def _trace_thread(self, frame, event, argument):
+        if not self._active:
+            sys.settrace(None)
+            return None
+        if self._trace(frame, event, argument) is not None:
+            return self._trace_thread
+        return None
 
     def report(self) -> LineCoverage:
+        if self._active:
+            raise RuntimeError("Finish thread collection before creating a report")
+        if self._unfinished_threads:
+            names = ", ".join(self._unfinished_threads)
+            raise ValueError(f"Thread coverage is incomplete because threads were still running: {names}")
         files = []
         for path, file in self.files.items():
             if hashlib.sha256(Path(path).read_bytes()).hexdigest() != file.sha256:
@@ -304,4 +351,6 @@ class LineCollector:
             executed = {starts.get(line, line) for line in self.executed[path]}
             executed = tuple(sorted(set(file.executable) & executed))
             files.append(replace(file, executed=executed))
-        return LineCoverage(tuple(files))
+        return LineCoverage(
+            tuple(files), "joined-threads" if self._include_threads else "main-thread"
+        )

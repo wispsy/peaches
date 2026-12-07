@@ -37,6 +37,9 @@ def configure_test_command(command: argparse.ArgumentParser) -> None:
         "--coverage-exclude-line", action="append", default=[], help="Coverage line exclusion regex"
     )
     command.add_argument(
+        "--coverage-threads", action="store_true", help="Include Python threads joined by the test suite"
+    )
+    command.add_argument(
         "--coverage-minimum", type=float, help="Minimum line percentage"
     )
     output = command.add_mutually_exclusive_group()
@@ -121,6 +124,7 @@ def run_test_command(args: argparse.Namespace) -> int:
             coverage_source=args.coverage_source,
             coverage_exclude=args.coverage_exclude,
             coverage_exclude_lines=args.coverage_exclude_line,
+            coverage_threads=args.coverage_threads,
             coverage_minimum=args.coverage_minimum,
             on_event=_event if args.events else None,
         )

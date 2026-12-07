@@ -205,6 +205,7 @@ def main():
                     request.coverage_source,
                     exclude=request.coverage_exclude,
                     exclude_lines=request.coverage_exclude_lines,
+                    include_threads=request.coverage_threads,
                 ) as trace:
                     _run(request, emit)
                 events_path.with_name("coverage.json").write_text(
