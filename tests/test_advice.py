@@ -123,6 +123,7 @@ async def transform(source):
     for value in (value for value in ()): pass
     for value in [1, 2]: pass
     values = [value for value in ()]
+    values = list(source)
     for value in values: pass
 """
         with tempfile.TemporaryDirectory() as temporary:
@@ -146,6 +147,39 @@ async def transform(source):
         self.assertTrue(negative.path.endswith("/negative.py"))
         self.assertFalse(negative.assessments)
         self.assertFalse(negative.diagnostics)
+
+    def test_pch201_distinguishes_a_single_traversal_from_reuse_and_escape(self):
+        source = """\
+def single(source):
+    values = [compute(item) for item in source]
+    for item in values:
+        consume(item)
+
+def repeat(source):
+    values = [compute(item) for item in source]
+    for item in values:
+        consume(item)
+    for item in values:
+        verify(item)
+
+def escape(source):
+    values = [compute(item) for item in source]
+    for item in values:
+        consume(item)
+    return values
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text(source, encoding="utf-8")
+            single, repeat, escape = advise(path).files[0].assessments
+        self.assertEqual(single.recommendation.alternative, "generator")
+        self.assertIn("single-consumption", single.recommendation.when)
+        self.assertIn("producer-call", {item.id for item in single.evidence})
+        self.assertEqual(repeat.recommendation.alternative, "eager")
+        self.assertIn("repeated-traversal", {item.id for item in repeat.evidence})
+        self.assertIn("needs-materialization", repeat.recommendation.when)
+        self.assertEqual(escape.recommendation.alternative, "eager")
+        self.assertIn("other-use", {item.id for item in escape.evidence})
 
     def test_registered_advisories_share_facts_and_receive_isolated_trees(self):
         indexes = []

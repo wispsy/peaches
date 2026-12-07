@@ -35,6 +35,15 @@ execution, and JSON output. They were 171.51 ms (167.97–172.99) before and
 174.14 ms (173.14–176.23) after. With `--coverage-source` set to the installed
 Enforce Type package directory, the candidate took 756.94 ms (740.00–783.50).
 
+On the same host and workload, a fresh seven-sample comparison paired
+`075dab7` with `fbdd6fd` after the F811 and line-exclusion changes.
+Full default lint was 236.10 / 239.01 ms, single-file lint was
+82.01 / 83.63 ms, and binding analysis was 41.23 / 46.95 ms.
+Both indexed the same 5,517 reads. These workloads did not enable new lint
+rules. The matched 78-test Enforce Type run took 172.45 / 177.42 ms,
+and 767.06 ms with line coverage (765.32–768.22 ms). The coverage
+measurement includes tracing, source inventory, and report serialization.
+
 ## Develop with Evok
 
 Peaches is the root of an Evok workspace, so installation makes the source
