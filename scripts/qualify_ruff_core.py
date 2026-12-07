@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-_CODES = ("F401", "F403", "F811", "F821", "F822", "F841", "W291")
+_CODES = ("F401", "F403", "F811", "F821", "F822", "F823", "F841", "W291")
 _FIXTURES = {
     "original_negative_control": (
         (
@@ -42,6 +42,14 @@ _FIXTURES = {
     "literal_exports": (
         "from pathlib import Path\n__all__ = ['Path', 'Unknown']\n",
         {"F822"},
+    ),
+    "module_name_read_before_local_assignment": (
+        "value = 42\ndef local():\n    print(value)\n    value = 1\n    return value\n",
+        {"F823"},
+    ),
+    "module_name_rebound_before_local_read": (
+        "value = 42\ndef local():\n    value = 1\n    return value\n",
+        set(),
     ),
     "nonblank_trailing_whitespace": (
         "sample = 'text'  \n",

@@ -146,6 +146,33 @@ def _undefined_exports(context: RuleContext):
                     yield Finding(context.span(entry), f"Undefined export {entry.value!r}")
 
 
+def _undefined_local(context: RuleContext):
+    index = context.bindings
+    module_bindings = {
+        binding.name: binding.declarations[0].span.start
+        for binding in index.bindings
+        if binding.scope == 0 and not binding.declarations[0].conditional
+    }
+    first_local = {
+        (binding.scope, binding.name): (
+            binding.declarations[0].binding_after or binding.declarations[0].span.start
+        )
+        for binding in index.bindings if binding.scope != 0
+    }
+    reported = set()
+    for fact in context.binding_availability:
+        name = fact.reference.name
+        key = fact.reference.scope, name
+        earlier = module_bindings.get(name)
+        if (
+            fact.status == "unbound" and key not in reported
+            and earlier is not None
+            and earlier < fact.reference.span.start < first_local[key]
+        ):
+            reported.add(key)
+            yield Finding(fact.reference.span, f"Local variable {name!r} read before binding")
+
+
 def _unused_locals(context: RuleContext):
     index = context.bindings
     dynamic_scopes = {
@@ -173,5 +200,6 @@ RUFF_CORE_RULES = (
     Rule("F811", _redefined_unused, requires={"bindings", "tokens"}),
     Rule("F821", _undefined_names, requires={"bindings"}),
     Rule("F822", _undefined_exports, requires={"bindings", "tree"}),
+    Rule("F823", _undefined_local, requires={"bindings", "binding_availability"}),
     Rule("F841", _unused_locals, requires={"bindings"}),
 )

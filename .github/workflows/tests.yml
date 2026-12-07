@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: wispsy/evok
-          ref: 5527e88834e49602fea026d0309aed998ca1143e
+          ref: 7220a212bba5c516c1c163ccf73fc0323d5e351c
           path: evok
           persist-credentials: false
       - uses: actions/setup-python@v5

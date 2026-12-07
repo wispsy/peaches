@@ -57,5 +57,29 @@ jobs:
       - name: Qualify installed distributions
         run: python scripts/qualify.py dist
 
+      - name: Record artifact identity
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          artifacts = []
+          for path in sorted(Path("dist").iterdir()):
+              content = path.read_bytes()
+              artifacts.append({
+                  "filename": path.name,
+                  "bytes": len(content),
+                  "sha256": hashlib.sha256(content).hexdigest(),
+              })
+          Path("release-artifacts.json").write_text(json.dumps({"artifacts": artifacts}, indent=2) + "\n")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-receipt
+          path: release-artifacts.json
+          if-no-files-found: error
+
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
