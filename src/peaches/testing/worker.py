@@ -36,6 +36,8 @@ class _RecordingResult(unittest.TestResult):
         super().__init__()
         self.emit = emit
         self.current = None
+        self.finished = set()
+        self.fixtures = {}
 
     def startTest(self, test):
         super().startTest(test)
@@ -63,12 +65,15 @@ class _RecordingResult(unittest.TestResult):
                 monotonic() - self.started,
             )
         )
+        self.finished.add(test.id())
         self.current = None
         super().stopTest(test)
 
     def _record(self, test, outcome: Outcome, detail: str | None = None):
         if test is not self.current:
-            self.emit(TestEvent("fixture_finished", test.id(), outcome, detail))
+            event = TestEvent("fixture_finished", test.id(), outcome, detail)
+            self.fixtures[test.id()] = event
+            self.emit(event)
         elif _OUTCOME_PRIORITY[outcome] >= _OUTCOME_PRIORITY[self.outcome]:
             self.outcome = outcome
             self.detail = detail
@@ -112,6 +117,25 @@ class _RecordingResult(unittest.TestResult):
             self.emit(TestEvent("subtest_finished", subtest.id(), outcome, detail))
             self._record(test, outcome)
 
+    def account_for_fixture_blocks(self, selected):
+        for test in selected:
+            test_id = test.id()
+            if test_id in self.finished:
+                continue
+            cls = type(test)
+            # unittest's result protocol reports setup failures through a
+            # synthetic test ID rather than passing the skipped cases to us.
+            for fixture_id in (
+                f"setUpModule ({cls.__module__})",
+                f"setUpClass ({unittest.util.strclass(cls)})",
+            ):
+                event = self.fixtures.get(fixture_id)
+                if event is not None and event.outcome in ("error", "skipped"):
+                    self.emit(
+                        TestEvent("test_blocked", test_id, event.outcome, fixture_id)
+                    )
+                    break
+
 
 def _run(request: _TestRequest, emit: Callable[[TestEvent], None]):
     if request.backend == "native":
@@ -140,8 +164,11 @@ def _run(request: _TestRequest, emit: Callable[[TestEvent], None]):
             for pattern in request.select
         )
     ]
-    for case in selected:
-        emit(TestEvent("discovered", case.id()))
+    identities = [case.id() for case in selected]
+    if len(set(identities)) != len(identities):
+        raise ValueError("Test discovery returned duplicate identities")
+    for identity in identities:
+        emit(TestEvent("discovered", identity))
     if not selected:
         emit(
             TestEvent(
@@ -155,6 +182,7 @@ def _run(request: _TestRequest, emit: Callable[[TestEvent], None]):
                 case.prepare()
         result = _RecordingResult(emit)
         (unittest.TestSuite(selected) if request.select else suite).run(result)
+        result.account_for_fixture_blocks(selected)
 
 
 def main():

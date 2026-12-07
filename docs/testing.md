@@ -101,7 +101,7 @@ produces the schema-1 report.
 ## JSON reports and event stream
 
 `--json` writes one report with the selected `test_ids`, completed test
-`counts`, elapsed `duration_seconds`, worker output, and run status.
+`counts`, `blocked_test_ids`, elapsed `duration_seconds`, worker output, and run status.
 `stdout` and `stderr` contain up to 1 MiB each, with companion
 `stdout_truncated` and `stderr_truncated` flags. `problem` explains an
 incomplete run and `timed_out` identifies a timeout.
@@ -115,13 +115,16 @@ incomplete run and `timed_out` identifies a timeout.
 | `run_started` | The worker started discovery. |
 | `discovered` | A selected test ID, in discovery order. |
 | `test_started`, `test_finished` | A test method started or completed. |
+| `test_blocked` | A discovered test could not start due to a setup error or skip. The detail gives the associated fixture ID. |
 | `subtest_finished`, `fixture_finished` | An individual subtest outcome or a skip or error from module or class fixtures. |
 | `run_error` | Discovery or execution could not complete. |
 | `run_finished` | The worker completed its protocol. |
 | `report` | The parent summarizes the run using the report fields. Previous event lines carry the event history. |
 
 Counts cover completed test methods. Fixture and subtest events carry their
-own outcomes. The outcome values are `passed`, `failure`, `error`,
+own outcomes. During execution, each selected ID must finish or be accounted
+for by a fixture event. Omitted cases, duplicate identities, and malformed
+worker records fail the run. The outcome values are `passed`, `failure`, `error`,
 `skipped`, `expected_failure`, and `unexpected_success`. An interrupted
 worker can leave partial events before the final report.
 
