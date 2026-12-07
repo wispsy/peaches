@@ -70,8 +70,9 @@ def _print_report(report: TestReport):
                 if event.detail:
                     print(event.detail.rstrip(), file=sys.stderr)
         counts = report.counts
+        totals = {**counts, "blocked by fixtures": len(report.blocked_test_ids)}
         outcomes = ", ".join(
-            f"{count} {outcome}" for outcome, count in counts.items() if count
+            f"{count} {outcome}" for outcome, count in totals.items() if count
         )
         summary = f" ({outcomes})" if outcomes else ""
         verdict = "OK" if report.passed else "FAILED"

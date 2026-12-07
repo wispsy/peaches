@@ -17,6 +17,7 @@ class TestEvent:
         "discovered",
         "test_started",
         "test_finished",
+        "test_blocked",
         "subtest_finished",
         "fixture_finished",
         "run_error",
@@ -65,6 +66,15 @@ class TestReport:
         return counts
 
     @property
+    def blocked_test_ids(self) -> tuple[str, ...]:
+        """Tests that could not start because a module or class fixture stopped them."""
+        return tuple(
+            event.test_id
+            for event in self.events
+            if event.kind == "test_blocked" and event.test_id is not None
+        )
+
+    @property
     def exit_code(self) -> int:
         if self.problem is not None:
             return 2
@@ -83,6 +93,7 @@ class TestReport:
             "list_only": self.list_only,
             "test_ids": self.test_ids,
             "counts": self.counts,
+            "blocked_test_ids": self.blocked_test_ids,
             "duration_seconds": self.duration_seconds,
             "stdout": self.stdout,
             "stderr": self.stderr,

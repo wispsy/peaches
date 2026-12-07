@@ -7,6 +7,7 @@ from pathlib import Path
 from textwrap import dedent
 from unittest.mock import patch
 
+from peaches._process import ProcessResult
 from peaches.testing import run_tests
 
 
@@ -170,5 +171,80 @@ class RunnerTests(unittest.TestCase):
         report = run_tests(self.directory)
         self.assertEqual(report.exit_code, 1)
         self.assertEqual(sum(report.counts.values()), 0)
-        self.assertEqual(report.events[-2].kind, "fixture_finished")
-        self.assertIn("broken fixture", report.events[-2].detail)
+        fixture = next(
+            event for event in report.events if event.kind == "fixture_finished"
+        )
+        self.assertIn("broken fixture", fixture.detail)
+        self.assertEqual(report.blocked_test_ids, ("test_sample.Check.test_one",))
+
+    def test_fixture_skip_accounts_for_each_unstarted_case(self):
+        self.source(
+            """
+            import unittest
+
+            class Check(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls): raise unittest.SkipTest('fixture skipped')
+
+                def test_one(self): self.fail('blocked')
+                def test_two(self): self.fail('blocked')
+            """
+        )
+        report = run_tests(self.directory)
+        self.assertTrue(report.passed, report.problem)
+        self.assertEqual(report.blocked_test_ids, report.test_ids)
+        self.assertEqual(report.to_dict()["blocked_test_ids"], report.test_ids)
+        self.assertEqual(sum(report.counts.values()), 0)
+
+    def test_unittest_suite_that_omits_cases_cannot_pass(self):
+        self.source(
+            """
+            import unittest
+
+            class IgnoringSuite(unittest.TestSuite):
+                def run(self, result): pass
+
+            class Check(unittest.TestCase):
+                def test_one(self): self.fail('must execute')
+
+            def load_tests(loader, tests, pattern):
+                return IgnoringSuite(tests)
+            """
+        )
+        report = run_tests(self.directory)
+        self.assertEqual(report.exit_code, 2)
+        self.assertIn("did not account for 1 discovered tests", report.problem)
+        self.assertIn("test_sample.Check.test_one", report.problem)
+
+    def test_rejects_impossible_or_malformed_worker_events(self):
+        def worker(command, *, on_poll, **_):
+            Path(command[-1]).write_bytes(wire)
+            on_poll()
+            return ProcessResult(0)
+
+        prefix = b'{"kind":"run_started"}\n{"kind":"discovered","test_id":"test"}\n'
+        completion = b'{"kind":"run_finished"}\n'
+        for wire, detail in (
+            (prefix + prefix + completion, "Unexpected run_started"),
+            (
+                prefix
+                + b'{"kind":"test_finished","test_id":"test","outcome":"passed"}\n'
+                + completion,
+                "Unexpected test_finished",
+            ),
+            (
+                prefix + b'{"kind":"test_started","test_id":"test"}\n'
+                b'{"kind":"test_finished","test_id":"test","outcome":"passed"}\n'
+                + completion
+                + b"{",
+                "incomplete event",
+            ),
+            (prefix + b"not JSON\n" + completion, "invalid event"),
+        ):
+            with (
+                self.subTest(detail=detail),
+                patch("peaches.testing.runner.run_process", worker),
+            ):
+                report = run_tests(self.directory)
+                self.assertEqual(report.exit_code, 2)
+                self.assertIn(detail, report.problem)
