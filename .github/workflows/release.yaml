@@ -65,7 +65,11 @@ jobs:
           from pathlib import Path
 
           artifacts = []
-          for path in sorted(Path("dist").iterdir()):
+          for pattern in ("*.whl", "*.tar.gz"):
+              files = list(Path("dist").glob(pattern))
+              if len(files) != 1:
+                  raise SystemExit(f"Expected exactly one {pattern} release artifact")
+              path, = files
               content = path.read_bytes()
               artifacts.append({
                   "filename": path.name,
