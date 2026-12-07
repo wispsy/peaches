@@ -29,6 +29,9 @@ _CATEGORIES = frozenset(
 _INLINE_IGNORE = re.compile(
     rf"# peaches:[ \t]*ignore\[[ \t]*({_ANALYSIS_ID}(?:[ \t]*,[ \t]*{_ANALYSIS_ID})*)[ \t]*\][ \t]*"
 )
+_NOQA = re.compile(
+    r"#[ \t]*noqa\b(?:[ \t]*:[ \t]*([A-Z]+[0-9]+(?:[ ,\t]+[A-Z]+[0-9]+)*))?", re.IGNORECASE
+)
 
 
 class RuleError(RuntimeError):
@@ -95,10 +98,12 @@ def selected_rules(rules: Iterable[Rule]) -> tuple[Rule, ...]:
 
 
 def _configured_rules(rules: Iterable[Rule] | None, settings: dict) -> tuple[Rule, ...]:
-    from .builtins import BUILTIN_RULES
+    from .builtins import BUILTIN_RULES, RULE_CATALOG
 
-    builtins = {rule.code: rule for rule in BUILTIN_RULES}
-    codes = configured_strings(settings.get("select", list(builtins)), "lint.select")
+    builtins = {rule.code: rule for rule in RULE_CATALOG}
+    codes = configured_strings(
+        settings.get("select", [rule.code for rule in BUILTIN_RULES]), "lint.select"
+    )
     if unknown := sorted(set(codes) - builtins.keys()):
         raise ValueError(f"Unknown built-in rule in lint.select: {', '.join(unknown)}")
     if len(codes) != len(set(codes)):
@@ -186,15 +191,29 @@ class InlineIgnore:
 
 
 def inline_ignores(file: SourceContext) -> dict[int, InlineIgnore]:
-    if "# peaches:" not in file.source:
+    from .ruff_profile import RUFF_CORE_RULES
+
+    if "# peaches:" not in file.source and "noqa" not in file.source.lower():
         return {}
+    ruff_codes = frozenset(rule.code for rule in RUFF_CORE_RULES)
     directives = {}
     for token in file.tokens:
-        if token.kind == "COMMENT" and (match := _INLINE_IGNORE.fullmatch(token.text)):
-            directives[token.span.start.line] = InlineIgnore(
-                token.span.start,
-                frozenset(code.strip() for code in match[1].split(",")),
+        if token.kind != "COMMENT":
+            continue
+        if match := _INLINE_IGNORE.fullmatch(token.text):
+            codes = frozenset(code.strip() for code in match[1].split(","))
+        elif match := _NOQA.match(token.text):
+            if match[1] is None and token.text[match.end() :].lstrip().startswith(":"):
+                continue
+            codes = (
+                ruff_codes
+                if match[1] is None
+                else ruff_codes & set(re.findall(r"[A-Z]+[0-9]+", match[1].upper()))
             )
+        else:
+            continue
+        if codes:
+            directives[token.span.start.line] = InlineIgnore(token.span.start, codes)
     return directives
 
 

@@ -1,0 +1,144 @@
+"""Compare the opt-in Peaches correctness rules with Ruff."""
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+_CODES = ("F401", "F811", "F821", "F841")
+_FIXTURES = {
+    "original_negative_control": (
+        (
+            "import pathlib\nimport pathlib\n\n\ndef example():\n"
+            "    unused = 1\n    return missing\n\n\n"
+            "def accepted_suppression():\n    return ignored_name  # noqa: F821\n"
+        ),
+        {"F401", "F811", "F821", "F841"},
+    ),
+    "used_and_exported": (
+        (
+            "from __future__ import annotations\n"
+            "import json as json\nfrom pathlib import Path\nfrom os import getcwd\n"
+            "__all__ = ('getcwd',)\n"
+            "def load(path: 'Path'):\n"
+            "    data = path.read_text()\n    return json.loads(data)\n"
+        ),
+        set(),
+    ),
+    "unicode_and_noqa": (
+        (
+            "def sample():\n"
+            "    café = missing  # noqa: F841\n"
+            "    return suppressed  # noqa\n"
+        ),
+        {"F821"},
+    ),
+    "wildcard_uncertainty": (
+        "from dataclasses import *\nprint(maybe_present)\n",
+        set(),
+    ),
+    "closure_and_comprehension": (
+        (
+            "def outer(items):\n    offset = 2\n"
+            "    return [item + offset for item in items]\n"
+        ),
+        set(),
+    ),
+    "local_namespace_uncertainty": (
+        "def outer():\n    result = 1\n    return locals()\n",
+        set(),
+    ),
+    "python_312_generic_alias": (
+        "type Pair[T] = tuple[T, T]\ndef keep(pair: Pair[int]):\n    return pair\n",
+        set(),
+    ),
+}
+
+
+def _run(command, cwd):
+    result = subprocess.run(
+        command, cwd=cwd, capture_output=True, check=False, timeout=30
+    )
+    if result.returncode not in (0, 1):
+        raise RuntimeError(result.stderr.decode("utf-8", "replace"))
+    return result.returncode, json.loads(result.stdout)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ruff", default="ruff")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "pyproject.toml").write_text(
+            "[tool.peaches.lint]\nselect = " + json.dumps(_CODES) + "\n",
+            encoding="utf-8",
+        )
+        for name, (source, expected_codes) in _FIXTURES.items():
+            path = root / f"{name}.py"
+            path.write_bytes(source.encode("utf-8"))
+            ruff_status, reference = _run(
+                [
+                    args.ruff,
+                    "check",
+                    "--isolated",
+                    "--no-cache",
+                    "--select",
+                    ",".join(_CODES),
+                    "--target-version",
+                    "py312",
+                    "--output-format",
+                    "json",
+                    path.name,
+                ],
+                root,
+            )
+            peach_status, report = _run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-m",
+                    "peaches",
+                    "lint",
+                    path.name,
+                    "--json",
+                    "--target-version",
+                    "3.12",
+                ],
+                root,
+            )
+            expected = sorted(
+                (item["code"], item["location"]["row"], item["location"]["column"])
+                for item in reference
+            )
+            files = report["files"]
+            if (
+                len(files) != 1
+                or Path(files[0]["path"]).name != path.name
+                or any(Path(item["filename"]).name != path.name for item in reference)
+            ):
+                raise SystemExit(f"{name}: diagnostic file identity differs")
+            actual = []
+            lines = source.splitlines()
+            for item in report["files"][0]["diagnostics"]:
+                position = item["span"]["start"]
+                row = position["line"]
+                column = (
+                    len(lines[row - 1].encode()[: position["byte_column"]].decode()) + 1
+                )
+                actual.append((item["code"], row, column))
+            if (
+                sorted(actual) != expected
+                or ruff_status != peach_status
+                or {code for code, _, _ in expected} != expected_codes
+            ):
+                raise SystemExit(
+                    f"{name}: Ruff {expected} ({ruff_status}), Peaches {actual} ({peach_status})"
+                )
+            print(f"{name}: matched {len(expected)} diagnostics, status {ruff_status}")
+
+
+if __name__ == "__main__":
+    main()

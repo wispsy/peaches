@@ -76,6 +76,21 @@ the public binding index.
 `peaches lint src` and `lint("src")` run the built-in collection by default.
 Configure a project's default selection and severity in its Peaches settings.
 
+The opt-in correctness rules use Peaches' binding and reference index:
+
+```toml
+[tool.peaches.lint]
+select = ["F401", "F811", "F821", "F841"]
+```
+
+The initial profile detects unused imports, duplicate unused imports, missing
+global names, and unused simple local assignments. It recognizes explicit
+import re-exports, static `__all__` entries, annotation name usage, and same-line
+`noqa` for these four codes. Diagnostics contain no automatic edits.
+Conditional definitions, dynamic namespaces, and uncertain class lookup
+receive conservative treatment. Reaching definitions, full import redefinition
+coverage, formatting, and the broader Ruff profile remain separate gates.
+
 ```toml
 [tool.peaches.lint]
 select = ["PCH001", "PCH101"]

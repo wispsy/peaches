@@ -1,9 +1,11 @@
 """Immutable declaration sites and lexical name lookups for a Python file."""
 
 import ast
+import re
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import cached_property
 
 from parse_py3 import Span
 
@@ -34,6 +36,10 @@ class Declaration:
     span: Span
     scope: int
     owner: int | None
+    imported_name: str | None = None
+    explicit_export: bool = False
+    simple_assignment: bool = False
+    conditional: bool = False
 
 
 @dataclass(frozen=True)
@@ -59,6 +65,22 @@ class BindingIndex:
     declarations: tuple[Declaration, ...]
     bindings: tuple[Binding, ...]
     references: tuple[Reference, ...] = ()
+    annotation_names: frozenset[str] = frozenset()
+    exported_names: frozenset[str] = frozenset()
+
+    @cached_property
+    def read_names(self) -> frozenset[tuple[int, str]]:
+        return frozenset(
+            (item.owner, item.name)
+            for item in self.references
+            if item.owner is not None
+        )
+
+    @cached_property
+    def uncertain_names(self) -> frozenset[str]:
+        return self.annotation_names | {
+            item.name for item in self.references if item.owner is None
+        }
 
 
 def index_bindings(
@@ -78,6 +100,9 @@ class _BindingVisitor(ast.NodeVisitor):
         self.scopes = [BindingScope(0, None, "module", "<module>", module_span)]
         self.sites: list[Declaration] = []
         self.reads: list[Reference] = []
+        self.annotation_names: set[str] = set()
+        self.exported_names: set[str] = set()
+        self.in_control_flow = False
 
     def _mangles(self, name):
         return (
@@ -86,11 +111,39 @@ class _BindingVisitor(ast.NodeVisitor):
             and not name.endswith("__")
         )
 
-    def _declare(self, name, kind, node, *, scope=None):
+    def _declare(self, name, kind, node, *, scope=None, **facts):
         owner = self.scope if scope is None else scope
         if kind in {"wildcard_import", "type_parameter"} or self._mangles(name):
             owner = None
-        self.sites.append(Declaration(name, kind, self.span(node), self.scope, owner))
+        self.sites.append(
+            Declaration(
+                name,
+                kind,
+                self.span(node),
+                self.scope,
+                owner,
+                conditional=self.in_control_flow,
+                **facts,
+            )
+        )
+
+    def _annotation(self, expression):
+        if expression is None:
+            return
+        for item in ast.walk(expression):
+            if isinstance(item, ast.Name):
+                self.annotation_names.add(item.id)
+            elif isinstance(item, ast.Constant) and isinstance(item.value, str):
+                self.annotation_names.update(re.findall(r"[^\W\d]\w*", item.value))
+
+    def _guarded(self, node):
+        enclosing = self.in_control_flow
+        self.in_control_flow = True
+        self.generic_visit(node)
+        self.in_control_flow = enclosing
+
+    visit_If = visit_For = visit_AsyncFor = visit_While = _guarded
+    visit_Try = visit_TryStar = visit_Match = visit_With = visit_AsyncWith = _guarded
 
     def _read(self, node):
         uncertain = self._mangles(node.id) or node.id in self.type_parameters
@@ -130,12 +183,14 @@ class _BindingVisitor(ast.NodeVisitor):
         ):
             if argument is not None:
                 self._declare(argument.arg, "parameter", argument)
+                self._annotation(argument.annotation)
 
     def visit_FunctionDef(self, node):
         self._declare(node.name, "function", node)
         for decorator in node.decorator_list:
             self.visit(decorator)
         self._defaults(node.args)
+        self._annotation(node.returns)
         self._nested(
             node, "function", node.name, (*node.type_params, node.args, *node.body)
         )
@@ -161,9 +216,12 @@ class _BindingVisitor(ast.NodeVisitor):
         self._declare(node.name.id, "type_alias", node.name)
         for parameter in node.type_params:
             self.visit(parameter)
+        self._annotation(node.value)
 
     def visit_TypeVar(self, node):
         self._declare(node.name, "type_parameter", node)
+        self._annotation(getattr(node, "bound", None))
+        self._annotation(getattr(node, "default_value", None))
 
     visit_TypeVarTuple = visit_ParamSpec = visit_TypeVar
 
@@ -202,25 +260,72 @@ class _BindingVisitor(ast.NodeVisitor):
     def visit_AugAssign(self, node):
         if isinstance(node.target, ast.Name):
             self._read(node.target)
+            self._collect_exports(node.target, node.value)
         self.visit(node.target)
+        self.visit(node.value)
+
+    def _collect_exports(self, target, value):
+        if (
+            self.scope == 0
+            and target.id == "__all__"
+            and isinstance(value, (ast.List, ast.Tuple))
+        ):
+            self.exported_names.update(
+                item.value
+                for item in value.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            )
+
+    def visit_Assign(self, node):
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                self._declare(target.id, "assignment", target, simple_assignment=True)
+                self._collect_exports(target, node.value)
+            else:
+                self.visit(target)
         self.visit(node.value)
 
     def visit_AnnAssign(self, node):
         if isinstance(node.target, ast.Name):
-            self._declare(node.target.id, "annotation", node.target)
+            self._declare(
+                node.target.id,
+                "annotation",
+                node.target,
+                simple_assignment=node.value is not None,
+            )
+            self._collect_exports(node.target, node.value)
         else:
             self.visit(node.target)
+        self._annotation(node.annotation)
         if node.value is not None:
             self.visit(node.value)
 
     def visit_Import(self, node):
         for alias in node.names:
-            self._declare(alias.asname or alias.name.partition(".")[0], "import", alias)
+            self._declare(
+                alias.asname or alias.name.partition(".")[0],
+                "import",
+                alias,
+                imported_name=alias.name,
+                explicit_export=alias.asname == alias.name,
+            )
 
     def visit_ImportFrom(self, node):
         for alias in node.names:
-            kind = "wildcard_import" if alias.name == "*" else "import"
-            self._declare(alias.asname or alias.name, kind, alias)
+            if alias.name == "*":
+                kind = "wildcard_import"
+            elif not node.level and node.module == "__future__":
+                kind = "future_import"
+            else:
+                kind = "import"
+            prefix = "." * node.level + (node.module or "")
+            self._declare(
+                alias.asname or alias.name,
+                kind,
+                alias,
+                imported_name=f"{prefix}:{alias.name}",
+                explicit_export=alias.asname == alias.name,
+            )
 
     def visit_Global(self, node):
         for name in node.names:
@@ -277,7 +382,12 @@ class _BindingVisitor(ast.NodeVisitor):
             for read in sorted(self.reads, key=lambda item: item.span.start)
         )
         return BindingIndex(
-            tuple(self.scopes), tuple(declarations), bindings, references
+            tuple(self.scopes),
+            tuple(declarations),
+            bindings,
+            references,
+            frozenset(self.annotation_names),
+            frozenset(self.exported_names),
         )
 
     def _reference_owner(self, read, directives, local):
