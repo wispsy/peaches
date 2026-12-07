@@ -14,9 +14,10 @@ from parse_py3 import ImportSite, ParseResult, Position, Span, Token, parse
 from .bindings import BindingIndex, LocatedNode, index_bindings
 from .diagnostics import Diagnostic
 from .discovery import SourceSelection, source_paths
+from .import_execution import ImportExecution, index_import_execution
 
-Analysis = Literal["tree", "tokens", "imports", "scope", "bindings"]
-_ANALYSES = frozenset(("tree", "tokens", "imports", "scope", "bindings"))
+Analysis = Literal["tree", "tokens", "imports", "scope", "bindings", "import_execution"]
+_ANALYSES = frozenset(("tree", "tokens", "imports", "scope", "bindings", "import_execution"))
 _ANALYSIS_ID = r"[A-Z][A-Z0-9_-]*[0-9][A-Z0-9_-]*"
 _ANALYSIS_CODE = re.compile(_ANALYSIS_ID)
 
@@ -28,19 +29,6 @@ def _analysis_requirements(
     if unknown := needed - _ANALYSES:
         raise ValueError(f"Unknown analyses for {consumer}: {sorted(unknown)}")
     return needed
-
-
-_IMPORT_GUARDS = (
-    ast.If,
-    ast.Match,
-    ast.Try,
-    ast.TryStar,
-    ast.For,
-    ast.AsyncFor,
-    ast.While,
-    ast.With,
-    ast.AsyncWith,
-)
 
 
 def _compile_span(source: str, error: SyntaxError) -> Span:
@@ -141,20 +129,20 @@ class SourceContext:
     @cached_property
     def conditional_imports(self) -> frozenset[tuple[int, int]]:
         """Return the source coordinates of imports under a structural guard."""
-        tree = self._parsed.tree
-        if tree is None or not self.imports:
-            return frozenset()
-        positions = set()
+        return frozenset(
+            (fact.span.start.line, fact.span.start.byte_column)
+            for fact in self.import_execution
+            if fact.conditional and fact.kind != "dynamic"
+        )
 
-        def visit(node: ast.AST, guarded: bool) -> None:
-            if guarded and isinstance(node, (ast.Import, ast.ImportFrom)):
-                positions.add((node.lineno, node.col_offset))
-            nested_guard = guarded or isinstance(node, _IMPORT_GUARDS)
-            for child in ast.iter_child_nodes(node):
-                visit(child, nested_guard)
-
-        visit(tree, False)
-        return frozenset(positions)
+    @cached_property
+    def import_execution(self) -> tuple[ImportExecution, ...]:
+        tree = self._session_tree
+        if tree is None:
+            return ()
+        index = self.bindings
+        assert index is not None
+        return index_import_execution(tree, self.span, index)
 
     @cached_property
     def lines(self) -> tuple[str, ...]:
@@ -261,6 +249,11 @@ class _AnalysisContext:
     def imports(self) -> tuple[ImportSite, ...]:
         self._require("imports")
         return self._source.imports
+
+    @property
+    def import_execution(self) -> tuple[ImportExecution, ...]:
+        self._require("import_execution")
+        return self._source.import_execution
 
     @property
     def scope(self) -> LexicalScope:

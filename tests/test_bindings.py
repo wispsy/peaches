@@ -10,6 +10,50 @@ from peaches.analysis import analyse_source
 
 
 class BindingTests(unittest.TestCase):
+    def test_import_execution_distinguishes_guards_handlers_and_lexical_scopes(self):
+        raw = """\
+from __future__ import annotations
+from typing import TYPE_CHECKING as checking
+from importlib import import_module as load
+from .plugins import Plugin as Plugin
+from .names import *
+if not checking:
+    import runtime
+else:
+    import types_only
+try:
+    import optional
+    def delayed():
+        import later
+except (ImportError, ModuleNotFoundError):
+    import fallback
+class Container:
+    import in_class
+    def read(self):
+        import in_method
+        load(self.module)
+def unknown(checking):
+    if checking:
+        import possibly_runtime
+"""
+        context = analyse_source(Path("imports.py"), raw.encode(), None)
+        facts = {fact.requested: fact for fact in context.import_execution}
+        self.assertEqual(facts["__future__.annotations"].kind, "future")
+        self.assertEqual(facts[".names.*"].kind, "wildcard")
+        self.assertTrue(facts[".plugins.Plugin"].explicit_export)
+        self.assertFalse(facts["runtime"].type_checking_guard)
+        self.assertTrue(facts["types_only"].type_checking_guard)
+        self.assertTrue(facts["possibly_runtime"].conditional)
+        self.assertFalse(facts["possibly_runtime"].type_checking_guard)
+        self.assertTrue(facts["optional"].import_error_handler)
+        self.assertFalse(facts["later"].import_error_handler)
+        self.assertTrue(facts["fallback"].in_exception_handler)
+        self.assertEqual(facts["in_class"].scopes, ("module", "class"))
+        self.assertEqual(facts["in_method"].scopes, ("module", "class", "function"))
+        self.assertEqual(facts[None].kind, "dynamic")
+        self.assertEqual(facts[None].scopes, facts["in_method"].scopes)
+        self.assertEqual(facts["in_method"].span.start.line, 19)
+
     def test_name_reads_follow_compiler_function_and_closure_lookups(self):
         raw = """\
 import math

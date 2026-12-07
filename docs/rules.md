@@ -27,12 +27,23 @@ A rule identifier begins with an uppercase letter and includes a digit.
 Use a project-specific prefix and reject duplicate identifiers in a
 selection. A rule declares its default severity (`error`, `warning`,
 or `info`), category, and the inputs it uses (`tree`, `tokens`, `imports`,
-`scope`, or `bindings`). Source, line and position queries are always available. A
+`scope`, `bindings`, or `import_execution`). Source, line and position queries are always available. A
 rule receives the declared facts for each valid file and returns an
 iterable of findings. Files with syntax, encoding or compile errors retain
 their compiler diagnostics. Findings are sorted by position and identifier
 in the shared report. Evaluation errors identify the rule and file and
 raise `RuleError` in Python or exit 2 on the CLI.
+
+## Import execution
+
+Rules and advisories can request `requires={"import_execution"}` to read
+`context.import_execution`. Each record locates a static import or a
+recognized dynamic import call and identifies its enclosing module, class
+and function scopes. Records distinguish re-exports, wildcards, future
+statements, exception handlers, and imports guarded by a lexically
+resolved `typing.TYPE_CHECKING` flag. The import-error flag identifies
+the surrounding handler syntax. Dynamic import targets and unresolved
+bindings remain uncertain.
 
 ## Python binding facts
 
