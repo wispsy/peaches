@@ -10,6 +10,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from time import monotonic
 
+from ..coverage import LineCollector
 from .contracts import Outcome, TestEvent, _TestRequest
 from .native import _collect_native, _FunctionCase
 
@@ -197,7 +198,16 @@ def main():
 
         emit(TestEvent("run_started"))
         try:
-            _run(request, emit)
+            if request.coverage_source is None:
+                _run(request, emit)
+            else:
+                with LineCollector(
+                    request.coverage_source, exclude=request.coverage_exclude
+                ) as trace:
+                    _run(request, emit)
+                events_path.with_name("coverage.json").write_text(
+                    json.dumps(trace.report().to_dict()), encoding="utf-8"
+                )
         except (Exception, SystemExit):  # noqa: BLE001 - discovery executes project code
             emit(TestEvent("run_error", detail=traceback.format_exc()))
         emit(TestEvent("run_finished"))

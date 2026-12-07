@@ -9,7 +9,8 @@ from pathlib import Path
 from time import monotonic
 from typing import BinaryIO, get_args
 
-from .._process import run_process
+from .._process import ProcessResult, run_process
+from ..coverage import LineCoverage
 from .contracts import Backend, Outcome, TestEvent, TestReport, _TestRequest
 
 _OUTPUT_LIMIT = 1024 * 1024
@@ -91,6 +92,9 @@ def run_tests(
     list_only: bool = False,
     timeout: float = 60.0,
     on_event: Callable[[TestEvent], None] | None = None,
+    coverage_source: str | Path | None = None,
+    coverage_exclude: Iterable[str] = (),
+    coverage_minimum: float | None = None,
 ) -> TestReport:
     """Discover or execute trusted Python tests in a separate interpreter."""
     if backend not in ("unittest", "native"):
@@ -110,10 +114,24 @@ def run_tests(
     selection = (select,) if isinstance(select, str) else tuple(select)
     if not pattern or any(not item for item in selection):
         raise ValueError("Test discovery and selection patterns must be nonempty")
-    request = _TestRequest(str(start), str(top), pattern, selection, list_only, backend)
+    exclusions = tuple(coverage_exclude)
+    if coverage_source is None and (coverage_minimum is not None or exclusions):
+        raise ValueError("Coverage exclusions and minimum require a coverage source")
+    if coverage_minimum is not None and not 0 <= coverage_minimum <= 100:
+        raise ValueError("Coverage minimum must be between 0 and 100")
+    if list_only and coverage_source is not None:
+        raise ValueError("Line coverage requires test execution")
+    source = (
+        str(Path(coverage_source).resolve()) if coverage_source is not None else None
+    )
+    request = _TestRequest(
+        str(start), str(top), pattern, selection, list_only, backend, source, exclusions
+    )
     events: list[TestEvent] = []
     event_error = None
     partial_event = False
+    interrupted = False
+    coverage = None
     started = monotonic()
     with tempfile.TemporaryDirectory(prefix="peaches-test-") as temporary:
         root = Path(temporary)
@@ -127,7 +145,7 @@ def run_tests(
             events_path.open("rb") as event_file,
         ):
 
-            def read_events():
+            def read_events(notify=True):
                 nonlocal event_error, partial_event
                 while line := event_file.readline():
                     partial_event = not line.endswith(b"\n")
@@ -146,40 +164,54 @@ def run_tests(
                         event_error = "Test worker produced an invalid event"
                         continue
                     events.append(event)
-                    if on_event is not None:
+                    if notify and on_event is not None:
                         on_event(event)
 
-            result = run_process(
-                [
-                    sys.executable,
-                    "-I",
-                    "-u",
-                    "-X",
-                    "utf8",
-                    "-m",
-                    "peaches.testing.worker",
-                    str(request_path),
-                    str(events_path),
-                ],
-                cwd=Path.cwd(),
-                stdout=stdout_file,
-                stderr=stderr_file,
-                timeout=timeout,
-                on_poll=read_events,
-            )
+            try:
+                result = run_process(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-u",
+                        "-X",
+                        "utf8",
+                        "-m",
+                        "peaches.testing.worker",
+                        str(request_path),
+                        str(events_path),
+                    ],
+                    cwd=Path.cwd(),
+                    stdout=stdout_file,
+                    stderr=stderr_file,
+                    timeout=timeout,
+                    on_poll=read_events,
+                )
+            except KeyboardInterrupt:
+                result = ProcessResult(130)
+                interrupted = True
+                read_events(notify=False)
             stdout, stdout_truncated = _output(stdout_file)
             stderr, stderr_truncated = _output(stderr_file)
 
-    if result.timed_out:
-        problem = f"Test worker exceeded the {timeout:g}-second timeout"
-    elif result.returncode:
-        problem = f"Test worker exited with status {result.returncode}"
-    else:
-        problem = event_error or (
-            "Test worker left an incomplete event"
-            if partial_event
-            else _event_problem(events, list_only)
-        )
+        if interrupted:
+            problem = "Test run interrupted"
+        elif result.timed_out:
+            problem = f"Test worker exceeded the {timeout:g}-second timeout"
+        elif result.returncode:
+            problem = f"Test worker exited with status {result.returncode}"
+        else:
+            problem = event_error or (
+                "Test worker left an incomplete event"
+                if partial_event
+                else _event_problem(events, list_only)
+            )
+        if problem is None and source is not None:
+            try:
+                coverage = LineCoverage.from_dict(
+                    json.loads((root / "coverage.json").read_bytes())
+                )
+            except (OSError, ValueError, KeyError, TypeError):
+                problem = "Test worker did not produce valid line coverage"
     return TestReport(
         events=tuple(events),
         list_only=list_only,
@@ -190,4 +222,7 @@ def run_tests(
         stderr_truncated=stderr_truncated,
         problem=problem,
         timed_out=result.timed_out,
+        interrupted=interrupted,
+        coverage=coverage,
+        coverage_minimum=coverage_minimum,
     )

@@ -1,0 +1,99 @@
+"""Compare wheel-installed worker line records with coverage.py."""
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--coverage-python", type=Path, default=Path(sys.executable))
+    args = parser.parse_args()
+    reference = [str(args.coverage_python.absolute()), "-m", "coverage"]
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        src, tests = root / "src", root / "tests"
+        src.mkdir()
+        tests.mkdir()
+        (src / "subject.py").write_text(
+            "def choose(flag):\n    if flag:\n        return 1\n    return 0\n"
+            "\ndef unused():\n    return -1\n",
+            encoding="utf-8",
+        )
+        (src / "unimported.py").write_text("unreached = 42\n", encoding="utf-8")
+        (src / "excluded.py").write_text("excluded = 3\n", encoding="utf-8")
+        (tests / "test_suite.py").write_text(
+            "import sys\nimport unittest\nfrom pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))\n"
+            "from subject import choose\n"
+            "class Sample(unittest.TestCase):\n"
+            "    def test_selected(self): self.assertEqual(choose(True), 1)\n",
+            encoding="utf-8",
+        )
+        (root / ".coveragerc").write_text(
+            "[run]\nsource = src\nomit = */excluded.py\n"
+            "[report]\nomit = */excluded.py\n",
+            encoding="utf-8",
+        )
+        subprocess.run(
+            [*reference, "run", "-m", "unittest", "discover", "-s", "tests"],
+            cwd=root,
+            check=True,
+            timeout=30,
+        )
+        subprocess.run(
+            [*reference, "json", "-o", "reference.json"],
+            cwd=root,
+            check=True,
+            timeout=30,
+        )
+        expected = {
+            Path(path).relative_to("src").as_posix(): (
+                data["executed_lines"],
+                data["missing_lines"],
+            )
+            for path, data in json.loads((root / "reference.json").read_text())[
+                "files"
+            ].items()
+        }
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-m",
+                "peaches",
+                "test",
+                "tests",
+                "--coverage-source",
+                "src",
+                "--coverage-exclude",
+                "excluded.py",
+                "--json",
+            ],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        coverage = json.loads(result.stdout)["coverage"]
+        actual = {
+            file["path"]: (file["executed"], file["missing"])
+            for file in coverage["files"]
+        }
+        if actual != expected:
+            raise SystemExit(
+                f"Line records differ\ncoverage.py: {expected}\nPeaches: {actual}"
+            )
+        version = subprocess.check_output(
+            [*reference, "--version"], cwd=root, timeout=30, text=True
+        )
+        print(
+            f"{version.splitlines()[0]} matched {len(actual)} files and {coverage['statements']} lines"
+        )
+
+
+if __name__ == "__main__":
+    main()
