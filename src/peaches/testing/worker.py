@@ -202,7 +202,9 @@ def main():
                 _run(request, emit)
             else:
                 with LineCollector(
-                    request.coverage_source, exclude=request.coverage_exclude
+                    request.coverage_source,
+                    exclude=request.coverage_exclude,
+                    exclude_lines=request.coverage_exclude_lines,
                 ) as trace:
                     _run(request, emit)
                 events_path.with_name("coverage.json").write_text(

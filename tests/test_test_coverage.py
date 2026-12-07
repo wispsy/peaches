@@ -96,3 +96,25 @@ class LineCoverageTests(unittest.TestCase):
         self.assertEqual(len(report.test_ids), 2)
         self.assertEqual(report.incomplete_test_ids, report.test_ids)
         self.assertIn("interrupted", report.problem)
+
+    def test_line_exclusions_are_reported_and_affect_the_threshold(self):
+        self.subject.write_text(
+            SOURCE.replace("return 'no'", "return 'no'  # ignore this alternative"),
+            encoding="utf-8",
+        )
+        baseline = run_tests(self.tests, select="*.test_first", coverage_source=self.src)
+        excluded = run_tests(
+            self.tests,
+            select="*.test_first",
+            coverage_source=self.src,
+            coverage_exclude_lines=("ignore this alternative",),
+            coverage_minimum=100,
+        )
+        self.assertEqual(excluded.exit_code, 0)
+        self.assertEqual(excluded.coverage.percent, 100)
+        (file,) = excluded.coverage.files
+        self.assertEqual(file.excluded, (4,))
+        self.assertEqual(file.missing, ())
+        self.assertEqual(LineCoverage.from_dict(excluded.coverage.to_dict()), excluded.coverage)
+        with self.assertRaisesRegex(ValueError, "inventories"):
+            baseline.coverage.merge(excluded.coverage)
