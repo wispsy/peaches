@@ -26,6 +26,7 @@ from .checker import FileReport, ProjectReport, check
 from .diagnostics import Diagnostic, RelatedLocation, SourceEdit
 from .edits import EditError, EditPlan, plan_edits, preview_fixes
 from .graph import ImportEdge, ImportGraph, Module, build_import_graph
+from .import_execution import ImportExecution
 from .policy import (
     ArchitecturePolicy,
     Boundary,
@@ -61,6 +62,7 @@ __all__ = [
     "FileReport",
     "Finding",
     "ImportEdge",
+    "ImportExecution",
     "ImportGraph",
     "Module",
     "Observation",
