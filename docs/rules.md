@@ -52,8 +52,17 @@ deletion, annotation, and exception sites record lexical ownership. They
 provide no guarantee that a value exists at runtime. An owner of `None`
 marks an unsupported binding, such as a wildcard import, type parameter,
 or class-private name that requires mangling. Expressions in annotations
-and type alias values are outside the index. The index supplies no
-reference resolution, control-flow, or cross-file inference.
+and type alias values are outside the index.
+
+`references` lists source name reads, including the read side of augmented
+assignment. Each immutable `Reference` records its spelling, span, occurrence
+scope, and lexical lookup owner. A module owner includes ordinary global or
+built-in lookup, even if the file declares no matching binding. An owner of
+`None` marks a lookup this model leaves unresolved, including implicit class
+namespace reads, mangled names, and generic type-parameter reads. Use the
+owner and spelling together to find matching declaration sites. These facts
+describe lexical lookup. Establishing which definition can reach a read
+requires control-flow analysis.
 
 Qualification compares source declarations with CPython's `symtable` for
 class and function bindings, explicit globals and nonlocals, private names,

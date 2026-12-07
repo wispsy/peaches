@@ -175,6 +175,10 @@ full configured Ruff profile require their own differential results before
 switching the corresponding CI gates. Broader interpreter and platform
 management can follow the Evok build and compatibility milestones.
 
+[PEACH-37](https://github.com/wispsy/peaches/issues/62) starts with source
+name reads and lexical lookup ownership. Import phases, runtime availability,
+and control flow determine the next set of possible-target and usage facts.
+
 Peaches owns unittest qualification and Evok owns the native fixture
 pilot. Use Pretty Notebook for project analysis, parse-py3 for syntax and
 semantic fixtures, serve-asgi for behavioral and performance workloads,

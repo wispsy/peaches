@@ -10,6 +10,85 @@ from peaches.analysis import analyse_source
 
 
 class BindingTests(unittest.TestCase):
+    def test_name_reads_follow_compiler_function_and_closure_lookups(self):
+        raw = """\
+import math
+
+def outer(values):
+    captured = 0
+    class Container:
+        captured = 1
+        read = captured
+        def method(self, default=math):
+            nonlocal captured
+            captured += 1
+            items = [item + captured for item in values]
+            return items, default, missing, __class__
+    return Container
+"""
+        index = analyse_source(Path("references.py"), raw.encode(), None).bindings
+        table = symtable.symtable(raw, "references.py", "exec")
+        outer = table.lookup("outer").get_namespace()
+        compiler_method = (
+            outer.lookup("Container").get_namespace().lookup("method").get_namespace()
+        )
+        self.assertTrue(compiler_method.lookup("captured").is_free())
+        self.assertTrue(compiler_method.lookup("values").is_free())
+        self.assertTrue(compiler_method.lookup("items").is_local())
+        self.assertTrue(compiler_method.lookup("missing").is_global())
+
+        def owner(read):
+            return None if read.owner is None else index.scopes[read.owner].name
+
+        references = {
+            (read.span.start.line, read.name): (
+                index.scopes[read.scope].name,
+                owner(read),
+            )
+            for read in index.references
+        }
+        self.assertEqual(
+            references,
+            {
+                (7, "captured"): ("Container", None),
+                (8, "math"): ("Container", None),
+                (10, "captured"): ("method", "outer"),
+                (11, "item"): ("<comprehension>", "<comprehension>"),
+                (11, "captured"): ("<comprehension>", "outer"),
+                (11, "values"): ("method", "outer"),
+                (12, "items"): ("method", "method"),
+                (12, "default"): ("method", "method"),
+                (12, "missing"): ("method", "<module>"),
+                (12, "__class__"): ("method", None),
+                (13, "Container"): ("outer", "outer"),
+            },
+        )
+
+    def test_name_reads_preserve_uncertainty_and_global_barriers(self):
+        raw = """\
+global_name = 1
+def outer():
+    global_name = 2
+    def middle():
+        global global_name
+        def leaf():
+            return global_name
+    return middle
+class Generic[T]:
+    def method(self):
+        return T, self, __private
+"""
+        index = analyse_source(Path("generic.py"), raw.encode(), None).bindings
+        table = symtable.symtable(raw, "generic.py", "exec")
+        outer = table.lookup("outer").get_namespace()
+        leaf = outer.lookup("middle").get_namespace().lookup("leaf").get_namespace()
+        self.assertTrue(leaf.lookup("global_name").is_global())
+        references = {read.name: read for read in index.references}
+        self.assertEqual(references["global_name"].owner, 0)
+        self.assertIsNone(references["T"].owner)
+        self.assertIsNone(references["__private"].owner)
+        self.assertEqual(references["self"].owner, references["self"].scope)
+
     def test_class_and_closure_owners_against_symtable(self):
         raw = """\
 module = 0
