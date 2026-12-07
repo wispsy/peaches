@@ -425,7 +425,12 @@ def _eager_loop(
         ),
         evidence=(
             Evidence("list", "The iterable expression constructs a list.", span),
-            Evidence("loop", "The loop consumes the list.", file.span(loop)),
+            Evidence(
+                "loop",
+                "The loop consumes the list directly."
+                if materialized is None else "The loop consumes the named list.",
+                file.span(loop),
+            ),
             *details,
         ),
         assumptions=(
