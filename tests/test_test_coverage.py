@@ -1,0 +1,98 @@
+import runpy
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from peaches.coverage import LineCollector, LineCoverage
+from peaches.testing import run_tests
+
+SOURCE = "def choose(flag):\n    if flag:\n        return 'yes'\n    return 'no'\n"
+
+
+class LineCoverageTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.src = self.root / "src"
+        self.src.mkdir()
+        self.subject = self.src / "subject.py"
+        self.subject.write_text(SOURCE, encoding="utf-8")
+        self.tests = self.root / "tests"
+        self.tests.mkdir()
+        (self.tests / "test_sample.py").write_text(
+            "import unittest\n"
+            "from pathlib import Path\n"
+            "import sys\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))\n"
+            "from subject import choose\n"
+            "class Sample(unittest.TestCase):\n"
+            "    def test_first(self): self.assertEqual(choose(True), 'yes')\n"
+            "    def test_second(self): self.assertEqual(choose(False), 'no')\n",
+            encoding="utf-8",
+        )
+
+    def test_worker_measurement_merges_matching_sources_and_enforces_threshold(self):
+        first = run_tests(
+            self.tests,
+            select="*.test_first",
+            coverage_source=self.src,
+            coverage_minimum=90,
+        )
+        self.assertEqual(first.exit_code, 1)
+        self.assertEqual(first.counts["passed"], 1)
+        (file,) = first.coverage.files
+        self.assertEqual(file.executable, (1, 2, 3, 4))
+        self.assertEqual(file.executed, (1, 2, 3))
+        self.assertEqual(file.missing, (4,))
+        second = run_tests(self.tests, select="*.test_second", coverage_source=self.src)
+        merged = first.coverage.merge(second.coverage)
+        self.assertEqual(merged.percent, 100)
+        self.assertEqual(LineCoverage.from_dict(merged.to_dict()), merged)
+        self.subject.write_text(SOURCE + "extra = 1\n", encoding="utf-8")
+        updated = run_tests(self.tests, coverage_source=self.src)
+        with self.assertRaisesRegex(ValueError, "source revisions differ"):
+            merged.merge(updated.coverage)
+
+    def test_public_collector_preserves_source_identity_and_ignores_excluded_paths(
+        self,
+    ):
+        (self.src / "ignore.py").write_text(
+            "raise Exception('unreached')\n", encoding="utf-8"
+        )
+        trace_before = sys.gettrace()
+        with LineCollector(self.src, exclude=("ignore.py",)) as collector:
+            scope = runpy.run_path(str(self.subject))
+            scope["choose"](False)
+        self.assertIs(sys.gettrace(), trace_before)
+        (file,) = collector.report().files
+        self.assertEqual(file.path, "subject.py")
+        self.assertEqual(file.missing, (3,))
+        self.subject.write_text(SOURCE + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            collector.report()
+
+    def test_interrupt_keeps_discovered_unfinished_tests_and_discards_coverage(self):
+        test = self.tests / "test_sample.py"
+        test.write_text(
+            test.read_text(encoding="utf-8").replace(
+                "    def test_first(self): self.assertEqual(choose(True), 'yes')",
+                "    def test_first(self):\n"
+                "        import time\n"
+                "        while True: time.sleep(0.05)",
+            ),
+            encoding="utf-8",
+        )
+
+        def interrupt(event):
+            if event.kind == "test_started":
+                raise KeyboardInterrupt
+
+        report = run_tests(self.tests, coverage_source=self.src, on_event=interrupt)
+        self.assertTrue(report.interrupted)
+        self.assertEqual(report.exit_code, 130)
+        self.assertIsNone(report.coverage)
+        self.assertEqual(len(report.test_ids), 2)
+        self.assertEqual(report.incomplete_test_ids, report.test_ids)
+        self.assertIn("interrupted", report.problem)

@@ -27,6 +27,15 @@ def configure_test_command(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--timeout", type=float, default=60.0, help="Worker timeout in seconds"
     )
+    command.add_argument(
+        "--coverage-source", help="Source directory for worker line coverage"
+    )
+    command.add_argument(
+        "--coverage-exclude", action="append", default=[], help="Coverage path glob"
+    )
+    command.add_argument(
+        "--coverage-minimum", type=float, help="Minimum line percentage"
+    )
     output = command.add_mutually_exclusive_group()
     output.add_argument(
         "--json", action="store_true", help="Emit the schema-1 test report"
@@ -60,6 +69,10 @@ def _print_report(report: TestReport):
             print("[output truncated]", file=stream)
     if report.problem is not None:
         print(report.problem, file=sys.stderr)
+        if report.incomplete_test_ids:
+            print(
+                f"Incomplete tests: {len(report.incomplete_test_ids)}", file=sys.stderr
+            )
     elif report.list_only:
         for test_id in report.test_ids:
             print(test_id)
@@ -77,6 +90,19 @@ def _print_report(report: TestReport):
         summary = f" ({outcomes})" if outcomes else ""
         verdict = "OK" if report.passed else "FAILED"
         print(f"Ran {sum(counts.values())} tests{summary}. {verdict}")
+        if report.coverage is not None:
+            coverage = report.coverage
+            print(
+                f"Line coverage {coverage.percent:.2f}% ({coverage.covered}/{coverage.statements})"
+            )
+            if (
+                report.coverage_minimum is not None
+                and coverage.percent < report.coverage_minimum
+            ):
+                print(
+                    f"Required line coverage {report.coverage_minimum:g}%",
+                    file=sys.stderr,
+                )
 
 
 def run_test_command(args: argparse.Namespace) -> int:
@@ -89,6 +115,9 @@ def run_test_command(args: argparse.Namespace) -> int:
             select=args.select,
             list_only=args.list,
             timeout=args.timeout,
+            coverage_source=args.coverage_source,
+            coverage_exclude=args.coverage_exclude,
+            coverage_minimum=args.coverage_minimum,
             on_event=_event if args.events else None,
         )
     except (OSError, ValueError) as error:

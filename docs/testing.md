@@ -137,4 +137,24 @@ worker can leave partial events before the final report.
 
 Argument errors go to standard error. Once started, failed and incomplete
 runs still produce a JSON report when requested. On Ctrl+C, the CLI stops
-the worker and returns 130.
+the worker and returns 130. The report marks the interruption and lists
+discovered identities that had neither a terminal outcome nor a fixture block.
+
+## Line coverage
+
+```sh
+peaches test tests --coverage-source src --coverage-exclude 'generated/*' --coverage-minimum 85
+peaches test tests --coverage-source src --json
+```
+
+The worker attributes Python line events to executable lines in the
+selected source directory, including unimported files. The JSON coverage
+record includes relative paths, source SHA256 digests and executable,
+executed, and missing lines. The percentage threshold uses the unrounded
+ratio. Runs that fail or are interrupted cannot pass verification.
+
+Use `peaches.coverage.LineCollector` as a context manager for line collection
+outside the runner. `LineCoverage.merge` combines matching inventories and
+rejects changes in file content or executable lines. This implementation
+measures the worker's main thread. Branches, child processes, other threads,
+and statement-level pragma matching remain coverage qualification work.

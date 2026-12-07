@@ -3,6 +3,8 @@
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+from ..coverage import LineCoverage
+
 Outcome = Literal[
     "passed", "failure", "error", "skipped", "expected_failure", "unexpected_success"
 ]
@@ -40,6 +42,9 @@ class TestReport:
     stderr_truncated: bool = False
     problem: str | None = None
     timed_out: bool = False
+    interrupted: bool = False
+    coverage: LineCoverage | None = None
+    coverage_minimum: float | None = None
 
     @property
     def test_ids(self) -> tuple[str, ...]:
@@ -76,9 +81,31 @@ class TestReport:
 
     @property
     def exit_code(self) -> int:
+        if self.interrupted:
+            return 130
         if self.problem is not None:
             return 2
-        return int(any(event.outcome in _UNSUCCESSFUL for event in self.events))
+        return int(
+            any(event.outcome in _UNSUCCESSFUL for event in self.events)
+            or (
+                self.coverage_minimum is not None
+                and (
+                    self.coverage is None
+                    or self.coverage.percent < self.coverage_minimum
+                )
+            )
+        )
+
+    @property
+    def incomplete_test_ids(self) -> tuple[str, ...]:
+        if self.list_only:
+            return ()
+        terminal = {
+            event.test_id
+            for event in self.events
+            if event.kind in {"test_finished", "test_blocked"}
+        }
+        return tuple(test_id for test_id in self.test_ids if test_id not in terminal)
 
     @property
     def passed(self) -> bool:
@@ -94,6 +121,7 @@ class TestReport:
             "test_ids": self.test_ids,
             "counts": self.counts,
             "blocked_test_ids": self.blocked_test_ids,
+            "incomplete_test_ids": self.incomplete_test_ids,
             "duration_seconds": self.duration_seconds,
             "stdout": self.stdout,
             "stderr": self.stderr,
@@ -101,7 +129,12 @@ class TestReport:
             "stderr_truncated": self.stderr_truncated,
             "problem": self.problem,
             "timed_out": self.timed_out,
+            "interrupted": self.interrupted,
         }
+        if self.coverage is not None:
+            payload["coverage"] = self.coverage.to_dict()
+        if self.coverage_minimum is not None:
+            payload["coverage_minimum"] = self.coverage_minimum
         if include_events:
             payload["events"] = tuple(asdict(event) for event in self.events)
         return payload
@@ -115,3 +148,5 @@ class _TestRequest:
     select: tuple[str, ...] = ()
     list_only: bool = False
     backend: Backend = "unittest"
+    coverage_source: str | None = None
+    coverage_exclude: tuple[str, ...] = ()
