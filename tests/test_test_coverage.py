@@ -1,6 +1,7 @@
 import runpy
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -118,3 +119,55 @@ class LineCoverageTests(unittest.TestCase):
         self.assertEqual(LineCoverage.from_dict(excluded.coverage.to_dict()), excluded.coverage)
         with self.assertRaisesRegex(ValueError, "inventories"):
             baseline.coverage.merge(excluded.coverage)
+
+    def test_joined_threads_are_measured_and_have_a_distinct_scope(self):
+        (self.tests / "test_sample.py").write_text(
+            "import sys, threading, unittest\nfrom pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))\n"
+            "from subject import choose\n"
+            "class Sample(unittest.TestCase):\n"
+            "    def test_thread(self):\n"
+            "        thread = threading.Thread(target=choose, args=(True,))\n"
+            "        thread.start()\n"
+            "        thread.join()\n",
+            encoding="utf-8",
+        )
+        baseline = run_tests(self.tests, coverage_source=self.src).coverage
+        threaded = run_tests(self.tests, coverage_source=self.src, coverage_threads=True).coverage
+        self.assertEqual(baseline.files[0].executed, (1,))
+        self.assertEqual(threaded.files[0].executed, (1, 2, 3))
+        self.assertEqual(threaded.scope, "joined-threads")
+        self.assertEqual(LineCoverage.from_dict(threaded.to_dict()), threaded)
+        with self.assertRaisesRegex(ValueError, "scopes differ"):
+            baseline.merge(threaded)
+
+    def test_unjoined_thread_cannot_produce_a_complete_report(self):
+        release = threading.Event()
+        thread = threading.Thread(target=release.wait, name="unfinished")
+        before = threading.gettrace()
+        try:
+            with LineCollector(self.src, include_threads=True) as collector:
+                thread.start()
+            self.assertIs(threading.gettrace(), before)
+            with self.assertRaisesRegex(ValueError, "threads were still running: unfinished"):
+                collector.report()
+        finally:
+            release.set()
+            if thread.ident is not None:
+                thread.join()
+
+    def test_unjoined_worker_thread_fails_even_after_the_test_returns(self):
+        (self.tests / "test_sample.py").write_text(
+            "import threading\nimport unittest\n"
+            "class Sample(unittest.TestCase):\n"
+            "    def test_leaves_thread(self):\n"
+            "        worker = threading.Thread(target=threading.Event().wait,\n"
+            "                                  name='unjoined-worker', daemon=True)\n"
+            "        worker.start()\n",
+            encoding="utf-8",
+        )
+        report = run_tests(self.tests, coverage_source=self.src, coverage_threads=True)
+        self.assertEqual(report.counts["passed"], 1)
+        self.assertEqual(report.exit_code, 2)
+        self.assertIsNone(report.coverage)
+        self.assertIn("threads were still running: unjoined-worker", report.problem)

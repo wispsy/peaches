@@ -151,3 +151,4 @@ class _TestRequest:
     coverage_source: str | None = None
     coverage_exclude: tuple[str, ...] = ()
     coverage_exclude_lines: tuple[str, ...] = ()
+    coverage_threads: bool = False
