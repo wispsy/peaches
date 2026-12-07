@@ -46,6 +46,12 @@ measurement includes tracing, source inventory, and report serialization.
 
 ## Develop with Evok
 
+| Profile | Current workflow |
+| --- | --- |
+| Bootstrap | Install Peaches with a standard Python installer. Build Evok and Evok Build from their checked-in PEP 517 backend using a standard frontend. Each project can bootstrap independently. |
+| Native development | Evok manages the locked environment, tool execution, builds, and verification. Peaches runs its required tests in reciprocal CI, and published Peaches verifies Evok syntax on Python 3.12–3.14. Evok retains Ruff, pytest, and pytest-cov for its required lint and test jobs while the remaining capability gates are open. |
+| Independent reference | Use standard Python installers, uv, uv_build, unittest, Ruff, pytest, pytest-cov, and coverage.py for the relevant compatibility and differential checks. Peaches still declares uv_build as its source backend. |
+
 Peaches is the root of an Evok workspace, so installation makes the source
 checkout importable inside its managed environment. Its runtime dependency
 is declared in the project metadata. Run `ev install` to resolve, lock, and
@@ -126,10 +132,12 @@ ran the same `unittest` suites. These pilots exposed and verified fixes
 for deferred annotation bytecode and inline ellipsis stubs.
 
 The installed-wheel comparison in `scripts/qualify_line_coverage.py` matches
-coverage.py 7.17.2 across three files and 16 measured lines. It checks
+coverage.py 7.17.2 across three files and 18 measured lines. It checks
 executed and missing sets, explicit exclusions on a multiline conditional
 and a decorated method, a configured exclusion, and a `pragma: no branch`
-control that remains executable in line coverage. Stub ellipses and
+control that remains executable in line coverage. It includes a line
+executed exclusively in a joined Python thread. Coverage fails if a
+thread is still running when collection ends. Stub ellipses and
 docstrings are handled by the executable line inventory.
 
 ## Ruff overlap
