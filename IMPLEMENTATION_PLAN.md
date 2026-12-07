@@ -208,7 +208,7 @@ Keep a single repository and distribution. Establish subsystem boundaries as eac
 | Opt-in core lint | Independently qualified for the fixture corpus | `scripts/qualify_ruff_core.py` compares code, file, source position, and status, including the original four-error control. The broader Evok configuration remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80). |
 | Test execution | Adopted for Peaches development | `scripts/qualify_evok.py` compares identities, outcomes, and deliberate failure cleanup. Fixture and interruption extensions are tracked separately. |
 | Independent coverage | Line fixture independently qualified | `scripts/qualify_line_coverage.py` compares executed and missing lines with coverage.py. `tests/test_test_coverage.py` covers thresholds, source identities and interruption. Branch, subprocess and Evok-wide qualification remain open in [PEACH-50](https://github.com/wispsy/peaches/issues/81). |
-| Matched performance | Blocked on candidate measurement | [PEACH-39](https://github.com/wispsy/peaches/issues/64) records the prior baseline. |
+| Matched performance | Independently reproducible baseline and candidate | [Matched semantic and lint performance](docs/qualification.md#matched-semantic-and-lint-performance) records exact revisions, medians, ranges and peak RSS. PCH201 now uses shared lexical bindings. Broader resource and behavior evidence remains open in [PEACH-39](https://github.com/wispsy/peaches/issues/64). |
 | Published compatibility | Blocked | Starting main `075dab7` builds 0.5.1 with parse-py3 `>=0.1.0,<0.2`. GitHub and PyPI carry 0.5.0. Qualify and prepare the coordinated candidates after remaining gates. |
 
 | Level | Qualification |
