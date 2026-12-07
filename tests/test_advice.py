@@ -98,6 +98,23 @@ def collect(values):
             {item.id for item in third.evidence}, {"list", "loop", "return"}
         )
 
+    def test_pch201_distinguishes_same_spelling_from_a_shared_binding(self):
+        source = """\
+def collect(values, other):
+    for item in [item for item in values]:
+        process([values + 1 for values in other])
+    for item in [item for item in values]:
+        process([element for element in values])
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text(source, encoding="utf-8")
+            shadowed, shared = advise(path).files[0].assessments
+        self.assertNotIn("shared-name", {item.id for item in shadowed.evidence})
+        evidence = next(item for item in shared.evidence if item.id == "shared-name")
+        self.assertIn("same lexical binding", evidence.statement)
+        self.assertEqual(evidence.span.start.line, 5)
+
     def test_skips_non_candidates_and_shares_discovery_and_errors(self):
         source = """\
 async def transform(source):

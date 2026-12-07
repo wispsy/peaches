@@ -63,9 +63,10 @@ comprehension as an alternative and offers no source edit.
 When the source contains a `break` targeting the loop or a `return` in its
 body, the recommendation describes when to keep eager evaluation. A `raise`
 can interrupt iteration if it propagates. The advisory also points to producer
-calls, a spelling shared with the first iterable, and `append` or `add` calls
+calls, a lexical binding read by the first iterable and the body, and `append` or `add` calls
 that mention the loop target. These source sites help guide review of effects,
-binding, and retention. A single comprehension clause over an unstarred tuple
+binding, and retention. A nested comprehension can bind the same spelling
+independently. A single comprehension clause over an unstarred tuple
 literal gives a static upper bound on the number of items produced.
 
 ```python
