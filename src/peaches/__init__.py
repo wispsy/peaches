@@ -25,6 +25,7 @@ from .builtins import BUILTIN_RULES
 from .checker import FileReport, ProjectReport, check
 from .diagnostics import Diagnostic, RelatedLocation, SourceEdit
 from .edits import EditError, EditPlan, plan_edits, preview_fixes
+from .flow import BindingAvailability
 from .graph import ImportEdge, ImportGraph, Module, build_import_graph
 from .import_execution import ImportExecution
 from .policy import (
@@ -48,6 +49,7 @@ __all__ = [
     "Assessment",
     "Assumption",
     "Binding",
+    "BindingAvailability",
     "BindingIndex",
     "BindingScope",
     "Boundary",
