@@ -35,7 +35,18 @@ programmable assessment records.
 For test discovery, filtering, structured results, and live events, see
 [test execution](docs/testing.md).
 
-For development, run `uv sync --locked` and `uv run peaches test tests`.
+For development with Evok, use an Evok build with `ev exec`.
+
+```sh
+ev install
+ev sync
+ev exec peaches test tests
+ev exec peaches check src tests
+ev build
+```
+
+See the [development workflow](docs/qualification.md#develop-with-evok) for
+bootstrapping Evok or developing independently with uv.
 
 See the [implementation plan](IMPLEMENTATION_PLAN.md) and [Peaches GitHub Project](https://github.com/orgs/wispsy/projects/33) for the roadmap.
 

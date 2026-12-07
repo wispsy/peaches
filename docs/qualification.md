@@ -1,5 +1,41 @@
 # Lint compatibility and editor qualification
 
+## Develop with Evok
+
+Peaches is the root of an Evok workspace, so installation makes the source
+checkout importable inside its managed environment. Its runtime dependency
+is declared in the project metadata. Run `ev install` to resolve, lock, and
+install the checkout and its dependencies. Use `ev sync` to replay the lock,
+`ev env inspect` to see the active environment, and `ev exec` to verify and run
+a command inside it. After changing source or package metadata, use
+`ev install` to refresh the editable fingerprint. Use `ev add <requirement>`
+and `ev remove <name>` for dependency changes.
+
+```sh
+ev exec peaches lint src tests --json
+ev exec peaches arch --source-root src --json
+ev exec peaches advise src --json
+ev exec peaches test tests --json
+ev build
+```
+
+Use an Evok build containing [project command execution](https://github.com/wispsy/evok/pull/76).
+Until that command is available in a release, bootstrap from a checked-out
+Evok revision with a separate Python environment. The Evok and Evok Build
+wheels can be built from their checked-in PEP 517 backend, without Peaches.
+The reciprocal CI job records its exact Evok revision and bootstraps the
+two wheels with `uv build --offline --no-sources`. You can use
+`uv sync --locked` and `uv run peaches test tests` to develop Peaches without
+Evok. The Peaches sdist continues to declare its independent uv_build
+backend. Evok Build can also construct Peaches wheels and sdists directly.
+
+The reciprocal CI job exercises lock replay, successful and deliberately
+failing commands and builds, byte-for-byte build repeats, and clean wheel
+installation. It compares Evok's individual test identities and outcomes
+against pytest. The separate package jobs establish independent artifact
+compatibility, including Windows. Retain Ruff and coverage qualification
+until the differential gates in the implementation plan pass.
+
 ## Ruff overlap
 
 The comparison uses Ruff 0.17.4 with `W291` and `W293` explicitly enabled.

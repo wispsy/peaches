@@ -1,4 +1,6 @@
 .venv/
+/.evok/
+/evok.lock
 __pycache__/
 *.pyc
 dist/

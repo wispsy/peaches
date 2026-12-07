@@ -28,3 +28,85 @@ jobs:
       - run: python -m pip install uv
       - run: uv build --out-dir dist
       - run: python scripts/qualify.py dist
+  evok:
+    name: Reciprocal Evok qualification (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: peaches
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: peaches
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: wispsy/evok
+          ref: cbd53e83b5011b624a5ba3be8d8d674fb5487196
+          path: evok
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Bootstrap Evok from independently built wheels
+        run: |
+          python -m pip install uv==0.13.9
+          uv build --offline --no-sources ../evok/packages/evok-build --out-dir "$RUNNER_TEMP/bootstrap"
+          uv build --offline --no-sources ../evok --out-dir "$RUNNER_TEMP/bootstrap"
+          uv venv "$RUNNER_TEMP/evok-tool" --python "$(command -v python)"
+          uv pip install --no-index --python "$RUNNER_TEMP/evok-tool/bin/python" "$RUNNER_TEMP/bootstrap/"*.whl
+      - name: Manage, test, and build Peaches with Evok
+        run: |
+          ev="$RUNNER_TEMP/evok-tool/bin/ev"
+          "$ev" install
+          cp evok.lock "$RUNNER_TEMP/first.lock"
+          "$ev" sync
+          cmp evok.lock "$RUNNER_TEMP/first.lock"
+          "$ev" exec peaches test tests --timeout 120 --json > "$RUNNER_TEMP/peaches-tests.json"
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert len(r["test_ids"]) == r["counts"]["passed"] > 0; print(r["counts"], r["duration_seconds"])' "$RUNNER_TEMP/peaches-tests.json"
+          "$ev" exec -m peaches check src tests
+          "$ev" build --dist "$RUNNER_TEMP/peaches-dist"
+          "$ev" build --dist "$RUNNER_TEMP/peaches-repeat"
+          for artifact in "$RUNNER_TEMP/peaches-dist/"*; do
+            cmp "$artifact" "$RUNNER_TEMP/peaches-repeat/${artifact##*/}"
+          done
+      - name: Check unsuccessful test and build exits
+        run: |
+          ev="$RUNNER_TEMP/evok-tool/bin/ev"
+          mkdir "$RUNNER_TEMP/test-control" "$RUNNER_TEMP/build-control"
+          printf 'def test_expected_failure():\n    assert False\n' > "$RUNNER_TEMP/test-control/test_control.py"
+          test_status=0
+          "$ev" exec peaches test "$RUNNER_TEMP/test-control" --backend native --json || test_status=$?
+          test "$test_status" -eq 1
+          printf '[project\n' > "$RUNNER_TEMP/build-control/pyproject.toml"
+          if "$ev" build "$RUNNER_TEMP/build-control" --dist "$RUNNER_TEMP/invalid-dist"; then
+            exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/invalid-dist"
+      - name: Compare Peaches and pytest on Evok
+        run: |
+          "$RUNNER_TEMP/evok-tool/bin/ev" build ../evok --workspace --dist "$RUNNER_TEMP/evok-dist"
+          uv venv "$RUNNER_TEMP/reference" --python "$(command -v python)"
+          uv venv "$RUNNER_TEMP/native" --python "$(command -v python)"
+          uv pip install --python "$RUNNER_TEMP/reference/bin/python" \
+            pytest==9.2.0 "$RUNNER_TEMP/evok-dist/"*.whl
+          uv pip install --python "$RUNNER_TEMP/native/bin/python" \
+            "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/peaches-dist/"*.whl
+          python scripts/qualify_evok.py ../evok \
+            --pytest-python "$RUNNER_TEMP/reference/bin/python" \
+            --native-python "$RUNNER_TEMP/native/bin/python"
+      - name: Qualify Evok-built Peaches wheels and source distributions
+        if: matrix.python == '3.12'
+        run: python scripts/qualify.py "$RUNNER_TEMP/peaches-dist"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evok-qualification-${{ matrix.python }}
+          path: |
+            peaches/evok.lock
+            ${{ runner.temp }}/peaches-tests.json
+          if-no-files-found: ignore
