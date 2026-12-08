@@ -112,21 +112,17 @@ def advise(
         feature_version=feature_version,
         config=config,
     )
-    return AdviceReport(
-        tuple(
-            FileAdvice(
-                file.path,
-                file.diagnostics,
-                tuple(
-                    sorted(
-                        _evaluate_advisories(file, selected),
-                        key=lambda item: item.observation.span.start,
-                    )
-                ),
-            )
-            for file in AnalysisSession(selection).files()
-        )
+    return AdviceReport(tuple(
+        advise_file(file, selected) for file in AnalysisSession(selection).files()
+    ))
+
+
+def advise_file(file: SourceContext, selected: tuple[Advisory, ...]) -> FileAdvice:
+    assessments = sorted(
+        _evaluate_advisories(file, selected),
+        key=lambda item: item.observation.span.start,
     )
+    return FileAdvice(file.path, file.diagnostics, tuple(assessments))
 
 
 def _evaluate_advisories(

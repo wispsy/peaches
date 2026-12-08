@@ -35,6 +35,7 @@ from .policy import (
     evaluate_architecture,
 )
 from .rules import Finding, Rule, RuleContext, RuleError, lint, rule_inventory
+from .verification import VerificationReport, VerificationStage, verify
 
 __all__ = [
     "BUILTIN_ADVISORIES",
@@ -76,6 +77,8 @@ __all__ = [
     "RuleContext",
     "RuleError",
     "SourceEdit",
+    "VerificationReport",
+    "VerificationStage",
     "advise",
     "build_import_graph",
     "check",
@@ -85,4 +88,5 @@ __all__ = [
     "plan_edits",
     "preview_fixes",
     "rule_inventory",
+    "verify",
 ]

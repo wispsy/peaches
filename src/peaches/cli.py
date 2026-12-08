@@ -12,6 +12,7 @@ from .edits import preview_fixes
 from .policy import check_architecture
 from .rules import RuleError, lint, load_rule, rule_inventory
 from .testing.cli import configure_test_command, run_test_command
+from .verification import verify
 
 
 def main(argv=None) -> int:
@@ -68,6 +69,9 @@ def main(argv=None) -> int:
     inventory.add_argument("--config")
     inventory.add_argument("--path", help="Apply configured ignores for this file")
     inventory.add_argument("--rule", action="append", default=[], help="Inspect an additional rule identifier")
+    verification = commands.add_parser("verify", help="Run configured verification stages")
+    verification.add_argument("--config", help="Read [tool.peaches] from this TOML file")
+    verification.add_argument("--json", action="store_true", help="Emit the schema-1 verification report")
     configure_test_command(
         commands.add_parser("test", help="Discover or run trusted Python tests")
     )
@@ -75,6 +79,20 @@ def main(argv=None) -> int:
     if args.command == "test":
         return run_test_command(args)
     try:
+        if args.command == "verify":
+            report = verify(config=args.config)
+            if args.json:
+                print(json.dumps(report.to_dict()))
+            else:
+                for stage in report.stages:
+                    print(f"{stage.name}: {stage.outcome} ({stage.duration_seconds:.3f}s)")
+                    for file in stage.evidence.get("files", ()):
+                        for diagnostic in file["diagnostics"]:
+                            line = diagnostic["span"]["start"]["line"]
+                            print(f"  {file['path']}:{line}: {diagnostic['code']} {diagnostic['message']}")
+                        for assessment in file.get("assessments", ()):
+                            print(f"  {file['path']}: {assessment['code']} {assessment['observation']['statement']}")
+            return 0 if report.passed else 1
         if args.command == "rules":
             print(json.dumps(rule_inventory(
                 profile=args.profile, config=args.config, path=args.path, requested=args.rule,
