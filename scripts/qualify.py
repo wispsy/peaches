@@ -63,19 +63,26 @@ def main():
             entry_point = python.with_name(
                 "peaches.exe" if os.name == "nt" else "peaches"
             )
-            tests = run(
+            verification = run(
                 [
                     str(entry_point),
-                    "test",
-                    str(ROOT / "tests"),
+                    "verify",
+                    "--config",
+                    str(ROOT / "pyproject.toml"),
                     "--json",
-                    "--timeout",
-                    "120",
                 ],
                 outside,
                 capture_output=True,
             )
-            report = json.loads(tests.stdout)
+            unified = json.loads(verification.stdout)
+            results = {stage["name"]: stage for stage in unified["stages"]}
+            if unified["schema"] != 1 or not unified["passed"] or {
+                name: stage["outcome"] for name, stage in results.items()
+            } != {"syntax": "passed", "lint": "passed", "tests": "passed"}:
+                raise SystemExit(
+                    f"Installed verification did not pass the configured stages from {artifact.name}"
+                )
+            report = results["tests"]["evidence"]
             count = sum(report["counts"].values())
             if not (
                 report["schema"] == 1
@@ -86,7 +93,7 @@ def main():
                 raise SystemExit(
                     f"Installed runner did not complete its test suite from {artifact.name}"
                 )
-            print(f"Peaches completed {count} tests from {artifact.name}", flush=True)
+            print(f"Peaches verified its source and completed {count} tests from {artifact.name}", flush=True)
             native = outside / "native"
             native.mkdir()
             (native / "test_sample.py").write_bytes(

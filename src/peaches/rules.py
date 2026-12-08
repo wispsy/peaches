@@ -18,7 +18,7 @@ from .analysis import (
     _analysis_requirements,
     _AnalysisContext,
 )
-from .checker import ProjectReport, file_report
+from .checker import FileReport, ProjectReport, file_report
 from .diagnostics import Category, Diagnostic, RelatedLocation, Severity, SourceEdit
 from .discovery import SourceSelection, configured_strings, select_sources
 
@@ -291,19 +291,23 @@ def lint(
         config=config,
     )
     policy = LintPolicy.from_selection(selection, rules, profile)
-    files = []
-    for file in AnalysisSession(selection).files():
-        ignored = inline_ignores(file)
-        findings = tuple(evaluate_file(file, policy.rules_for(file.path)))
-        visible = tuple(visible_findings(findings, ignored))
-        suppressed = (
-            tuple(finding for finding in findings if _is_ignored(finding, ignored))
-            if policy.profile else ()
-        )
-        files.append(file_report(file, visible, suppressed=suppressed))
+    files = tuple(
+        lint_file(file, policy) for file in AnalysisSession(selection).files()
+    )
     if policy.profile and not files:
         raise ValueError(f"{policy.profile} selected no Python files")
-    return ProjectReport(tuple(files))
+    return ProjectReport(files)
+
+
+def lint_file(file: SourceContext, policy: LintPolicy) -> FileReport:
+    ignored = inline_ignores(file)
+    findings = tuple(evaluate_file(file, policy.rules_for(file.path)))
+    visible = tuple(visible_findings(findings, ignored))
+    suppressed = (
+        tuple(finding for finding in findings if _is_ignored(finding, ignored))
+        if policy.profile else ()
+    )
+    return file_report(file, visible, suppressed=suppressed)
 
 
 def rule_inventory(

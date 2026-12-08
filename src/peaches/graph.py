@@ -188,7 +188,13 @@ def _resolve(
 def graph_from_session(
     session: AnalysisSession, external_modules: Iterable[str]
 ) -> ImportGraph:
-    entries = [_module_facts(file, session.selection.roots) for file in session.files()]
+    return graph_from_files(session.files(), session.selection.roots, external_modules)
+
+
+def graph_from_files(
+    files: Iterable[SourceContext], roots: tuple[Path, ...], external_modules: Iterable[str] = ()
+) -> ImportGraph:
+    entries = [_module_facts(file, roots) for file in files]
     index = _module_index((item.module, item.root) for item in entries)
     externals = set(sys.stdlib_module_names).union(external_modules)
     edges = []
