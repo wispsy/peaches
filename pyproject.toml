@@ -1,6 +1,6 @@
 [project]
 name = "peaches"
-version = "0.6.0"
+version = "0.7.0"
 description = "Programmable Python source verification, advice, and test execution"
 readme = "README.md"
 license = "MIT"
@@ -26,3 +26,10 @@ source-include = ["tests/*.py", "scripts/*.py", "CHANGELOG.md", "IMPLEMENTATION_
 
 [tool.evok.workspace]
 members = []
+
+[tool.peaches]
+source-roots = ["src", "tests"]
+
+[tool.peaches.verify]
+lint = "wispsy-core-v1"
+tests = {timeout = 120}
