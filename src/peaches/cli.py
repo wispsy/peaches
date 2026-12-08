@@ -86,13 +86,23 @@ def main(argv=None) -> int:
             else:
                 for stage in report.stages:
                     print(f"{stage.name}: {stage.outcome} ({stage.duration_seconds:.3f}s)")
+                    if problem := stage.evidence.get("problem"):
+                        print(f"  {problem}")
+                    if measurement := stage.evidence.get("measurement"):
+                        print(f"  {measurement['percent']:.2f}% line coverage")
+                    if status := stage.evidence.get("status"):
+                        if detail := status["detail"]:
+                            print(f"  {detail}")
+                    for event in stage.evidence.get("events", ()):
+                        if event["outcome"] in ("failure", "error", "unexpected_success"):
+                            print(f"  {event['outcome']}: {event['test_id'] or event['detail']}")
                     for file in stage.evidence.get("files", ()):
                         for diagnostic in file["diagnostics"]:
                             line = diagnostic["span"]["start"]["line"]
                             print(f"  {file['path']}:{line}: {diagnostic['code']} {diagnostic['message']}")
                         for assessment in file.get("assessments", ()):
                             print(f"  {file['path']}: {assessment['code']} {assessment['observation']['statement']}")
-            return 0 if report.passed else 1
+            return report.exit_code
         if args.command == "rules":
             print(json.dumps(rule_inventory(
                 profile=args.profile, config=args.config, path=args.path, requested=args.rule,

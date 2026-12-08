@@ -56,7 +56,7 @@ These milestones describe intended capabilities. GitHub issues carry the scope a
 | 0.4 | Reasoning and advice | Represent observations, evidence, assumptions, inferences, consequences, and conditional alternatives in queryable assessments. |
 | 0.5 | Test execution | Qualify the `unittest` and native function backends with shared discovery options, subprocess execution, test events, and reports. Use Peaches and Evok as real-suite qualification targets. |
 | 0.6 | Performance and coverage | Qualify profiling and benchmarking, measurement provenance, and coverage collection. Stage coverage reporting after instrumentation and source attribution are confirmed. |
-| 0.7 | Unified verification | Combine static and dynamic results in a configured workflow. Use import and coverage evidence to prioritize tests before considering selective execution. |
+| 0.7 | Unified verification | Combine static and dynamic results in a configured workflow. Retain import and coverage evidence for test prioritization. |
 | 0.8 | Replacement qualification | Expand lint and import organization, format source, qualify caching and compatibility profiles, and document migration behavior. |
 | 0.9 | Developer integration | Qualify incremental editor analysis, LSP, and terminal presentation with real consumers. |
 | 1.0 | Stable verification platform | Qualify supported APIs, contracts, and deployment workflows. |

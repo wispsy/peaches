@@ -16,6 +16,7 @@ Peaches requires Python 3.12 or newer. Install from this checkout with
     peaches fix src
     peaches advise src --json
     peaches test tests --json
+    peaches verify --json
 
     from peaches import check
 
@@ -35,13 +36,15 @@ programmable assessment records.
 For test discovery, filtering, structured results, and live events, see
 [test execution](docs/testing.md).
 
+Set the stages in `[tool.peaches.verify]` and run `peaches verify` for a
+[combined verification report](docs/verification.md).
+
 For development with Evok, use an Evok build with `ev exec`.
 
 ```sh
 ev install
 ev sync
-ev exec peaches test tests
-ev exec peaches check src tests
+ev exec peaches verify
 ev build
 ```
 

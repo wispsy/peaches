@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0
+
+- Run configured syntax, lint, architecture, tests, worker line coverage,
+  and advisory analysis with `peaches verify` or `peaches.verify()`.
+- Collect stage outcomes, timings, diagnostics, and evidence in one
+  versioned report. Test failures and coverage thresholds produce separate
+  results. Test execution and advice require explicit configuration.
+
+See the [verification guide](docs/verification.md) for configuration and
+supported checks.
+
 ## 0.6.0
 
 - Add **Wispsy Core v1**, a versioned profile for syntax and compilation,
