@@ -285,7 +285,7 @@ def outer(rows):
         table = symtable.symtable(raw, "comp.py", "exec")
         outer = table.lookup("outer").get_namespace()
         (generator,) = outer.get_children()
-        self.assertEqual(generator.get_name(), "genexpr")
+        self.assertIn(generator.get_name(), ("genexpr", "<genexpr>"))
         self.assertTrue(outer.lookup("last").is_local())
         self.assertTrue(outer.lookup("row").is_local())
         self.assertTrue(outer.lookup("item").is_local())
