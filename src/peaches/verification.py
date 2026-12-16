@@ -7,12 +7,13 @@ from pathlib import Path
 from time import monotonic
 from typing import Literal
 
-from .advice import BUILTIN_ADVISORIES, AdviceReport, advise_file
+from .advice import BUILTIN_ADVISORIES, advice_report, advise_file
 from .analysis import AnalysisSession, SourceContext
 from .checker import ProjectReport, file_report
 from .discovery import select_sources
 from .graph import graph_from_files
 from .policy import _policy, evaluate_architecture
+from .python_versions import PythonVersionAdvice
 from .rules import LintPolicy, lint_file
 from .testing import run_tests
 
@@ -76,6 +77,7 @@ def verify(*, config: str | Path | None = None) -> VerificationReport:
         LintPolicy.from_selection(selection, None, lint) if lint is not False else None
     )
     architecture_policy = _policy(selection.settings) if architecture else None
+    versions = PythonVersionAdvice.from_selection(selection) if advice else None
 
     syntax_files = []
     lint_files = []
@@ -97,7 +99,7 @@ def verify(*, config: str | Path | None = None) -> VerificationReport:
                 durations["lint"] += monotonic() - stage_started
             if advice:
                 stage_started = monotonic()
-                advice_files.append(advise_file(file, BUILTIN_ADVISORIES))
+                advice_files.append(advise_file(file, BUILTIN_ADVISORIES, versions))
                 durations["advice"] += monotonic() - stage_started
             yield file
             source_started = monotonic()
@@ -125,7 +127,9 @@ def verify(*, config: str | Path | None = None) -> VerificationReport:
     if architecture_report is not None:
         reports["architecture"] = architecture_report
     if advice:
-        reports["advice"] = AdviceReport(tuple(advice_files))
+        stage_started = monotonic()
+        reports["advice"] = advice_report(advice_files, versions)
+        durations["advice"] += monotonic() - stage_started
     stages = tuple(
         VerificationStage(
             name,

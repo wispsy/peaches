@@ -57,7 +57,7 @@ These milestones describe intended capabilities. GitHub issues carry the scope a
 | 0.5 | Test execution | Qualify the `unittest` and native function backends with shared discovery options, subprocess execution, test events, and reports. Use Peaches and Evok as real-suite qualification targets. |
 | 0.6 | Performance and coverage | Qualify profiling and benchmarking, measurement provenance, and coverage collection. Stage coverage reporting after instrumentation and source attribution are confirmed. |
 | 0.7 | Unified verification | Combine static and dynamic results in a configured workflow. Retain import and coverage evidence for test prioritization. |
-| 0.8 | Replacement qualification | Expand lint and import organization, format source, qualify caching and compatibility profiles, and document migration behavior. |
+| 0.8 | Python compatibility advice and replacement qualification | Explain version compatibility and modernization from the project's Python declaration in [PEACH-58](https://github.com/wispsy/peaches/issues/120). Track lint, formatting, and migration qualification in the Project. |
 | 0.9 | Developer integration | Qualify incremental editor analysis, LSP, and terminal presentation with real consumers. |
 | 1.0 | Stable verification platform | Qualify supported APIs, contracts, and deployment workflows. |
 

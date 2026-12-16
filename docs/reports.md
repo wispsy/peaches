@@ -40,6 +40,10 @@ equivalent is `AdviceReport.to_dict()`. The report has `schema`, `passed`,
 and `files` fields. Each file has a `path`, `diagnostics` in the detailed
 diagnostic format above, and `assessments` ordered by observation span.
 
+A project dependency finding appears in a final file record for the
+selected TOML configuration. Its zero-width span at the beginning of
+the file denotes project-level evidence.
+
 An assessment includes its `code`, `observation`, and ordered `evidence`,
 `assumptions`, `inferences`, `consequences`, and `alternatives`. The
 `recommendation` is either a record or `null`. Observation spans and

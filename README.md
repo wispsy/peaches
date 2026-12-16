@@ -25,7 +25,7 @@ printf 'print("hello")\n' > hello.py
 peaches check hello.py
 ```
 
-For development, install the locked environment using `uv sync --locked`.
+For development, install a local environment using `uv sync`.
 Build the declared distribution with `uvx --from "evok==0.8.0" ev build --backend declared`.
 
     peaches check src tests
@@ -105,7 +105,9 @@ first spelling, and reported in sorted path order.
 Target selection asks the host parser to approximate the chosen grammar.
 `PY003` means that approximation rejected the source. Compilation of a
 successfully parsed tree still runs on the host, and host compiler errors
-use `PY001`. For exact compatibility, run Peaches with the target interpreter.
+use `PY001`. Run the project's tests on the target interpreter to verify
+runtime compatibility. `peaches advise` reads the declared Python floor
+and explains supported modernization candidates and possible compatibility gaps.
 
 Use `--json-schema 2` for severity, categories, and diagnostic evidence.
 See the [report contract](docs/reports.md) for fields, coordinates and exit codes.

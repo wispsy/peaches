@@ -94,11 +94,46 @@ Run `peaches advise src` for readable evidence, trade-offs, and conditions.
 Use `peaches advise src --json` for the [advice report](reports.md#advice-reports).
 The command exits successfully when it reports only advice.
 
+## Python compatibility and modernization
+
+`peaches advise src --config pyproject.toml` reads the selected project's
+`[project].requires-python`. The same checks run in the advice stage of
+`peaches verify` when `[tool.peaches.verify]` sets `advice = true`.
+
+| Code | Evidence |
+| --- | --- |
+| `PCH202` | The host can parse the file, and its approximation of the project's minimum grammar rejects it. |
+| `PCH203` | A direct module-level import or a lexically unshadowed qualified use names a catalogued standard-library API introduced after the floor. |
+| `PCH204` | The floor permits a modern spelling for selected `typing` aliases, a standard-library spelling for selected `typing_extensions` imports, or `tomllib` in place of `tomli`. |
+| `PCH205` | An installed release that matches a direct unconditional requirement has `Requires-Python` metadata that excludes the declared minimum. |
+
+An inclusive lower bound such as `>=3.11,<4`, a compatible bound such as
+`~=3.11.1`, or a version pin establishes a floor when its lowest candidate
+satisfies the full declaration. Unsupported or ambiguous declarations
+leave ordinary source advice available. Source checks apply to files under
+the selected configuration directory. Run Peaches on a recent interpreter
+to compare current syntax with an older grammar. An explicit grammar
+target keeps its usual diagnostic behavior.
+
+The standard-library catalog covers selected additions in Python 3.9
+through 3.15. The checks skip relative imports, detected local modules,
+and guarded import branches. Modernization proposes a review, with
+conditions that cover runtime annotation consumers and other behavior
+that could change. It offers no automatic edit.
+
+Dependency advice reads metadata only from the environment running
+Peaches. It skips requirements with markers, direct URLs, optional or
+transitive dependencies, and missing distributions. A finding describes
+one installed release, which may differ from a release selected at the
+floor. Resolve and test on the minimum interpreter to verify the graph.
+
 ## Register a Python advisory
 
 Pass trusted `Advisory` instances to `advise(..., advisories=...)` to select
-evaluators explicitly. The default selection is `BUILTIN_ADVISORIES`. An
-empty selection still reports syntax and compilation errors. Evaluators
+evaluators explicitly. Omitting the argument runs `BUILTIN_ADVISORIES` and
+the project Python compatibility checks. An explicit selection runs the
+supplied source evaluators. An empty selection still reports syntax and
+compilation errors. Evaluators
 run only for valid source and must return `Assessment` objects with the
 registered code. Reports order results by source location, then code.
 Evaluator errors raise `AdvisoryError` with the code and file path.

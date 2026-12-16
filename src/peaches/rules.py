@@ -317,13 +317,14 @@ def rule_inventory(
     """Report the availability and effective activation of known and requested rules."""
     from .advice import BUILTIN_ADVISORIES
     from .builtins import QUALIFIED_CORE_RULES, RULE_CATALOG
+    from .python_versions import PYTHON_ADVISORY_CODES
 
     policy = LintPolicy.from_selection(select_sources(None, config=config), None, profile)
     effective = policy.rules_for(path) if path is not None else policy.rules
     enabled = {rule.code: rule.severity for rule in effective}
     implemented = {rule.code for rule in RULE_CATALOG}
     qualified = {rule.code for rule in QUALIFIED_CORE_RULES}
-    advisory = {item.code for item in BUILTIN_ADVISORIES}
+    advisory = {item.code for item in BUILTIN_ADVISORIES} | PYTHON_ADVISORY_CODES
     return {
         "schema": 1,
         "profile": policy.profile,
