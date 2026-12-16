@@ -29,6 +29,7 @@ from .assessment import (
 from .bindings import BindingIndex
 from .diagnostics import Diagnostic
 from .discovery import select_sources
+from .python_versions import PythonVersionAdvice
 
 
 class AdvisoryError(RuntimeError):
@@ -112,15 +113,35 @@ def advise(
         feature_version=feature_version,
         config=config,
     )
-    return AdviceReport(tuple(
-        advise_file(file, selected) for file in AnalysisSession(selection).files()
-    ))
+    versions = PythonVersionAdvice.from_selection(selection) if advisories is None else None
+    return advice_report(
+        (advise_file(file, selected, versions) for file in AnalysisSession(selection).files()),
+        versions,
+    )
 
 
-def advise_file(file: SourceContext, selected: tuple[Advisory, ...]) -> FileAdvice:
+def advice_report(
+    files: Iterable[FileAdvice], versions: PythonVersionAdvice | None
+) -> AdviceReport:
+    source_files = tuple(files)
+    if versions is not None and any(versions.applies_to(file.path) for file in source_files):
+        assessments = tuple(versions.for_project())
+        if assessments:
+            return AdviceReport((*source_files, FileAdvice(versions.config.as_posix(), (), assessments)))
+    return AdviceReport(source_files)
+
+
+def advise_file(
+    file: SourceContext,
+    selected: tuple[Advisory, ...],
+    versions: PythonVersionAdvice | None = None,
+) -> FileAdvice:
+    assessments = list(_evaluate_advisories(file, selected))
+    if versions is not None:
+        assessments.extend(versions.for_source(file))
     assessments = sorted(
-        _evaluate_advisories(file, selected),
-        key=lambda item: item.observation.span.start,
+        assessments,
+        key=lambda item: (item.observation.span.start, item.code),
     )
     return FileAdvice(file.path, file.diagnostics, tuple(assessments))
 

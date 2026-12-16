@@ -16,6 +16,7 @@ jobs:
         include:
           - {os: ubuntu-latest, python: '3.12'}
           - {os: ubuntu-latest, python: '3.14'}
+          - {os: ubuntu-latest, python: '3.15'}
           - {os: macos-26, python: '3.14'}
           - {os: windows-latest, python: '3.12'}
           - {os: windows-latest, python: '3.14'}
@@ -110,7 +111,7 @@ jobs:
       - name: Compare Peaches and pytest on Evok
         run: |
           "$RUNNER_TEMP/evok-tool/bin/ev" build ../evok --cache --dist "$RUNNER_TEMP/evok-dist" --receipt "$RUNNER_TEMP/evok-build-receipt.json"
-          python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/published" parse-py3==0.1.0
+          python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/published" packaging==26.4 parse-py3==0.1.0
           uv venv "$RUNNER_TEMP/reference" --python "$(command -v python)"
           uv venv "$RUNNER_TEMP/native" --python "$(command -v python)"
           reference=(pytest==9.2.0)
@@ -132,7 +133,7 @@ jobs:
           {
             git -C ../evok rev-parse HEAD
             git rev-parse HEAD
-            "$RUNNER_TEMP/native/bin/python" -I -c 'import importlib.metadata as m; print({p:m.version(p) for p in ("evok", "evok-build", "peaches", "parse-py3")})'
+            "$RUNNER_TEMP/native/bin/python" -I -c 'import importlib.metadata as m; print({p:m.version(p) for p in ("evok", "evok-build", "peaches", "parse-py3", "packaging")})'
             (cd "$RUNNER_TEMP" && sha256sum bootstrap/*.whl evok-dist/*.whl peaches-dist/*.whl published/*.whl)
           } | tee "$RUNNER_TEMP/qualification-inputs.txt"
       - name: Qualify Evok-built Peaches wheels and source distributions

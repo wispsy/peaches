@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+- Read the project's declared Python floor in `peaches advise` and the
+  configured advice stage. Report grammar and standard-library compatibility,
+  conditional modernization opportunities, and installed dependency versions
+  whose metadata excludes the floor.
+- Build the wheel and source distribution with Evok Build. Peaches itself
+  runs on Python 3.12 and newer and can analyze projects targeting older
+  versions.
+
+See the [Python compatibility guide](docs/reasoning.md#python-compatibility-and-modernization)
+for the supported evidence and limitations.
+
 ## 0.7.0
 
 - Run configured syntax, lint, architecture, tests, worker line coverage,

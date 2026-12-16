@@ -133,6 +133,29 @@ def main():
                 raise SystemExit(
                     f"Unexpected installed advice report from {artifact.name}"
                 )
+            project = outside / "pyproject.toml"
+            project.write_text(
+                '[project]\nrequires-python = ">=3.10"\n'
+                'dependencies = ["parse-py3>=0.1.0,<0.2"]\n',
+                encoding="utf-8",
+            )
+            example.write_text(
+                "from typing import Self, Optional\ntype Number = int\n",
+                encoding="utf-8",
+            )
+            compatibility = run(
+                [str(entry_point), "advise", "--config", project.name, "--json", example.name],
+                outside,
+                capture_output=True,
+            )
+            report = json.loads(compatibility.stdout)
+            source, metadata = report["files"]
+            if not report["passed"] or (
+                {item["code"] for item in source["assessments"]} != {"PCH202", "PCH203", "PCH204"}
+                or metadata["path"] != project.name
+                or [item["code"] for item in metadata["assessments"]] != ["PCH205"]
+            ):
+                raise SystemExit(f"Unexpected Python compatibility advice from {artifact.name}")
             run(["uv", "pip", "check", "--python", str(python)], outside)
 
 

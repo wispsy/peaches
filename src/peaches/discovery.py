@@ -20,17 +20,19 @@ class SourceSelection:
     feature_version: int | None
     config_path: Path
     settings: dict
+    project: object = None
 
 
-def read_settings(config: str | Path | None) -> tuple[Path, dict]:
-    settings = {}
+def read_settings(config: str | Path | None) -> tuple[Path, dict, object]:
+    document = {}
     config_path = Path("pyproject.toml") if config is None else Path(config)
     if config is not None or config_path.exists():
         with config_path.open("rb") as stream:
-            settings = tomllib.load(stream).get("tool", {}).get("peaches", {})
-        if not isinstance(settings, dict):
-            raise ValueError("Expected a [tool.peaches] table")
-    return config_path, settings
+            document = tomllib.load(stream)
+    settings = document.get("tool", {}).get("peaches", {})
+    if not isinstance(settings, dict):
+        raise ValueError("Expected a [tool.peaches] table")
+    return config_path, settings, document.get("project")
 
 
 def select_sources(
@@ -41,7 +43,7 @@ def select_sources(
     feature_version: int | None = None,
     config: str | Path | None = None,
 ) -> SourceSelection:
-    config_path, settings = read_settings(config)
+    config_path, settings, project = read_settings(config)
     if source_roots is None:
         configured_roots = configured_strings(
             settings.get("source-roots", ["."]), "source-roots"
@@ -80,7 +82,7 @@ def select_sources(
     if not selected:
         raise ValueError("Expected at least one source path")
     return SourceSelection(
-        selected, roots, patterns, feature_version, config_path, settings
+        selected, roots, patterns, feature_version, config_path, settings, project
     )
 
 

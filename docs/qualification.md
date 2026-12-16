@@ -50,11 +50,11 @@ measurement includes tracing, source inventory, and report serialization.
 | --- | --- |
 | Bootstrap | Install Peaches with a standard Python installer. Build Evok and Evok Build from their checked-in PEP 517 backend using a standard frontend. Each project can bootstrap independently. |
 | Native development | Evok manages the locked environment, tool execution, builds, and verification. Peaches runs its required tests in reciprocal CI, and published Peaches verifies Evok syntax on Python 3.12–3.14. Evok retains Ruff, pytest, and pytest-cov for its required lint and test jobs while the remaining capability gates are open. |
-| Independent reference | Use standard Python installers, uv, uv_build, unittest, Ruff, pytest, pytest-cov, and coverage.py for the relevant compatibility and differential checks. Peaches still declares uv_build as its source backend. |
+| Independent reference | Use standard Python installers, uv, unittest, Ruff, pytest, pytest-cov, and coverage.py for the relevant compatibility and differential checks. The Peaches sdist declares Evok Build as its PEP 517 backend. |
 
 Peaches is the root of an Evok workspace, so installation makes the source
-checkout importable inside its managed environment. Its runtime dependency
-is declared in the project metadata. Run `ev install` to resolve, lock, and
+checkout importable inside its managed environment. Its runtime dependencies
+are declared in the project metadata. Run `ev install` to resolve, lock, and
 install the checkout and its dependencies. Use `ev sync` to replay the lock,
 `ev env inspect` to see the active environment, and `ev exec` to verify and run
 a command inside it. After changing source or package metadata, use
@@ -69,15 +69,10 @@ ev exec peaches test tests --json
 ev build
 ```
 
-Use an Evok build containing [project command execution](https://github.com/wispsy/evok/pull/76).
-Until that command is available in a release, bootstrap from a checked-out
-Evok revision with a separate Python environment. The Evok and Evok Build
-wheels can be built from their checked-in PEP 517 backend, without Peaches.
-The reciprocal CI job records its exact Evok revision and bootstraps the
-two wheels with `uv build --offline --no-sources`. You can use
-`uv sync --locked` and `uv run peaches test tests` to develop Peaches without
-Evok. The Peaches sdist continues to declare its independent uv_build
-backend. Evok Build can also construct Peaches wheels and sdists directly.
+Use the published Evok 0.8.0 and Evok Build 0.2.0 in a separate tool
+environment. The reciprocal CI job also records the exact comparison
+revision and builds its wheels through PEP 517. Use `uv sync` and
+`uv run peaches test tests` for the standard frontend development path.
 
 The reciprocal CI job exercises lock replay, successful and deliberately
 failing commands and builds, byte-for-byte build repeats, and clean wheel
