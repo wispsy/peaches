@@ -1,4 +1,13 @@
-# Peaches
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/wispsy/peaches/main/docs/assets/peaches-avatar.png" width="75" alt="" /></td>
+    <td>
+      <h1>peaches</h1>
+      <a href="https://pypi.org/project/peaches/"><img src="https://img.shields.io/pypi/v/peaches" alt="PyPI" /></a>
+      <a href="https://pypi.org/project/peaches/"><img src="https://img.shields.io/pypi/pyversions/peaches" alt="Supported Python versions" /></a>
+    </td>
+  </tr>
+</table>
 
 Peaches verifies Python source with syntax checks, programmable lint
 rules, dependency policies, and validated edit previews. Its opt-in advice
@@ -6,8 +15,18 @@ explains implementation trade-offs with source evidence and conditions.
 Its test runner discovers and runs trusted unittest suites and native
 Python test functions in a subprocess.
 
-Peaches requires Python 3.12 or newer. Install from this checkout with
-`uv sync --locked` or `python -m pip install .`.
+Peaches requires Python 3.12 or newer.
+
+## Quickstart
+
+```sh
+python -m pip install peaches
+printf 'print("hello")\n' > hello.py
+peaches check hello.py
+```
+
+For development, install the locked environment using `uv sync --locked`.
+Build the declared distribution with `uvx --from "evok==0.8.0" ev build --backend declared`.
 
     peaches check src tests
     peaches inspect src --json

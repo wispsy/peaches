@@ -2,6 +2,7 @@
 name = "peaches"
 version = "0.7.0"
 description = "Programmable Python source verification, advice, and test execution"
+keywords = ["architecture-linting", "cli", "linter", "static-analysis", "syntax-checker", "test-runner"]
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -18,10 +19,10 @@ Issues = "https://github.com/wispsy/peaches/issues"
 Project = "https://github.com/orgs/wispsy/projects/33"
 
 [build-system]
-requires = ["uv_build>=0.13.6,<0.14"]
-build-backend = "uv_build"
+requires = ["evok-build==0.2.0"]
+build-backend = "evok_build.backend"
 
-[tool.uv.build-backend]
+[tool.evok-build]
 source-include = ["tests/*.py", "scripts/*.py", "CHANGELOG.md", "IMPLEMENTATION_PLAN.md", "docs/*.md", "docs/*.json"]
 
 [tool.evok.workspace]
