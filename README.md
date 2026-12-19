@@ -3,8 +3,9 @@
     <td><img src="https://raw.githubusercontent.com/wispsy/peaches/main/docs/assets/peaches-avatar.png" width="75" alt="" /></td>
     <td>
       <h1>peaches</h1>
-      <a href="https://pypi.org/project/peaches/"><img src="https://img.shields.io/pypi/v/peaches" alt="PyPI" /></a>
-      <a href="https://pypi.org/project/peaches/"><img src="https://img.shields.io/pypi/pyversions/peaches" alt="Supported Python versions" /></a>
+      <a href="https://github.com/wispsy/peaches/commits/main/"><img src="https://img.shields.io/github/checks-status/wispsy/peaches/main?label=CI%20%F0%9F%8D%91" alt="CI 🍑" /></a>
+      <a href="https://pypi.org/project/peaches/"><img src="https://img.shields.io/pypi/v/peaches?label=pypi" alt="pypi" /></a>
+      <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="python 3.12+" /></a>
     </td>
   </tr>
 </table>
@@ -17,10 +18,31 @@ Python test functions in a subprocess.
 
 Peaches requires Python 3.12 or newer.
 
-## Quickstart
+## Installation
 
 ```sh
 python -m pip install peaches
+```
+
+### Homebrew
+
+```sh
+brew tap wispsy/tap
+brew install peaches
+```
+
+### Shell installer
+
+On macOS and Linux, install with Python 3.12 or newer. The installer links
+`peaches` under `~/.local/bin`. Set `PYTHON` to select another interpreter.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wispsy/peaches/main/install.sh | sh
+```
+
+## Quickstart
+
+```sh
 printf 'print("hello")\n' > hello.py
 peaches check hello.py
 ```
@@ -58,7 +80,8 @@ For test discovery, filtering, structured results, and live events, see
 Set the stages in `[tool.peaches.verify]` and run `peaches verify` for a
 [combined verification report](docs/verification.md).
 
-For development with Evok, use an Evok build with `ev exec`.
+For a project managed by [Evok](https://github.com/wispsy/evok), add
+Peaches to the project's dependencies and run it with `ev exec`.
 
 ```sh
 ev install
