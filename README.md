@@ -37,7 +37,7 @@ On macOS and Linux, install with Python 3.12 or newer. The installer links
 `peaches` under `~/.local/bin`. Set `PYTHON` to select another interpreter.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wispsy/peaches/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/wispsy/peaches/v0.8.1/install.sh | sh
 ```
 
 ## Quickstart
@@ -47,7 +47,7 @@ printf 'print("hello")\n' > hello.py
 peaches check hello.py
 ```
 
-For development, install a local environment using `uv sync`.
+For development, install a local environment using [Evok](https://github.com/wispsy/evok) or `uv sync`.
 Build the declared distribution with `uvx --from "evok==0.8.0" ev build --backend declared`.
 
     peaches check src tests
