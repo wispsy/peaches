@@ -1,8 +1,6 @@
 name: Release
 
 on:
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +12,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.ref_type == 'tag' && github.ref_protected
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -24,14 +23,19 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git merge-base --is-ancestor HEAD origin/main
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
-          enable-cache: true
+          version: '0.13.9'
+          enable-cache: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
 
@@ -48,8 +52,10 @@ jobs:
               raise SystemExit(f"Release must run from {expected}")
           PY
 
-      - name: Build distributions
-        run: uv build
+      - name: Build distributions with the locked Evok bootstrap
+        run: |
+          python -m pip --isolated install --only-binary=:all: --require-hashes -r .ci/bootstrap.txt
+          ev build --backend declared --dist dist
 
       - name: Verify distributions
         run: uvx twine check --strict dist/*
@@ -79,11 +85,11 @@ jobs:
           Path("release-artifacts.json").write_text(json.dumps({"artifacts": artifacts}, indent=2) + "\n")
           PY
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-receipt
           path: release-artifacts.json
           if-no-files-found: error
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086

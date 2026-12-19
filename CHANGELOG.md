@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- Document Homebrew and shell installation alongside the PyPI quickstart.
+- Install the published command in an isolated Python environment with the shell installer.
+
 ## 0.8.0
 
 - Read the project's declared Python floor in `peaches advise` and the
