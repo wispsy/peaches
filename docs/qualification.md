@@ -156,6 +156,12 @@ selected the repository's configuration explicitly with
 The versioned profile qualifies a bounded policy. Full mandatory-profile
 replacement remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
 
+Run `python scripts/qualify_ruff_core.py --statements` to compare the
+opt-in E702 and E731 rules with the same Ruff version. The five fixtures
+cover statement separators, a continued statement, lambda assignments,
+and rule-specific suppressions. Select these rules with
+`[tool.peaches.lint]` and `select = ["E702", "E731"]`.
+
 The comparison uses Ruff 0.17.4 with `W291` and `W293` explicitly enabled.
 The overlap covers trailing ASCII spaces and tabs on nonblank lines outside
 string literals. Both tools locate the same text and offer a safe removal

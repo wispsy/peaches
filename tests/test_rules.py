@@ -31,13 +31,15 @@ class RuleTests(unittest.TestCase):
             (file,) = json.loads(result.stdout)["files"]
             self.assertEqual([item["code"] for item in file["diagnostics"]], ["F821"])
             self.assertEqual([item["code"] for item in file["suppressed"]], ["F401"])
-            inventory = rule_inventory(config=conf, path=str(source), requested=("E731",))
+            inventory = rule_inventory(config=conf, path=str(source), requested=("E701", "E731"))
             rules = {rule["code"]: rule for rule in inventory["rules"]}
             self.assertEqual(rules["F841"]["status"], "qualified")
             self.assertFalse(rules["F841"]["enabled"])
             self.assertEqual(rules["PCH101"]["status"], "experimental")
             self.assertEqual(rules["PCH201"]["status"], "advisory")
-            self.assertEqual(rules["E731"]["status"], "unsupported")
+            self.assertEqual(rules["E702"]["status"], "experimental")
+            self.assertEqual(rules["E731"]["status"], "experimental")
+            self.assertEqual(rules["E701"]["status"], "unsupported")
             source.write_text("def bad():\n    value = 1\n    global value\n")
             self.assertEqual(lint(config=conf).files[0].diagnostics[0].code, "PY001")
             conf.write_text('[tool.peaches.lint]\nprofile = "wispsy-core-v1"\nignore = ["E731"]\n')

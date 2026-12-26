@@ -208,11 +208,11 @@ class InlineIgnore:
 
 
 def inline_ignores(file: SourceContext) -> dict[int, InlineIgnore]:
-    from .ruff_profile import RUFF_CORE_RULES
+    from .ruff_profile import RUFF_CORE_RULES, RUFF_STATEMENT_RULES
 
     if "# peaches:" not in file.source and "noqa" not in file.source.lower():
         return {}
-    ruff_codes = frozenset(rule.code for rule in RUFF_CORE_RULES)
+    ruff_codes = frozenset(rule.code for rule in (*RUFF_CORE_RULES, *RUFF_STATEMENT_RULES))
     directives = {}
     for token in file.tokens:
         if token.kind != "COMMENT":

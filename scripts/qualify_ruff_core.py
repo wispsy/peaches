@@ -103,6 +103,29 @@ _FIXTURES = {
         set(),
     ),
 }
+_STATEMENT_CODES = ("E702", "E731")
+_STATEMENTS = {
+    "statement_separators": (
+        'café = ";"; next_value = 2; final = 3;\nprint(café);  # trailing\n',
+        {"E702"},
+    ),
+    "continued_statement": ("first = 1; \\\n    second = 2\n", {"E702"}),
+    "lambda_assignment": (
+        "def factory():\n    f = lambda: 2\n    g: object = lambda: 3\n    return f, g\n",
+        {"E731"},
+    ),
+    "lambda_expressions": (
+        "pairs = [lambda: 1]\na = b = lambda: 2\nbox.callback = lambda: 3\n"
+        "left, right = (lambda: 4), (lambda: 5)\n",
+        set(),
+    ),
+    "statement_suppressions": (
+        "a = 1; b = 2  # noqa: E702\n"
+        "f = lambda: 1  # noqa\n"
+        "g = lambda: 2  # noqa: E702\n",
+        {"E731"},
+    ),
+}
 
 
 def _run(command, cwd):
@@ -117,14 +140,16 @@ def _run(command, cwd):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ruff", default="ruff")
+    parser.add_argument("--statements", action="store_true", help="Compare opt-in statement rules")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        (root / "pyproject.toml").write_text(
-            '[tool.peaches.lint]\nprofile = "wispsy-core-v1"\n',
-            encoding="utf-8",
+        codes, fixtures = (_STATEMENT_CODES, _STATEMENTS) if args.statements else (_CODES, _FIXTURES)
+        settings = (
+            f"select = {json.dumps(codes)}" if args.statements else 'profile = "wispsy-core-v1"'
         )
-        for name, (source, expected_codes) in _FIXTURES.items():
+        (root / "pyproject.toml").write_text(f"[tool.peaches.lint]\n{settings}\n", encoding="utf-8")
+        for name, (source, expected_codes) in fixtures.items():
             path = root / f"{name}.py"
             path.write_bytes(source.encode("utf-8"))
             ruff_status, reference = _run(
@@ -134,7 +159,7 @@ def main():
                     "--isolated",
                     "--no-cache",
                     "--select",
-                    ",".join(_CODES),
+                    ",".join(codes),
                     "--target-version",
                     "py312",
                     "--output-format",
