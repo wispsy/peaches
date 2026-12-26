@@ -14,7 +14,6 @@ State = dict[str, frozenset[Span | None]]
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _DYNAMIC = {"eval", "exec", "locals", "globals", "vars"}
 _UNBOUND = frozenset({None})
-_LOOP_BARRIERS = (ast.TryStar, ast.Match)
 
 
 @dataclass(frozen=True)
@@ -122,9 +121,9 @@ class _FunctionFlow:
         if not isinstance(node, ast.While):
             self.read(node.iter, state)
 
-        # Exception groups and pattern matching need wider approximations.
+        # Pattern matching still needs a wider approximation.
         if any(
-            isinstance(part, _LOOP_BARRIERS)
+            isinstance(part, ast.Match)
             for statement in node.body
             for part in ast.walk(statement)
         ):
