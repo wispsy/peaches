@@ -135,6 +135,15 @@ executed exclusively in a joined Python thread. Coverage fails if a
 thread is still running when collection ends. Stub ellipses and
 docstrings are handled by the executable line inventory.
 
+Run `python scripts/qualify_line_coverage.py --boundaries` with
+coverage.py installed to compare process and branch scope. The reference
+collects branch transitions, honors `pragma: no branch`, and records two
+child-only lines by instrumenting the child explicitly. Two runs of
+Peaches match the reference's worker line attribution, report the child
+lines as missing, and reject requests for branch and process-tree
+measurement. These remain open adoption gates in
+[PEACH-50](https://github.com/wispsy/peaches/issues/81).
+
 ## Ruff overlap
 
 The opt-in correctness corpus in `scripts/qualify_ruff_core.py` matches
