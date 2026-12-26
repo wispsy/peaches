@@ -93,6 +93,69 @@ def filtered(flag):
         self.assertEqual(namespace["filtered"](False), 17)
         self.assertEqual(facts["item"], "bound")
 
+    def test_loop_back_edges_and_else_reach_the_expected_reads(self):
+        source = """\
+def loop(sequence):
+    value = 1
+    for element in sequence:
+        seen = value
+        if element:
+            value = 2
+        else:
+            return seen
+    else:
+        value = 3
+    return value
+
+def with_break(sequence):
+    for element in sequence:
+        if element:
+            break
+    else:
+        result = 5
+    return result
+
+async def asynchronous(sequence):
+    async for element in sequence:
+        value = element
+    else:
+        value = 7
+    return value
+
+def conditional(flag):
+    count = 1
+    while count and flag:
+        count = 0
+    else:
+        count = 8
+    return count
+"""
+        context = analyse_source(Path("loops.py"), source.encode(), None)
+        facts = {
+            (fact.reference.name, fact.reference.span.start.line): fact
+            for fact in context.binding_availability
+        }
+
+        def reaching(name, line):
+            fact = facts[name, line]
+            return fact.status, [span.start.line for span in fact.definitions]
+
+        self.assertEqual(reaching("value", 4), ("bound", [2, 6]))
+        self.assertEqual(reaching("value", 11), ("bound", [10]))
+        self.assertEqual(reaching("result", 19), ("possibly-bound", [18]))
+        self.assertEqual(reaching("value", 26), ("bound", [25]))
+        self.assertEqual(reaching("count", 30), ("bound", [29, 31]))
+        self.assertEqual(reaching("count", 34), ("bound", [33]))
+
+        namespace = {}
+        exec(compile(source, "loops.py", "exec"), namespace)
+        self.assertEqual(namespace["loop"]([]), 3)
+        self.assertEqual(namespace["loop"]([False]), 1)
+        self.assertEqual(namespace["loop"]([True, False]), 2)
+        self.assertEqual(namespace["conditional"](True), 8)
+        with self.assertRaises(UnboundLocalError):
+            namespace["with_break"]([True])
+
     def test_import_execution_distinguishes_guards_handlers_and_lexical_scopes(self):
         raw = """\
 from __future__ import annotations

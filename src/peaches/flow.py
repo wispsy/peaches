@@ -14,6 +14,7 @@ State = dict[str, frozenset[Span | None]]
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _DYNAMIC = {"eval", "exec", "locals", "globals", "vars"}
 _UNBOUND = frozenset({None})
+_LOOP_BARRIERS = (ast.Break, ast.Continue, ast.Try, ast.TryStar, ast.With, ast.AsyncWith, ast.Match)
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,42 @@ class _FunctionFlow:
                 break
         return state
 
+    def loop(self, node: ast.For | ast.AsyncFor | ast.While, state: State) -> State | None:
+        if isinstance(node, ast.While):
+            target = ()
+        else:
+            self.read(node.iter, state)
+            target = self.writes(node.target)
+
+        # Abrupt loop exits and complex assignment targets still use the
+        # wider approximation until those transfers are tracked separately.
+        if any(
+            isinstance(part, _LOOP_BARRIERS)
+            for statement in node.body
+            for part in ast.walk(statement)
+        ) or (
+            not isinstance(node, ast.While)
+            and any(isinstance(part, (ast.Subscript, ast.Attribute)) for part in ast.walk(node.target))
+        ):
+            possible = self.possible_writes(node, state)
+            if isinstance(node, ast.While):
+                self.read(node.test, possible)
+            else:
+                self.read(node.target, possible)
+            self.block(node.body, self.apply(target, possible))
+            return _join(possible, self.block(node.orelse, possible))
+
+        head = state
+        while True:
+            body_exit = self.block(node.body, self.apply(target, head))
+            next_head = _join(state, body_exit)
+            if next_head == head:
+                break
+            head = next_head
+        if isinstance(node, ast.While):
+            self.read(node.test, head)
+        return self.block(node.orelse, head)
+
     def statement(self, node: ast.stmt, state: State) -> State | None:
         if isinstance(node, (ast.Match, ast.With, ast.AsyncWith)) or any(
             isinstance(item, ast.NamedExpr) for item in ast.walk(node)
@@ -104,16 +141,7 @@ class _FunctionFlow:
             self.read(node.test, state)
             return _join(self.block(node.body, state), self.block(node.orelse, state))
         if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
-            possible = self.possible_writes(node, state)
-            if isinstance(node, (ast.For, ast.AsyncFor)):
-                self.read(node.iter, state)
-                inside = self.apply(self.writes(node.target), possible)
-            else:
-                self.read(node.test, possible)
-                inside = possible
-            self.block(node.body, inside)
-            completed = self.block(node.orelse, possible)
-            return _join(possible, completed)
+            return self.loop(node, state)
         if isinstance(node, (ast.Try, ast.TryStar)):
             during = self.possible_writes(node, state)
             normal = self.block(node.body, state)
