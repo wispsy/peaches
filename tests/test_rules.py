@@ -189,6 +189,22 @@ class RuleTests(unittest.TestCase):
                 [1, 2, 3, 4],
             )
 
+    def test_file_suppression_preserves_other_findings_and_the_directive_during_fix(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "pyproject.toml"
+            config.write_text('[tool.peaches.lint]\nprofile = "wispsy-core-v1"\n')
+            source = root / "target.py"
+            source.write_text("import os\n# ruff: noqa: F401\nresult = 2  \n")
+            report = lint(source, config=config)
+            (file,) = report.files
+            self.assertEqual([item.code for item in file.diagnostics], ["PCH001"])
+            self.assertEqual([item.code for item in file.suppressed], ["F401"])
+            (plan,) = preview_fixes(source, config=config)
+            plan.apply()
+            self.assertEqual(source.read_text(), "import os\n# ruff: noqa: F401\nresult = 2\n")
+            self.assertTrue(lint(source, config=config).passed)
+
     def test_order_and_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "target.py"

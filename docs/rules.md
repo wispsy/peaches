@@ -152,7 +152,10 @@ select = ["F401", "F811", "F821", "F841"]
 The initial profile detects unused imports, duplicate unused imports, missing
 global names, and unused simple local assignments. It recognizes explicit
 import re-exports, static `__all__` entries, annotation name usage, and same-line
-`noqa` for these four codes. Diagnostics contain no automatic edits.
+`noqa` for these four codes. Standalone `# ruff: noqa` and `# flake8: noqa`
+comments suppress overlapping Ruff rules throughout a file. Include rule codes,
+as in `# ruff: noqa: F401, F821`, to limit the suppression. Diagnostics
+contain no automatic edits.
 Conditional definitions, dynamic namespaces, and uncertain class lookup
 receive conservative treatment. Reaching definitions, full import redefinition
 coverage, formatting, and the broader Ruff profile remain separate gates.

@@ -17,7 +17,7 @@ from .analysis import AnalysisSession, SourceContext, analyse_source
 from .diagnostics import Diagnostic, SourceEdit
 from .discovery import select_sources
 from .rules import (
-    InlineIgnore,
+    IgnoreDirectives,
     LintPolicy,
     Rule,
     evaluate_file,
@@ -161,10 +161,10 @@ def _findings(
 
 
 def _suppression_anchors(
-    directives: dict[int, InlineIgnore], changes: tuple[_ChangedRange, ...] = ()
-) -> tuple[tuple[int, int, frozenset[str]], ...] | None:
+    directives: IgnoreDirectives, changes: tuple[_ChangedRange, ...] = ()
+) -> tuple[tuple[int, int, frozenset[str], bool], ...] | None:
     anchors = []
-    for directive in directives.values():
+    for directive in directives.comments:
         comment = directive.start
         line_start = comment.byte_offset - comment.byte_column
         index = bisect_right(
@@ -181,7 +181,7 @@ def _suppression_anchors(
         ):
             return None
         shift = previous.revised_end - previous.original_end if previous else 0
-        anchors.append((line_start + shift, comment.byte_column, directive.codes))
+        anchors.append((line_start + shift, comment.byte_column, directive.codes, directive.file_wide))
     return tuple(anchors)
 
 
@@ -252,7 +252,7 @@ def _plan(
     *,
     allow_unsafe: bool,
     require_idempotence: bool,
-    inline: dict[int, InlineIgnore] | None = None,
+    inline: IgnoreDirectives | None = None,
 ) -> EditPlan:
     if any(edit.safety not in ("safe", "unsafe") for edit in edits):
         raise EditError(f"{file.path}: unknown edit safety")

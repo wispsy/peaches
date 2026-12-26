@@ -32,6 +32,10 @@ _INLINE_IGNORE = re.compile(
 _NOQA = re.compile(
     r"#[ \t]*noqa\b(?:[ \t]*:[ \t]*([A-Z]+[0-9]+(?:[ ,\t]+[A-Z]+[0-9]+)*))?", re.IGNORECASE
 )
+_FILE_NOQA = re.compile(
+    r"#[ \t]*(?:ruff|flake8):[ \t]*noqa\b"
+    r"(?:[ \t]*:[ \t]*([A-Z]+[0-9]+(?:[ ,\t]+[A-Z]+[0-9]+)*))?"
+)
 
 
 class RuleError(RuntimeError):
@@ -205,21 +209,40 @@ class LintPolicy:
 class InlineIgnore:
     start: Position
     codes: frozenset[str]
+    file_wide: bool = False
 
 
-def inline_ignores(file: SourceContext) -> dict[int, InlineIgnore]:
+@dataclass(frozen=True)
+class IgnoreDirectives:
+    comments: tuple[InlineIgnore, ...]
+    lines: dict[int, frozenset[str]]
+    file_codes: frozenset[str]
+
+
+def inline_ignores(file: SourceContext) -> IgnoreDirectives:
     from .ruff_profile import RUFF_CORE_RULES, RUFF_STATEMENT_RULES
 
     if "# peaches:" not in file.source and "noqa" not in file.source.lower():
-        return {}
+        return IgnoreDirectives((), {}, frozenset())
     ruff_codes = frozenset(rule.code for rule in (*RUFF_CORE_RULES, *RUFF_STATEMENT_RULES))
-    directives = {}
+    comments = []
+    lines = {}
+    file_codes = set()
     for token in file.tokens:
         if token.kind != "COMMENT":
             continue
+        line = token.span.start.line
+        file_wide = False
         if match := _INLINE_IGNORE.fullmatch(token.text):
             codes = frozenset(code.strip() for code in match[1].split(","))
-        elif match := _NOQA.match(token.text):
+        else:
+            if file.lines[line - 1].lstrip().startswith("#"):
+                match = _FILE_NOQA.search(token.text)
+                file_wide = match is not None
+            if match is None:
+                match = _NOQA.match(token.text)
+            if match is None:
+                continue
             if match[1] is None and token.text[match.end() :].lstrip().startswith(":"):
                 continue
             codes = (
@@ -227,24 +250,27 @@ def inline_ignores(file: SourceContext) -> dict[int, InlineIgnore]:
                 if match[1] is None
                 else ruff_codes & set(re.findall(r"[A-Z]+[0-9]+", match[1].upper()))
             )
-        else:
-            continue
         if codes:
-            directives[token.span.start.line] = InlineIgnore(token.span.start, codes)
-    return directives
+            comments.append(InlineIgnore(token.span.start, codes, file_wide))
+            if file_wide:
+                file_codes.update(codes)
+            else:
+                lines[line] = codes
+    return IgnoreDirectives(tuple(comments), lines, frozenset(file_codes))
 
 
 def visible_findings(
-    findings: Iterable[Diagnostic], ignored: dict[int, InlineIgnore]
+    findings: Iterable[Diagnostic], ignored: IgnoreDirectives
 ) -> Iterable[Diagnostic]:
     for finding in findings:
         if not _is_ignored(finding, ignored):
             yield finding
 
 
-def _is_ignored(finding: Diagnostic, ignored: dict[int, InlineIgnore]) -> bool:
-    directive = ignored.get(finding.span.start.line)
-    return directive is not None and finding.code in directive.codes
+def _is_ignored(finding: Diagnostic, ignored: IgnoreDirectives) -> bool:
+    return finding.code in ignored.file_codes or finding.code in ignored.lines.get(
+        finding.span.start.line, ()
+    )
 
 
 def _evaluate(file: SourceContext, rule: Rule) -> Iterable[Diagnostic]:
