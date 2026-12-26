@@ -11,6 +11,70 @@ from pathlib import Path
 from peaches.coverage import LineCoverage, collect_script_coverage
 
 
+def qualify_branch_corpus(reference):
+    with tempfile.TemporaryDirectory(prefix="peaches-branch-coverage-") as directory:
+        root = Path(directory)
+        source = root / "src"
+        source.mkdir()
+        subject = source / "subject.py"
+        subject.write_text(
+            "def exercise(items, flag):\n"
+            "    total = 0\n"
+            "    for value in items:\n"
+            "        if value < 0:\n"
+            "            continue\n"
+            "        if value == 0:\n"
+            "            break\n"
+            "        total += value\n"
+            "    else:\n"
+            "        total += 10\n"
+            "    try:\n"
+            "        if flag:\n"
+            "            raise ValueError()\n"
+            "        return total\n"
+            "    except ValueError:\n"
+            "        return -total\n"
+            "    finally:\n"
+            "        observed.append(total)\n"
+            "\ndef relaxed(flag):\n"
+            "    if flag:  # pragma: no branch\n"
+            "        return 1\n"
+            "    return 0\n"
+            "\nobserved = []\n",
+            encoding="utf-8",
+        )
+        driver = root / "drive.py"
+        selected = (
+            "import runpy\n"
+            f"s = runpy.run_path({str(subject)!r})\n"
+            "assert s['exercise']([-1, 2], False) == 12\n"
+            "assert s['relaxed'](True) == 1\n"
+        )
+        partial_arcs = [[3, 4], [3, 10], [4, 5], [4, 6], [6, 8], [12, 14], [21, 22]]
+        additional_arcs = [[6, 7], [12, 13]]
+        for extra, executed, missing in (
+            ("", partial_arcs, additional_arcs),
+            ("assert s['exercise']([0], True) == 0\n", sorted(partial_arcs + additional_arcs), []),
+        ):
+            driver.write_text(selected + extra, encoding="utf-8")
+            subprocess.run(
+                [*reference, "run", "--branch", "--source", "src", str(driver)],
+                cwd=root, timeout=30, check=True,
+            )
+            subprocess.run(
+                [*reference, "json", "-o", "reference.json"],
+                cwd=root, timeout=30, check=True,
+            )
+            (baseline,) = json.loads((root / "reference.json").read_text(encoding="utf-8"))["files"].values()
+            assert baseline["executed_branches"] == executed
+            assert baseline["missing_branches"] == missing
+            assert 23 in baseline["missing_lines"]
+            (measured,) = collect_script_coverage(driver, source).files
+            assert list(measured.executed) == baseline["executed_lines"]
+            assert list(measured.missing) == baseline["missing_lines"]
+        print("Reference branch transitions and Peaches line sets matched both selected paths.")
+
+
 def qualify_boundaries(reference):
     with tempfile.TemporaryDirectory(prefix="peaches-coverage-") as directory:
         root = Path(directory)
@@ -100,11 +164,16 @@ def qualify_boundaries(reference):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--coverage-python", type=Path, default=Path(sys.executable))
-    parser.add_argument("--boundaries", action="store_true", help="Compare branch and process scope")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--boundaries", action="store_true", help="Compare branch and process scope")
+    mode.add_argument("--branch-corpus", action="store_true", help="Qualify reference source branch arcs")
     args = parser.parse_args()
     reference = [str(args.coverage_python.absolute()), "-m", "coverage"]
     if args.boundaries:
         qualify_boundaries(reference)
+        return
+    if args.branch_corpus:
+        qualify_branch_corpus(reference)
         return
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)

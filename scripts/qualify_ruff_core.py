@@ -102,6 +102,17 @@ _FIXTURES = {
         "class Shared: pass\nclass Shared: pass  # noqa: F811\n",
         set(),
     ),
+    "file_noqa_selected": (
+        "# ruff: noqa: F821\nimport os\nprint(undefined)\n"
+        "# flake8: noqa: F841\ndef nested():\n    unused = 1\n",
+        {"F401"},
+    ),
+    "file_noqa_all": ("import os\n# ruff: noqa\nprint(undefined)\n", set()),
+    "file_noqa_boundaries": (
+        "text = '# ruff: noqa'\nimport os  # ruff: noqa\n"
+        "# ruff: noqa: f821\nprint(undefined)\n",
+        {"F401", "F821"},
+    ),
 }
 _STATEMENT_CODES = ("E402", "E701", "E702", "E731")
 _STATEMENTS = {

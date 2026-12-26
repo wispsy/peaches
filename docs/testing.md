@@ -192,3 +192,9 @@ The accepted measurement options are `--coverage-kind line` and
 exit 2. Keep coverage.py or pytest-cov for branch measurement and any
 subprocess measurement. The collector rejects detected trace replacement,
 changed sources, incomplete worker output, and unfinished threads.
+
+`scripts/qualify_line_coverage.py --branch-corpus` records the reference
+source arcs for partial and complete loop and exception paths. The same
+paths qualify Peaches line attribution through `continue`, `break`, loop
+`else`, and `finally`. The fixture checks that `# pragma: no branch` can
+remove a missing branch while retaining the corresponding missing line.
