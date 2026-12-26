@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+- Opt in to Git ignore rules for source discovery and apply configured
+  exclusions to explicit paths with `force-exclude`. Compare recursive,
+  explicit, and forced file selection with Ruff.
+- Track reaching definitions across ordered `except*` clauses, including
+  earlier handlers that raise. Preserve loop transfers through cleanup.
+- Verify the revision of explicit child coverage scripts, including
+  scripts outside the measured source directory.
+
 ## 0.10.0
 
 - Follow ordered entry and target assignment for sync and async context
