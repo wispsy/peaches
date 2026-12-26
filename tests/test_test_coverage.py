@@ -70,6 +70,16 @@ class LineCoverageTests(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             collect_script_coverage(script, self.src, timeout=0.1)
 
+    def test_script_coverage_rejects_changes_to_a_driver_outside_the_source_root(self):
+        script = self.root / "driver.py"
+        script.write_text(
+            "from pathlib import Path\n"
+            "Path(__file__).write_text('pass\\n', encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "Coverage script changed during measurement"):
+            collect_script_coverage(script, self.src)
+
     def test_worker_measurement_merges_matching_sources_and_enforces_threshold(self):
         first = run_tests(
             self.tests,
