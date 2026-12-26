@@ -1,6 +1,6 @@
 [project]
 name = "peaches"
-version = "0.8.1"
+version = "0.9.0"
 description = "Programmable Python source verification, advice, and test execution"
 keywords = ["architecture-linting", "cli", "linter", "static-analysis", "syntax-checker", "test-runner"]
 readme = "README.md"

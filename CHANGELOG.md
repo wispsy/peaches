@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0
+
+- Track reaching definitions across loop iterations, compound loop targets,
+  `break`, `continue`, and ordinary `finally` suites.
+- Add opt-in E702 and E731 checks for statement separators and lambda
+  assignments, with Ruff differential fixtures and `noqa` coverage.
+- Qualify repeatable worker line coverage against coverage.py. Peaches
+  reports worker line coverage and rejects branch and process-tree requests.
+
 ## 0.8.1
 
 - Document Homebrew and shell installation alongside the PyPI quickstart.

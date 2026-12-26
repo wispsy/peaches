@@ -2,7 +2,7 @@
 set -eu
 
 package='peaches'
-version='0.8.1'
+version='0.9.0'
 commands='peaches'
 python=${PYTHON:-python3}
 if ! "$python" -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
