@@ -419,6 +419,36 @@ def handle(group, observe):
             RuntimeError, UnboundLocalError,
         ])
 
+    def test_exception_group_cleanup_keeps_loop_destinations(self):
+        source = """\
+def handle(flags, observe):
+    result = 'initial'  # initial
+    for stop in flags:
+        observe(result)  # iteration
+        try:
+            if stop:
+                result = 'stop'  # stop
+                break
+            raise ExceptionGroup('example', [ValueError()])
+        except* ValueError:
+            result = 'handled'  # handled
+        finally:
+            selected = result  # cleanup
+    else:
+        selected = 'else'  # exhausted
+    return selected  # exit
+"""
+        facts = self._labeled_flow(source)
+        self.assertEqual(facts["iteration"], ("bound", {"initial", "handled"}))
+        self.assertEqual(facts["cleanup"], ("bound", {"initial", "stop", "handled"}))
+        self.assertEqual(facts["exit"], ("bound", {"cleanup", "exhausted"}))
+        namespace = {}
+        exec(compile(source, "exception_group_loop.py", "exec"), namespace)
+        observed = []
+        self.assertEqual(namespace["handle"]([False, True], observed.append), "stop")
+        self.assertEqual(observed, ["initial", "handled"])
+        self.assertEqual(namespace["handle"]([False], observed.append), "else")
+
     def _labeled_flow(self, source):
         context = analyse_source(Path("loop_transfers.py"), source.encode(), None)
         lines = source.splitlines()

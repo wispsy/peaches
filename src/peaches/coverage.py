@@ -386,6 +386,7 @@ def collect_script_coverage(
     script = Path(script).resolve(strict=True)
     if script.suffix != ".py" or not script.is_file():
         raise ValueError("Script coverage requires a Python source file")
+    script_sha256 = hashlib.sha256(script.read_bytes()).hexdigest()
     settings = {
         "source": str(source),
         "exclude": list(exclude),
@@ -398,12 +399,16 @@ def collect_script_coverage(
         request = Path(directory) / "request.json"
         receipt = Path(directory) / "coverage.json"
         request.write_text(json.dumps({
-            "script": str(script), "arguments": list(arguments), "settings": settings,
+            "script": str(script), "script_sha256": script_sha256,
+            "arguments": list(arguments), "settings": settings,
         }), encoding="utf-8")
-        subprocess.run(
+        result = subprocess.run(
             [sys.executable, "-I", "-B", "-m", "peaches._coverage_worker", str(request), str(receipt)],
-            check=True, timeout=timeout,
+            check=False, timeout=timeout,
         )
+        if not script.is_file() or hashlib.sha256(script.read_bytes()).hexdigest() != script_sha256:
+            raise ValueError(f"Coverage script changed during measurement: {script}")
+        result.check_returncode()
         try:
             report = LineCoverage.from_dict(json.loads(receipt.read_text(encoding="utf-8")))
         except (OSError, KeyError, TypeError, ValueError) as error:
