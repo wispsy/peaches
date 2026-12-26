@@ -389,6 +389,36 @@ def cleanup(sequence):
         with self.assertRaises(UnboundLocalError):
             namespace["cleanup"]([1])
 
+    def test_exception_group_handlers_observe_only_prior_clauses(self):
+        source = """\
+def handle(group, observe):
+    alias = None  # original-alias
+    later = None  # original-later
+    try:
+        raise group
+    except* ValueError as alias:
+        observe(later)  # early-read
+        result = 5  # early-write
+        raise RuntimeError
+    except* TypeError:
+        observe(result)  # late-read
+        observe(alias)  # cleared-alias
+        later = 8  # late-write
+"""
+        facts = self._labeled_flow(source)
+        self.assertEqual(facts["early-read"], ("bound", {"original-later"}))
+        self.assertEqual(facts["late-read"], ("possibly-bound", {"early-write"}))
+        self.assertEqual(facts["cleared-alias"], ("possibly-bound", {"original-alias"}))
+        namespace = {}
+        exec(compile(source, "exception_group.py", "exec"), namespace)
+        events = []
+        with self.assertRaises(ExceptionGroup) as caught:
+            namespace["handle"](ExceptionGroup("both", [ValueError(), TypeError()]), events.append)
+        self.assertEqual(events, [None, 5])
+        self.assertEqual([type(error) for error in caught.exception.exceptions], [
+            RuntimeError, UnboundLocalError,
+        ])
+
     def _labeled_flow(self, source):
         context = analyse_source(Path("loop_transfers.py"), source.encode(), None)
         lines = source.splitlines()
