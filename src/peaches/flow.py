@@ -93,6 +93,20 @@ class _FunctionFlow:
             result[site.name] = _UNBOUND if site.kind == "deletion" else frozenset({site.span})
         return result
 
+    def assign_target(self, target: ast.expr, state: State) -> State:
+        # Unpacking stores targets from left to right. Receivers and indices
+        # can read names assigned by earlier elements of the same target.
+        if isinstance(target, (ast.Tuple, ast.List)):
+            for element in target.elts:
+                state = self.assign_target(element, state)
+        elif isinstance(target, ast.Starred):
+            state = self.assign_target(target.value, state)
+        elif isinstance(target, ast.Name):
+            state = self.apply(self.writes(target), state)
+        else:
+            self.read(target, state)
+        return state
+
     def block(
         self, statements: list[ast.stmt], state: State, transfers: _LoopTransfers | None = None,
     ) -> State | None:
@@ -105,33 +119,31 @@ class _FunctionFlow:
     def loop(
         self, node: ast.For | ast.AsyncFor | ast.While, state: State, outer: _LoopTransfers | None,
     ) -> State | None:
-        if isinstance(node, ast.While):
-            target = ()
-        else:
+        if not isinstance(node, ast.While):
             self.read(node.iter, state)
-            target = self.writes(node.target)
 
-        # Cleanup and complex assignment targets still need a wider approximation.
+        # Cleanup still needs a wider approximation.
         if any(
             isinstance(part, _LOOP_BARRIERS)
             for statement in node.body
             for part in ast.walk(statement)
-        ) or (
-            not isinstance(node, ast.While)
-            and any(isinstance(part, (ast.Subscript, ast.Attribute)) for part in ast.walk(node.target))
         ):
             possible = self.possible_writes(node, state)
             if isinstance(node, ast.While):
                 self.read(node.test, possible)
-            else:
-                self.read(node.target, possible)
-            self.block(node.body, self.apply(target, possible))
+            body_entry = possible if isinstance(node, ast.While) else self.assign_target(
+                node.target, possible
+            )
+            self.block(node.body, body_entry)
             return _join(possible, self.block(node.orelse, possible, outer))
 
         head = state
         while True:
             transfers = _LoopTransfers()
-            body_exit = self.block(node.body, self.apply(target, head), transfers)
+            body_entry = head if isinstance(node, ast.While) else self.assign_target(
+                node.target, head
+            )
+            body_exit = self.block(node.body, body_entry, transfers)
             next_head = _join(state, body_exit, transfers.continues)
             if next_head == head:
                 break

@@ -223,6 +223,44 @@ def nested(groups):
         self.assertEqual(namespace["nested"]([[], [False], []]), 4)
         self.assertEqual(namespace["nested"]([[], [False, True], []]), 3)
 
+    def test_loop_unpacking_targets_read_in_store_order(self):
+        source = """\
+def unpack(rows, box, slots):
+    for (
+        first,  # first-definition
+        slots[first],  # index-read
+        [receiver, *tail],  # unpack-definition
+        receiver.value,  # receiver-read
+        slots[later],  # premature-read
+        later,  # later-definition
+    ) in rows:
+        return tail  # body-read
+    return first  # empty-read
+"""
+        context = analyse_source(Path("targets.py"), source.encode(), None)
+        lines = source.splitlines()
+        def label(line):
+            return lines[line - 1].partition("#")[2].strip()
+        facts = {
+            (fact.reference.name, label(fact.reference.span.start.line)): (
+                fact.status, {label(site.start.line) for site in fact.definitions}
+            )
+            for fact in context.binding_availability
+        }
+        self.assertEqual(facts["first", "index-read"], ("bound", {"first-definition"}))
+        self.assertEqual(facts["receiver", "receiver-read"], ("bound", {"unpack-definition"}))
+        self.assertEqual(facts["later", "premature-read"], ("unbound", set()))
+        self.assertEqual(facts["tail", "body-read"], ("bound", {"unpack-definition"}))
+        self.assertEqual(facts["first", "empty-read"], ("unbound", set()))
+        namespace = {}
+        exec(compile(source, "targets.py", "exec"), namespace)
+        receiver = type("Receiver", (), {})()
+        slots = {}
+        with self.assertRaises(UnboundLocalError):
+            namespace["unpack"]([(0, 1, [receiver, 2], 3, 4, 5)], None, slots)
+        self.assertEqual(slots, {0: 1})
+        self.assertEqual(receiver.value, 3)
+
     def test_loop_transfer_through_finally_keeps_conservative_facts(self):
         source = """\
 def cleanup(flags):
