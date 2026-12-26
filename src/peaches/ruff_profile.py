@@ -196,6 +196,25 @@ def _unused_locals(context: RuleContext):
             )
 
 
+def _inline_suites(context: RuleContext):
+    tokens = context.tokens
+    for node in ast.walk(context.tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for field in ("body", "orelse", "finalbody"):
+            suite = getattr(node, field, None)
+            if not isinstance(suite, list) or not suite or not isinstance(suite[0], ast.stmt):
+                continue
+            first = suite[0]
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                if first.value.value is Ellipsis:
+                    continue
+            start = context.position(first.lineno, first.col_offset)
+            index = bisect_left(tokens, start, key=lambda token: token.span.start)
+            if index and tokens[index - 1].text == ":":
+                yield Finding(tokens[index - 1].span, "Multiple statements on one line (colon)")
+
+
 def _multiple_statements(context: RuleContext):
     for current, following in pairwise(context.tokens):
         if current.kind == "OP" and current.text == ";" and following.kind not in {
@@ -219,6 +238,7 @@ def _lambda_assignment(context: RuleContext):
 
 
 RUFF_STATEMENT_RULES = (
+    Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
     Rule("E702", _multiple_statements, category="style", requires={"tokens"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
 )
