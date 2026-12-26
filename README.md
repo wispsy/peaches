@@ -37,7 +37,7 @@ On macOS and Linux, install with Python 3.12 or newer. The installer links
 `peaches` under `~/.local/bin`. Set `PYTHON` to select another interpreter.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wispsy/peaches/v0.9.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/wispsy/peaches/v0.10.0/install.sh | sh
 ```
 
 ## Quickstart
