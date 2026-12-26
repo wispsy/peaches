@@ -144,6 +144,10 @@ lines as missing, and reject requests for branch and process-tree
 measurement. These remain open adoption gates in
 [PEACH-50](https://github.com/wispsy/peaches/issues/81).
 
+Explicit child collection checks that the driver script matches its original
+bytes before and after the child runs. This includes drivers outside the
+measured source directory, whose revisions are outside the coverage inventory.
+
 ## Ruff overlap
 
 The opt-in correctness corpus in `scripts/qualify_ruff_core.py` matches
