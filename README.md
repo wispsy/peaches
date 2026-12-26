@@ -128,6 +128,12 @@ roots, including explicitly named files and subdirectories. Files are
 deduplicated by resolved path, keeping the first spelling, and reported in
 sorted path order.
 
+Set `respect-gitignore = true` to apply Git's ignore rules to discovered
+sources inside the worktree containing the configuration file. This mode
+uses the installed `git` executable and observes nested ignore files and
+negated patterns. Explicit files follow the Git ignore rules when
+`force-exclude` is also enabled.
+
 Target selection asks the host parser to approximate the chosen grammar.
 `PY003` means that approximation rejected the source. Compilation of a
 successfully parsed tree still runs on the host, and host compiler errors
