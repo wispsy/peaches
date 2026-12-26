@@ -1,6 +1,8 @@
 """Resolve project configuration and discover Python sources."""
 
+import os
 import re
+import subprocess
 import sys
 import tomllib
 from collections.abc import Iterable, Iterator
@@ -68,6 +70,9 @@ def select_sources(
     patterns = tuple(exclude)
     if any(not isinstance(pattern, str) or not pattern for pattern in patterns):
         raise ValueError("Expected exclude to contain nonempty glob patterns")
+    for key in ("force-exclude", "respect-gitignore"):
+        if type(settings.get(key, False)) is not bool:
+            raise ValueError(f"Expected {key} to be a boolean")
     if feature_version is None and "target-version" in settings:
         feature_version = target_minor(settings["target-version"])
     if feature_version is not None and (
@@ -108,18 +113,74 @@ def _excluded(relative: Path, patterns: tuple[str, ...]) -> bool:
     return any(fnmatchcase(relative.as_posix(), pattern) for pattern in patterns)
 
 
+def _force_excluded(path: Path, selection: SourceSelection) -> bool:
+    absolute = path.resolve()
+    for root in selection.roots:
+        if not absolute.is_relative_to(root):
+            continue
+        relative = absolute.relative_to(root)
+        if any(
+            part.parts and _excluded(part, selection.exclude)
+            for part in (relative, *relative.parents)
+        ):
+            return True
+    return False
+
+
+def _git_root(config_path: Path) -> Path | None:
+    directory = config_path.parent.resolve()
+    return next(
+        (parent for parent in (directory, *directory.parents) if (parent / ".git").exists()),
+        None,
+    )
+
+
+def _git_visible(root: Path, candidates: Iterable[Path]) -> Iterator[Path]:
+    # Use Git's rules for negations, nested ignore files and tracked paths
+    # matching a pattern. NUL delimiters preserve spaces and newlines in names.
+    paths = []
+    for path in candidates:
+        absolute = Path(os.path.abspath(path))
+        key = b"./" + os.fsencode(absolute.relative_to(root).as_posix()) if absolute.is_relative_to(root) else None
+        paths.append((path, key))
+    relative = [key for _, key in paths if key is not None]
+    ignored = set()
+    if relative:
+        result = subprocess.run(
+            ["git", "check-ignore", "--no-index", "-z", "--stdin"],
+            cwd=root, input=b"\0".join(relative) + b"\0", capture_output=True,
+            check=False,
+        )
+        if result.returncode not in (0, 1):
+            raise ValueError(f"Git could not check source exclusions in {root}")
+        ignored.update(result.stdout.split(b"\0"))
+    for path, key in paths:
+        if key not in ignored:
+            yield path
+
+
 def source_paths(selection: SourceSelection) -> Iterator[Path]:
     seen = set()
+    force = selection.settings.get("force-exclude", False)
+    git_root = (
+        _git_root(selection.config_path) if selection.settings.get("respect-gitignore") else None
+    )
     for root in selection.paths:
         if root.is_file():
             if root.suffix not in _SUFFIXES:
                 raise ValueError(f"Expected a Python source file: {root}")
             candidates = (root,)
         elif root.is_dir():
+            if force and _force_excluded(root, selection):
+                continue
             candidates = _walk(root, selection.exclude)
         else:
             raise FileNotFoundError(f"Source path not found: {root}")
+        if git_root is not None and root.is_dir():
+            candidates = _git_visible(git_root, candidates)
         for path in candidates:
+            if force and _force_excluded(path, selection):
+                continue
             key = path.resolve()
             if key not in seen:
                 seen.add(key)
