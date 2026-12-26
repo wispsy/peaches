@@ -2,17 +2,103 @@
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 
+def qualify_boundaries(reference):
+    with tempfile.TemporaryDirectory(prefix="peaches-coverage-") as directory:
+        root = Path(directory)
+        source, tests = root / "src", root / "tests"
+        source.mkdir()
+        tests.mkdir()
+        (source / "subject.py").write_text(
+            "def choose(flag):\n"
+            "    if flag:\n"
+            "        result = 1\n"
+            "    else:\n"
+            "        result = 2\n"
+            "    if flag:  # pragma: no branch\n"
+            "        return result\n"
+            "    return 0\n",
+            encoding="utf-8",
+        )
+        (source / "child.py").write_text("value = 2\nprint(value)\n", encoding="utf-8")
+        (tests / "test_subject.py").write_text(
+            "import os\nimport subprocess\nimport sys\nimport unittest\n"
+            "from pathlib import Path\n"
+            "root = Path(__file__).resolve().parents[1]\n"
+            "sys.path.insert(0, str(root / 'src'))\n"
+            "from subject import choose\n"
+            "class Sample(unittest.TestCase):\n"
+            "    def test_selected_branch_and_child(self):\n"
+            "        self.assertEqual(choose(True), 1)\n"
+            "        command = [sys.executable, '-I']\n"
+            "        if os.environ.get('PEACHES_REFERENCE_COVERAGE') == '1':\n"
+            "            command += ['-m', 'coverage', 'run']\n"
+            "        result = subprocess.check_output(\n"
+            "            [*command, str(root / 'src/child.py')], cwd=root, text=True\n"
+            "        )\n"
+            "        self.assertEqual(result.strip(), '2')\n",
+            encoding="utf-8",
+        )
+        (root / ".coveragerc").write_text(
+            "[run]\nsource = src\nbranch = true\nparallel = true\n", encoding="utf-8",
+        )
+        reference_env = os.environ | {"PEACHES_REFERENCE_COVERAGE": "1"}
+        subprocess.run(
+            [*reference, "run", "-m", "unittest", "discover", "-s", "tests"],
+            cwd=root, env=reference_env, check=True, timeout=30,
+        )
+        subprocess.run([*reference, "combine"], cwd=root, check=True, timeout=30)
+        subprocess.run(
+            [*reference, "json", "-o", "reference.json"], cwd=root, check=True, timeout=30,
+        )
+        report = json.loads((root / "reference.json").read_text())["files"]
+        baseline = {Path(path).name: record for path, record in report.items()}
+        assert baseline["subject.py"]["executed_branches"] == [[2, 3], [6, 7]]
+        assert baseline["subject.py"]["missing_branches"] == [[2, 5]]
+        assert baseline["child.py"]["executed_lines"] == [1, 2]
+
+        command = [
+            sys.executable, "-I", "-m", "peaches", "test", "tests",
+            "--coverage-source", "src", "--json",
+        ]
+        worker_env = os.environ | {"PEACHES_REFERENCE_COVERAGE": "0"}
+        repeated = []
+        for _ in range(2):
+            result = subprocess.run(
+                command, cwd=root, env=worker_env, check=True, capture_output=True, timeout=30,
+            )
+            repeated.append(json.loads(result.stdout)["coverage"])
+        coverage, replay = repeated
+        assert coverage == replay
+        assert coverage["kind"] == "line" and coverage["process_scope"] == "worker-only"
+        files = {file["path"]: file for file in coverage["files"]}
+        assert files["subject.py"]["executed"] == baseline["subject.py"]["executed_lines"]
+        assert files["subject.py"]["missing"] == baseline["subject.py"]["missing_lines"]
+        assert files["child.py"]["executed"] == [] and files["child.py"]["missing"] == [1, 2]
+        for option, value in (("--coverage-kind", "branch"), ("--coverage-process-scope", "process-tree")):
+            rejected = subprocess.run(
+                [*command, option, value], cwd=root, env=worker_env,
+                capture_output=True, check=False, text=True, timeout=30,
+            )
+            assert rejected.returncode == 2 and "Unsupported coverage" in rejected.stderr
+        print("Repeated worker line reports matched. Reference branch and child evidence retained its distinct scope.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--coverage-python", type=Path, default=Path(sys.executable))
+    parser.add_argument("--boundaries", action="store_true", help="Compare branch and process scope")
     args = parser.parse_args()
     reference = [str(args.coverage_python.absolute()), "-m", "coverage"]
+    if args.boundaries:
+        qualify_boundaries(reference)
+        return
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         src, tests = root / "src", root / "tests"
