@@ -39,7 +39,7 @@ class RuleTests(unittest.TestCase):
             self.assertEqual(rules["PCH201"]["status"], "advisory")
             self.assertEqual(rules["E702"]["status"], "experimental")
             self.assertEqual(rules["E731"]["status"], "experimental")
-            self.assertEqual(rules["E701"]["status"], "unsupported")
+            self.assertEqual(rules["E701"]["status"], "experimental")
             source.write_text("def bad():\n    value = 1\n    global value\n")
             self.assertEqual(lint(config=conf).files[0].diagnostics[0].code, "PY001")
             conf.write_text('[tool.peaches.lint]\nprofile = "wispsy-core-v1"\nignore = ["E731"]\n')

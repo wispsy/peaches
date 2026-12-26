@@ -261,6 +261,63 @@ def unpack(rows, box, slots):
         self.assertEqual(slots, {0: 1})
         self.assertEqual(receiver.value, 3)
 
+    def test_context_managers_evaluate_items_before_body_and_may_suppress(self):
+        source = """\
+def use(first, observe):
+    old = 1  # original
+    with first as chosen, chosen as selected:  # enters-in-order
+        observe(selected)  # body-entry
+        old = 2  # body-write
+        result = selected
+    observe(old)  # after-context
+    return result  # maybe-result
+"""
+        facts = self._labeled_flow(source)
+        self.assertEqual(facts["enters-in-order"], ("bound", {"enters-in-order"}))
+        self.assertEqual(facts["body-entry"], ("bound", {"enters-in-order"}))
+        self.assertEqual(facts["after-context"], ("bound", {"body-write", "original"}))
+        self.assertEqual(facts["maybe-result"], ("possibly-bound", {""}))
+
+        from contextlib import contextmanager
+
+        @contextmanager
+        def outer(manager):
+            try:
+                yield manager
+            except ValueError:
+                pass
+
+        @contextmanager
+        def failing():
+            raise ValueError
+            yield
+
+        values = []
+        namespace = {}
+        exec(compile(source, "context_flow.py", "exec"), namespace)
+        with self.assertRaises(UnboundLocalError):
+            namespace["use"](outer(failing()), values.append)
+        self.assertEqual(values, [1])
+
+    def test_async_context_manager_preserves_direct_loop_transfer(self):
+        source = """\
+async def select(managers, observe):
+    result = 0  # initial
+    for manager in managers:
+        async with manager as value:
+            observe(value)  # async-body
+            break
+        result = 1  # unreachable
+    else:
+        result = 2  # empty
+    return result  # after-loop
+"""
+        # The observation may raise and be suppressed. With a direct break
+        # and no earlier raising operations, only the empty path takes else.
+        direct = source.replace("            observe(value)  # async-body\n", "")
+        self.assertEqual(self._labeled_flow(source)["async-body"][0], "bound")
+        self.assertEqual(self._labeled_flow(direct)["after-loop"], ("bound", {"empty", "initial"}))
+
     def test_loop_transfer_through_finally_keeps_conservative_facts(self):
         source = """\
 def cleanup(flags):

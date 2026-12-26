@@ -103,8 +103,23 @@ _FIXTURES = {
         set(),
     ),
 }
-_STATEMENT_CODES = ("E702", "E731")
+_STATEMENT_CODES = ("E701", "E702", "E731")
 _STATEMENTS = {
+    "inline_suites": (
+        'if café: print(café)\nelif other: pass\nelse: (finish())\n'
+        'for value in items: print(value)\nelse: pass\n'
+        'try: call()\nexcept LookupError: pass\nfinally: finish()\n'
+        'match value:\n    case 1: pass\n'
+        'class Example: attr = 1\n',
+        {"E701"},
+    ),
+    "inline_suite_boundaries": (
+        "def stub(): ...\nasync def task(): pass\nclass Empty: ...\n"
+        "if (lambda value: value)(1):\n    finish()\n"
+        "if ready: finish()  # noqa: E701\n"
+        "value: int = 0\n",
+        set(),
+    ),
     "statement_separators": (
         'café = ";"; next_value = 2; final = 3;\nprint(café);  # trailing\n',
         {"E702"},

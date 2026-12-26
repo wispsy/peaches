@@ -82,6 +82,9 @@ reaches the following statement without executing the loop's `else`.
 Ordinary `try` suites carry these transfers through `finally`. Exception
 handler aliases are cleared before either transfer. Receivers and indices
 inside an unpacking target see names stored by earlier elements.
+Context managers evaluate items and store targets in order. Reads after
+the suite include paths where a manager may have suppressed an exception
+during a later entry, a compound target store, or the body.
 It retains uncertainty for dynamic namespace access, unsupported
 compound statements, transfers through cleanup, and reads through
 unresolved or nonlocal scopes.
