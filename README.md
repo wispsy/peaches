@@ -122,8 +122,11 @@ directories, and symlinks. Excludes use case-sensitive shell glob matching
 against slash-separated paths relative to each scanned directory. A
 matching directory prunes its descendants, and `*` can cross separators.
 Explicit files and directories can select paths skipped by a broader scan,
-including symlinks. Files are deduplicated by resolved path, keeping the
-first spelling, and reported in sorted path order.
+including symlinks. Set `force-exclude = true` in `[tool.peaches]` to
+enforce the configured globs against all paths under the configured source
+roots, including explicitly named files and subdirectories. Files are
+deduplicated by resolved path, keeping the first spelling, and reported in
+sorted path order.
 
 Target selection asks the host parser to approximate the chosen grammar.
 `PY003` means that approximation rejected the source. Compilation of a

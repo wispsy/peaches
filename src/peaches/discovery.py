@@ -68,6 +68,8 @@ def select_sources(
     patterns = tuple(exclude)
     if any(not isinstance(pattern, str) or not pattern for pattern in patterns):
         raise ValueError("Expected exclude to contain nonempty glob patterns")
+    if type(settings.get("force-exclude", False)) is not bool:
+        raise ValueError("Expected force-exclude to be a boolean")
     if feature_version is None and "target-version" in settings:
         feature_version = target_minor(settings["target-version"])
     if feature_version is not None and (
@@ -108,18 +110,37 @@ def _excluded(relative: Path, patterns: tuple[str, ...]) -> bool:
     return any(fnmatchcase(relative.as_posix(), pattern) for pattern in patterns)
 
 
+def _force_excluded(path: Path, selection: SourceSelection) -> bool:
+    absolute = path.resolve()
+    for root in selection.roots:
+        if not absolute.is_relative_to(root):
+            continue
+        relative = absolute.relative_to(root)
+        if any(
+            part.parts and _excluded(part, selection.exclude)
+            for part in (relative, *relative.parents)
+        ):
+            return True
+    return False
+
+
 def source_paths(selection: SourceSelection) -> Iterator[Path]:
     seen = set()
+    force = selection.settings.get("force-exclude", False)
     for root in selection.paths:
         if root.is_file():
             if root.suffix not in _SUFFIXES:
                 raise ValueError(f"Expected a Python source file: {root}")
             candidates = (root,)
         elif root.is_dir():
+            if force and _force_excluded(root, selection):
+                continue
             candidates = _walk(root, selection.exclude)
         else:
             raise FileNotFoundError(f"Source path not found: {root}")
         for path in candidates:
+            if force and _force_excluded(path, selection):
+                continue
             key = path.resolve()
             if key not in seen:
                 seen.add(key)

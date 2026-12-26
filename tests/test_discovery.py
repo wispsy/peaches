@@ -8,6 +8,26 @@ from peaches import check
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_force_exclude_checks_explicit_paths_against_configured_roots(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary).resolve()
+            source = project / "src"
+            excluded = source / "nested" / "generated"
+            excluded.mkdir(parents=True)
+            config = project / "pyproject.toml"
+            config.write_text(
+                '[tool.peaches]\nsource-roots = ["src"]\n'
+                'exclude = ["nested/generated"]\nforce-exclude = true\n'
+            )
+            retained, ignored = excluded.parent / "good.py", excluded / "bad.py"
+            for path in (retained, ignored):
+                path.write_text("pass\n")
+            self.assertEqual(
+                [file.path for file in check([ignored, excluded, excluded.parent], config=config).files],
+                [retained.as_posix()],
+            )
+            self.assertEqual(len(check(ignored, config=config, exclude=[]).files), 1)
+
     def test_config_precedence_roots_exclusions_and_stubs(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary).resolve()
