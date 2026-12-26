@@ -79,6 +79,9 @@ and the possible declarations that reach it. Statuses distinguish
 branch merges, possible loop iterations, returns, and exception suites.
 In supported loops, `continue` feeds the next iteration and `break`
 reaches the following statement without executing the loop's `else`.
+Ordinary `try` suites carry these transfers through `finally`. Exception
+handler aliases are cleared before either transfer. Receivers and indices
+inside an unpacking target see names stored by earlier elements.
 It retains uncertainty for dynamic namespace access, unsupported
 compound statements, transfers through cleanup, and reads through
 unresolved or nonlocal scopes.

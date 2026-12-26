@@ -14,7 +14,7 @@ State = dict[str, frozenset[Span | None]]
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _DYNAMIC = {"eval", "exec", "locals", "globals", "vars"}
 _UNBOUND = frozenset({None})
-_LOOP_BARRIERS = (ast.Try, ast.TryStar, ast.With, ast.AsyncWith, ast.Match)
+_LOOP_BARRIERS = (ast.TryStar, ast.With, ast.AsyncWith, ast.Match)
 
 
 @dataclass(frozen=True)
@@ -122,7 +122,7 @@ class _FunctionFlow:
         if not isinstance(node, ast.While):
             self.read(node.iter, state)
 
-        # Cleanup still needs a wider approximation.
+        # Context managers, exception groups and pattern matching need wider approximations.
         if any(
             isinstance(part, _LOOP_BARRIERS)
             for statement in node.body
@@ -153,6 +153,52 @@ class _FunctionFlow:
         # Transfers from an inner loop's else suite belong to the enclosing loop.
         return _join(self.block(node.orelse, head, outer), transfers.breaks)
 
+    def try_statement(
+        self, node: ast.Try | ast.TryStar, state: State, outer: _LoopTransfers | None,
+    ) -> State | None:
+        pending = _LoopTransfers()
+        during = state
+        for statement in node.body:
+            during = self.possible_writes(statement, during)
+        if isinstance(node, ast.TryStar):
+            during = self.possible_writes(node, state)
+        normal = self.block(node.body, state, pending)
+        if normal is not None:
+            normal = self.block(node.orelse, normal, pending)
+        exits = [normal]
+        for handler in node.handlers:
+            if handler.type:
+                self.read(handler.type, during)
+            handled = during.copy()
+            exception = handler.name
+            if exception in handled:
+                handled[exception] = frozenset({self.span(handler)})
+            handler_transfers = _LoopTransfers()
+            handled = self.block(handler.body, handled, handler_transfers)
+            for outgoing in (handled, handler_transfers.breaks, handler_transfers.continues):
+                if outgoing is not None and exception in outgoing:
+                    outgoing[exception] = _UNBOUND
+            pending.breaks = _join(pending.breaks, handler_transfers.breaks)
+            pending.continues = _join(pending.continues, handler_transfers.continues)
+            exits.append(handled)
+        live = _join(*exits)
+        if node.finalbody:
+            # Exceptions and returns also enter finally. Widen reads across those
+            # inputs, then replay each ordinary edge to retain its destination.
+            exceptional = self.possible_writes(node, state)
+            joined = _join(exceptional, live, pending.breaks, pending.continues)
+            self.block(node.finalbody, joined)
+            effects = _FunctionFlow(self.references, self.declarations, self.span, {})
+            effects.block(node.finalbody, exceptional, outer)
+            live, pending.breaks, pending.continues = (
+                effects.block(node.finalbody, incoming, outer) if incoming is not None else None
+                for incoming in (live, pending.breaks, pending.continues)
+            )
+        if outer is not None:
+            outer.breaks = _join(outer.breaks, pending.breaks)
+            outer.continues = _join(outer.continues, pending.continues)
+        return live
+
     def statement(
         self, node: ast.stmt, state: State, transfers: _LoopTransfers | None,
     ) -> State | None:
@@ -170,27 +216,7 @@ class _FunctionFlow:
         if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
             return self.loop(node, state, transfers)
         if isinstance(node, (ast.Try, ast.TryStar)):
-            during = self.possible_writes(node, state)
-            normal = self.block(node.body, state)
-            if normal is not None:
-                normal = self.block(node.orelse, normal)
-            exits = [normal]
-            for handler in node.handlers:
-                if handler.type:
-                    self.read(handler.type, during)
-                handled = during.copy()
-                exception = handler.name
-                if exception in handled:
-                    handled[exception] = frozenset({self.span(handler)})
-                handled = self.block(handler.body, handled)
-                if handled is not None and exception in handled:
-                    handled[exception] = _UNBOUND
-                exits.append(handled)
-            live = _join(*exits)
-            if node.finalbody:
-                after = self.block(node.finalbody, _join(during, live))
-                return after if live is not None else None
-            return live
+            return self.try_statement(node, state, transfers)
         self.read(node, state)
         if isinstance(node, ast.Break):
             if transfers is not None:

@@ -6,7 +6,7 @@ from parse_py3 import Span
 
 from .analysis import LexicalScope
 from .diagnostics import SourceEdit
-from .ruff_profile import RUFF_CORE_RULES
+from .ruff_profile import RUFF_CORE_RULES, RUFF_STATEMENT_RULES
 from .rules import Finding, Rule, RuleContext
 
 
@@ -61,6 +61,6 @@ TRAILING_WHITESPACE = Rule(
 )
 GLOBAL_IN_FUNCTION = Rule("PCH101", _global_in_function, requires={"scope"})
 BUILTIN_RULES = (TRAILING_WHITESPACE, GLOBAL_IN_FUNCTION)
-RULE_CATALOG = (*BUILTIN_RULES, *RUFF_CORE_RULES)
+RULE_CATALOG = (*BUILTIN_RULES, *RUFF_CORE_RULES, *RUFF_STATEMENT_RULES)
 WISPSY_CORE_V1 = "wispsy-core-v1"
 QUALIFIED_CORE_RULES = (TRAILING_WHITESPACE, *RUFF_CORE_RULES)

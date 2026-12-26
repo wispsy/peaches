@@ -281,6 +281,57 @@ def cleanup(flags):
         with self.assertRaises(UnboundLocalError):
             namespace["cleanup"]([])
 
+    def test_finally_preserves_each_loop_destination(self):
+        source = """\
+def cleanup(flags):
+    finished = 'initial'  # initial
+    for stop in flags:
+        observe(finished)  # back-edge
+        try:
+            if stop:
+                finished = 'break'  # break-value
+                break
+            finished = 'continue'  # continue-value
+            continue
+        finally:
+            observed = finished  # cleanup-read
+    else:
+        observed = 'else'  # else-value
+    return observed  # exit-value
+"""
+        facts = self._labeled_flow(source)
+        self.assertEqual(facts["back-edge"], ("bound", {"initial", "continue-value"}))
+        self.assertEqual(facts["cleanup-read"], (
+            "bound", {"initial", "break-value", "continue-value"},
+        ))
+        self.assertEqual(facts["exit-value"], ("bound", {"cleanup-read", "else-value"}))
+        seen = []
+        namespace = {"observe": seen.append}
+        exec(compile(source, "cleanup_destinations.py", "exec"), namespace)
+        self.assertEqual(namespace["cleanup"]([False, True]), "break")
+        self.assertEqual(seen, ["initial", "continue"])
+        self.assertEqual(namespace["cleanup"]([False]), "else")
+
+    def test_exception_target_is_cleared_on_break(self):
+        source = """\
+def cleanup(sequence):
+    error = 'initial'  # initial
+    for item in sequence:
+        try:
+            raise ValueError(item)
+        except ValueError as error:
+            break
+    return error  # exit-value
+"""
+        self.assertEqual(self._labeled_flow(source)["exit-value"], (
+            "possibly-bound", {"initial"},
+        ))
+        namespace = {}
+        exec(compile(source, "handler_loop.py", "exec"), namespace)
+        self.assertEqual(namespace["cleanup"]([]), "initial")
+        with self.assertRaises(UnboundLocalError):
+            namespace["cleanup"]([1])
+
     def _labeled_flow(self, source):
         context = analyse_source(Path("loop_transfers.py"), source.encode(), None)
         lines = source.splitlines()

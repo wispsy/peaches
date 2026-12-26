@@ -6,6 +6,8 @@ from bisect import bisect_left
 from collections import defaultdict
 from itertools import pairwise
 
+from parse_py3 import Span
+
 from .bindings import Binding, BindingIndex
 from .rules import Finding, Rule, RuleContext
 
@@ -192,6 +194,34 @@ def _unused_locals(context: RuleContext):
             yield Finding(
                 site.span, f"Local variable {binding.name!r} is assigned but never used"
             )
+
+
+def _multiple_statements(context: RuleContext):
+    for current, following in pairwise(context.tokens):
+        if current.kind == "OP" and current.text == ";" and following.kind not in {
+            "COMMENT", "DEDENT", "ENDMARKER", "NEWLINE", "NL",
+        }:
+            yield Finding(current.span, "Multiple statements separated by a semicolon")
+
+
+def _lambda_assignment(context: RuleContext):
+    for node in ast.walk(context.tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+        elif isinstance(node, ast.AnnAssign):
+            target = node.target
+        else:
+            continue
+        if isinstance(target, ast.Name) and isinstance(node.value, ast.Lambda):
+            start = context.position(node.lineno, node.col_offset)
+            end = context.position(node.end_lineno, node.end_col_offset)
+            yield Finding(Span(start, end), "Use a function definition for the assigned lambda")
+
+
+RUFF_STATEMENT_RULES = (
+    Rule("E702", _multiple_statements, category="style", requires={"tokens"}),
+    Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
+)
 
 
 RUFF_CORE_RULES = (
