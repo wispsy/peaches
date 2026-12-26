@@ -14,7 +14,7 @@ State = dict[str, frozenset[Span | None]]
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _DYNAMIC = {"eval", "exec", "locals", "globals", "vars"}
 _UNBOUND = frozenset({None})
-_LOOP_BARRIERS = (ast.TryStar, ast.With, ast.AsyncWith, ast.Match)
+_LOOP_BARRIERS = (ast.TryStar, ast.Match)
 
 
 @dataclass(frozen=True)
@@ -122,7 +122,7 @@ class _FunctionFlow:
         if not isinstance(node, ast.While):
             self.read(node.iter, state)
 
-        # Context managers, exception groups and pattern matching need wider approximations.
+        # Exception groups and pattern matching need wider approximations.
         if any(
             isinstance(part, _LOOP_BARRIERS)
             for statement in node.body
@@ -199,10 +199,38 @@ class _FunctionFlow:
             outer.continues = _join(outer.continues, pending.continues)
         return live
 
+    def with_statement(
+        self, node: ast.With | ast.AsyncWith, state: State, transfers: _LoopTransfers | None,
+    ) -> State | None:
+        suppressed = None
+        for index, item in enumerate(node.items):
+            self.read(item.context_expr, state)
+            if index:
+                # Earlier managers can suppress a failure while entering this one.
+                suppressed = _join(suppressed, state)
+            target = item.optional_vars
+            if target is not None:
+                if not isinstance(target, ast.Name):
+                    # __exit__ also sees failures during unpacking or a target store.
+                    suppressed = _join(suppressed, self.possible_writes(target, state))
+                state = self.assign_target(target, state)
+        normal = self.block(node.body, state, transfers)
+        for statement in node.body:
+            if isinstance(statement, (ast.Break, ast.Continue)):
+                break
+            if isinstance(statement, ast.Return) and statement.value is None:
+                break
+            state = self.possible_writes(statement, state)
+            if not isinstance(statement, (ast.Pass, ast.Global, ast.Nonlocal)):
+                suppressed = _join(suppressed, state)
+            if isinstance(statement, (ast.Return, ast.Raise)):
+                break
+        return _join(normal, suppressed)
+
     def statement(
         self, node: ast.stmt, state: State, transfers: _LoopTransfers | None,
     ) -> State | None:
-        if isinstance(node, (ast.Match, ast.With, ast.AsyncWith)) or any(
+        if isinstance(node, ast.Match) or any(
             isinstance(item, ast.NamedExpr) for item in ast.walk(node)
         ):
             unknown = {name: frozenset() for name in state}
@@ -217,6 +245,8 @@ class _FunctionFlow:
             return self.loop(node, state, transfers)
         if isinstance(node, (ast.Try, ast.TryStar)):
             return self.try_statement(node, state, transfers)
+        if isinstance(node, (ast.With, ast.AsyncWith)):
+            return self.with_statement(node, state, transfers)
         self.read(node, state)
         if isinstance(node, ast.Break):
             if transfers is not None:
