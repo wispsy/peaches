@@ -176,7 +176,7 @@ def source_paths(selection: SourceSelection) -> Iterator[Path]:
             candidates = _walk(root, selection.exclude)
         else:
             raise FileNotFoundError(f"Source path not found: {root}")
-        if git_root is not None and (force or root.is_dir()):
+        if git_root is not None and root.is_dir():
             candidates = _git_visible(git_root, candidates)
         for path in candidates:
             if force and _force_excluded(path, selection):

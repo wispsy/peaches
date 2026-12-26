@@ -29,7 +29,7 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(len(check(ignored, config=config).files), 1)
             with config.open("a") as stream:
                 stream.write("force-exclude = true\n")
-            self.assertFalse(check(ignored, config=config).files)
+            self.assertEqual(len(check(ignored, config=config).files), 1)
 
     def test_force_exclude_checks_explicit_paths_against_configured_roots(self):
         with tempfile.TemporaryDirectory() as temporary:

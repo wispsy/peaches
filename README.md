@@ -131,8 +131,8 @@ sorted path order.
 Set `respect-gitignore = true` to apply Git's ignore rules to discovered
 sources inside the worktree containing the configuration file. This mode
 uses the installed `git` executable and observes nested ignore files and
-negated patterns. Explicit files follow the Git ignore rules when
-`force-exclude` is also enabled.
+negated patterns. Explicit files bypass Git ignore rules. The
+`force-exclude` setting applies Peaches' configured globs to those files.
 
 Target selection asks the host parser to approximate the chosen grammar.
 `PY003` means that approximation rejected the source. Compilation of a
