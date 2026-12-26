@@ -178,11 +178,55 @@ def _run(command, cwd):
     return result.returncode, json.loads(result.stdout)
 
 
+def qualify_discovery(ruff):
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        ignored = root / "src" / "generated"
+        ignored.mkdir(parents=True)
+        for name in ("src/keep.py", "src/generated/build.py", "src/skip.py", "src/keep.pyi"):
+            (root / name).write_text("pass\n", encoding="utf-8")
+        (root / ".gitignore").write_text("skip.py\n*.pyi\n", encoding="utf-8")
+        (root / "src" / ".gitignore").write_text("!keep.pyi\n", encoding="utf-8")
+        config = root / "pyproject.toml"
+        config.write_text(
+            '[tool.ruff]\nextend-exclude = ["generated"]\n'
+            '[tool.peaches]\nsource-roots = ["src"]\n'
+            'exclude = ["generated"]\nrespect-gitignore = true\n',
+            encoding="utf-8",
+        )
+        for arguments, force, expected in (
+            (["src"], False, {"src/keep.py", "src/keep.pyi"}),
+            (["src", "src/skip.py", "src/generated/build.py"], False,
+             {"src/keep.py", "src/keep.pyi", "src/skip.py", "src/generated/build.py"}),
+            (["src", "src/skip.py", "src/generated/build.py"], True,
+             {"src/keep.py", "src/keep.pyi", "src/skip.py"}),
+        ):
+            command = [ruff, "check", "--show-files", "--no-cache"]
+            if force:
+                with config.open("a", encoding="utf-8") as stream:
+                    stream.write("force-exclude = true\n")
+                command.append("--force-exclude")
+            output = subprocess.check_output([*command, *arguments], cwd=root, text=True, timeout=30)
+            reference = {Path(path).relative_to(root).as_posix() for path in output.splitlines()}
+            status, report = _run(
+                [sys.executable, "-I", "-m", "peaches", "lint", "--json", *arguments], root
+            )
+            actual = {(root / row["path"]).relative_to(root).as_posix() for row in report["files"]}
+            if status or reference != expected or actual != reference:
+                raise SystemExit(f"{arguments}, force={force}: Ruff {reference}, Peaches {actual}")
+        print("Ruff discovery matched recursive, explicit, and forced selections")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ruff", default="ruff")
     parser.add_argument("--statements", action="store_true", help="Compare opt-in statement rules")
+    parser.add_argument("--discovery", action="store_true", help="Compare source selection")
     args = parser.parse_args()
+    if args.discovery:
+        qualify_discovery(args.ruff)
+        return
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         codes, fixtures = (_STATEMENT_CODES, _STATEMENTS) if args.statements else (_CODES, _FIXTURES)
