@@ -389,6 +389,66 @@ def cleanup(sequence):
         with self.assertRaises(UnboundLocalError):
             namespace["cleanup"]([1])
 
+    def test_exception_group_handlers_observe_only_prior_clauses(self):
+        source = """\
+def handle(group, observe):
+    alias = None  # original-alias
+    later = None  # original-later
+    try:
+        raise group
+    except* ValueError as alias:
+        observe(later)  # early-read
+        result = 5  # early-write
+        raise RuntimeError
+    except* TypeError:
+        observe(result)  # late-read
+        observe(alias)  # cleared-alias
+        later = 8  # late-write
+"""
+        facts = self._labeled_flow(source)
+        self.assertEqual(facts["early-read"], ("bound", {"original-later"}))
+        self.assertEqual(facts["late-read"], ("possibly-bound", {"early-write"}))
+        self.assertEqual(facts["cleared-alias"], ("possibly-bound", {"original-alias"}))
+        namespace = {}
+        exec(compile(source, "exception_group.py", "exec"), namespace)
+        events = []
+        with self.assertRaises(ExceptionGroup) as caught:
+            namespace["handle"](ExceptionGroup("both", [ValueError(), TypeError()]), events.append)
+        self.assertEqual(events, [None, 5])
+        self.assertEqual([type(error) for error in caught.exception.exceptions], [
+            RuntimeError, UnboundLocalError,
+        ])
+
+    def test_exception_group_cleanup_keeps_loop_destinations(self):
+        source = """\
+def handle(flags, observe):
+    result = 'initial'  # initial
+    for stop in flags:
+        observe(result)  # iteration
+        try:
+            if stop:
+                result = 'stop'  # stop
+                break
+            raise ExceptionGroup('example', [ValueError()])
+        except* ValueError:
+            result = 'handled'  # handled
+        finally:
+            selected = result  # cleanup
+    else:
+        selected = 'else'  # exhausted
+    return selected  # exit
+"""
+        facts = self._labeled_flow(source)
+        self.assertEqual(facts["iteration"], ("bound", {"initial", "handled"}))
+        self.assertEqual(facts["cleanup"], ("bound", {"initial", "stop", "handled"}))
+        self.assertEqual(facts["exit"], ("bound", {"cleanup", "exhausted"}))
+        namespace = {}
+        exec(compile(source, "exception_group_loop.py", "exec"), namespace)
+        observed = []
+        self.assertEqual(namespace["handle"]([False, True], observed.append), "stop")
+        self.assertEqual(observed, ["initial", "handled"])
+        self.assertEqual(namespace["handle"]([False], observed.append), "else")
+
     def _labeled_flow(self, source):
         context = analyse_source(Path("loop_transfers.py"), source.encode(), None)
         lines = source.splitlines()

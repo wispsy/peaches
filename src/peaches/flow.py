@@ -14,7 +14,6 @@ State = dict[str, frozenset[Span | None]]
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _DYNAMIC = {"eval", "exec", "locals", "globals", "vars"}
 _UNBOUND = frozenset({None})
-_LOOP_BARRIERS = (ast.TryStar, ast.Match)
 
 
 @dataclass(frozen=True)
@@ -122,9 +121,9 @@ class _FunctionFlow:
         if not isinstance(node, ast.While):
             self.read(node.iter, state)
 
-        # Exception groups and pattern matching need wider approximations.
+        # Pattern matching still needs a wider approximation.
         if any(
-            isinstance(part, _LOOP_BARRIERS)
+            isinstance(part, ast.Match)
             for statement in node.body
             for part in ast.walk(statement)
         ):
@@ -160,8 +159,7 @@ class _FunctionFlow:
         during = state
         for statement in node.body:
             during = self.possible_writes(statement, during)
-        if isinstance(node, ast.TryStar):
-            during = self.possible_writes(node, state)
+        group = isinstance(node, ast.TryStar)
         normal = self.block(node.body, state, pending)
         if normal is not None:
             normal = self.block(node.orelse, normal, pending)
@@ -174,13 +172,24 @@ class _FunctionFlow:
             if exception in handled:
                 handled[exception] = frozenset({self.span(handler)})
             handler_transfers = _LoopTransfers()
-            handled = self.block(handler.body, handled, handler_transfers)
-            for outgoing in (handled, handler_transfers.breaks, handler_transfers.continues):
+            completed = self.block(handler.body, handled, handler_transfers)
+            partial = None
+            if group:
+                # Later clauses can handle remaining subgroups even if this
+                # handler raises. Any writes made before that raise still reach them.
+                partial = handled
+                for statement in handler.body:
+                    partial = self.possible_writes(statement, partial)
+                    if isinstance(statement, ast.Raise):
+                        break
+            for outgoing in (completed, partial, handler_transfers.breaks, handler_transfers.continues):
                 if outgoing is not None and exception in outgoing:
                     outgoing[exception] = _UNBOUND
             pending.breaks = _join(pending.breaks, handler_transfers.breaks)
             pending.continues = _join(pending.continues, handler_transfers.continues)
-            exits.append(handled)
+            exits.append(completed)
+            if group:
+                during = _join(during, completed, partial)
         live = _join(*exits)
         if node.finalbody:
             # Exceptions and returns also enter finally. Widen reads across those
