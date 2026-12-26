@@ -135,6 +135,15 @@ executed exclusively in a joined Python thread. Coverage fails if a
 thread is still running when collection ends. Stub ellipses and
 docstrings are handled by the executable line inventory.
 
+Run `python scripts/qualify_line_coverage.py --boundaries` with
+coverage.py installed to compare process and branch scope. The reference
+collects branch transitions, honors `pragma: no branch`, and records two
+child-only lines by instrumenting the child explicitly. Two runs of
+Peaches match the reference's worker line attribution, report the child
+lines as missing, and reject requests for branch and process-tree
+measurement. These remain open adoption gates in
+[PEACH-50](https://github.com/wispsy/peaches/issues/81).
+
 ## Ruff overlap
 
 The opt-in correctness corpus in `scripts/qualify_ruff_core.py` matches
@@ -155,6 +164,12 @@ selected the repository's configuration explicitly with
 `ruff check --config pyproject.toml --show-settings src/evok/index.py`.
 The versioned profile qualifies a bounded policy. Full mandatory-profile
 replacement remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
+
+Run `python scripts/qualify_ruff_core.py --statements` to compare the
+opt-in E702 and E731 rules with the same Ruff version. The five fixtures
+cover statement separators, a continued statement, lambda assignments,
+and rule-specific suppressions. Select these rules with
+`[tool.peaches.lint]` and `select = ["E702", "E731"]`.
 
 The comparison uses Ruff 0.17.4 with `W291` and `W293` explicitly enabled.
 The overlap covers trailing ASCII spaces and tabs on nonblank lines outside
