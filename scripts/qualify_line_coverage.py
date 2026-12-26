@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from peaches.coverage import LineCoverage, collect_script_coverage
+
 
 def qualify_boundaries(reference):
     with tempfile.TemporaryDirectory(prefix="peaches-coverage-") as directory:
@@ -81,13 +83,18 @@ def qualify_boundaries(reference):
         assert files["subject.py"]["executed"] == baseline["subject.py"]["executed_lines"]
         assert files["subject.py"]["missing"] == baseline["subject.py"]["missing_lines"]
         assert files["child.py"]["executed"] == [] and files["child.py"]["missing"] == [1, 2]
+        child = collect_script_coverage(source / "child.py", source)
+        combined = LineCoverage.from_dict(coverage).merge(child)
+        for file in combined.files:
+            assert list(file.executed) == baseline[file.path]["executed_lines"]
+            assert list(file.missing) == baseline[file.path]["missing_lines"]
         for option, value in (("--coverage-kind", "branch"), ("--coverage-process-scope", "process-tree")):
             rejected = subprocess.run(
                 [*command, option, value], cwd=root, env=worker_env,
                 capture_output=True, check=False, text=True, timeout=30,
             )
             assert rejected.returncode == 2 and "Unsupported coverage" in rejected.stderr
-        print("Repeated worker line reports matched. Reference branch and child evidence retained its distinct scope.")
+        print("Repeated worker reports and explicitly collected child lines matched coverage.py.")
 
 
 def main():

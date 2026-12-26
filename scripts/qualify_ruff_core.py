@@ -103,8 +103,23 @@ _FIXTURES = {
         set(),
     ),
 }
-_STATEMENT_CODES = ("E701", "E702", "E731")
+_STATEMENT_CODES = ("E402", "E701", "E702", "E731")
 _STATEMENTS = {
+    "module_import_placement": (
+        '"""A module docstring."""\n__version__ = "1.0"\n'
+        "import os as operating\nfrom sys import path as search_path\n"
+        'search_path.insert(0, "src")\noperating.environ["MODE"] = "test"\n'
+        "import package\nif allowed:\n    import conditional\n"
+        "print(package)\nimport later\nfrom other import (\n    some_name,\n)\n"
+        "import ignored  # noqa: E402\n",
+        {"E402"},
+    ),
+    "module_import_placement_boundaries": (
+        "import sys\n"
+        "sys.path.copy()\nimport after_read\n"
+        "def function():\n    import inside_function\n",
+        {"E402"},
+    ),
     "inline_suites": (
         'if café: print(café)\nelif other: pass\nelse: (finish())\n'
         'for value in items: print(value)\nelse: pass\n'

@@ -196,6 +196,62 @@ def _unused_locals(context: RuleContext):
             )
 
 
+def _import_location_exemption(statement: ast.stmt, aliases: dict[str, str]) -> bool:
+    def qualified(node: ast.expr) -> str:
+        if isinstance(node, ast.Name):
+            return aliases.get(node.id, "")
+        if isinstance(node, ast.Attribute) and (owner := qualified(node.value)):
+            return f"{owner}.{node.attr}"
+        return ""
+
+    if isinstance(statement, (ast.If, ast.Try, ast.TryStar, ast.With, ast.AsyncWith, ast.Match)):
+        return True
+    if isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call):
+        function = qualified(statement.value.func)
+        owner, _, method = function.rpartition(".")
+        return (
+            function in {"os.putenv", "os.unsetenv"}
+            or owner == "sys.path"
+            and method in {"append", "clear", "extend", "insert", "pop", "remove", "reverse", "sort"}
+            or owner == "os.environ"
+            and method in {"clear", "pop", "popitem", "setdefault", "update"}
+        )
+    if isinstance(statement, (ast.Assign, ast.Delete)) and len(statement.targets) == 1:
+        target = statement.targets[0]
+    elif isinstance(statement, (ast.AnnAssign, ast.AugAssign)):
+        target = statement.target
+    else:
+        return False
+    if isinstance(target, ast.Subscript):
+        return qualified(target.value) == "os.environ"
+    if qualified(target) == "sys.path":
+        return isinstance(statement, ast.AugAssign)
+    return isinstance(statement, (ast.Assign, ast.AnnAssign)) and (
+        qualified(target) == "os.environ"
+        or isinstance(target, ast.Name) and target.id.startswith("__") and target.id.endswith("__")
+    )
+
+
+def _late_imports(context: RuleContext):
+    aliases = {}
+    crossed_boundary = False
+    tree = context.tree
+    statements = tree.body[1:] if ast.get_docstring(tree) is not None else tree.body
+    for statement in statements:
+        if isinstance(statement, (ast.Import, ast.ImportFrom)):
+            if crossed_boundary:
+                yield Finding(context.span(statement), "Module-level import follows executable code")
+            elif isinstance(statement, ast.Import):
+                for alias in statement.names:
+                    first = alias.name.split(".", 1)[0]
+                    aliases[alias.asname or first] = alias.name if alias.asname else first
+            elif not statement.level:
+                for alias in statement.names:
+                    aliases[alias.asname or alias.name] = f"{statement.module}.{alias.name}"
+        elif not crossed_boundary:
+            crossed_boundary = not _import_location_exemption(statement, aliases)
+
+
 def _inline_suites(context: RuleContext):
     tokens = context.tokens
     for node in ast.walk(context.tree):
@@ -238,6 +294,7 @@ def _lambda_assignment(context: RuleContext):
 
 
 RUFF_STATEMENT_RULES = (
+    Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
     Rule("E702", _multiple_statements, category="style", requires={"tokens"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),

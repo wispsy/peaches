@@ -3,11 +3,14 @@
 import ast
 import dis
 import hashlib
+import json
 import re
+import subprocess
 import sys
+import tempfile
 import threading
 import tokenize
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
 from fnmatch import fnmatchcase
 from io import BytesIO
@@ -367,3 +370,42 @@ class LineCollector:
         return LineCoverage(
             tuple(files), "joined-threads" if self._include_threads else "main-thread"
         )
+
+
+def collect_script_coverage(
+    script: Path | str,
+    source: Path | str,
+    arguments: Sequence[str] = (),
+    *,
+    exclude: Iterable[str] = (),
+    exclude_lines: Iterable[str] = (),
+    include_threads: bool = False,
+    timeout: float = 60,
+) -> LineCoverage:
+    """Measure one explicitly selected Python script in an isolated child."""
+    script = Path(script).resolve(strict=True)
+    if script.suffix != ".py" or not script.is_file():
+        raise ValueError("Script coverage requires a Python source file")
+    settings = {
+        "source": str(source),
+        "exclude": list(exclude),
+        "exclude_lines": list(exclude_lines),
+        "include_threads": include_threads,
+    }
+    inventory = LineCollector(**settings)
+    settings["source"] = str(inventory.root)
+    with tempfile.TemporaryDirectory(prefix="peaches-script-coverage-") as directory:
+        request = Path(directory) / "request.json"
+        receipt = Path(directory) / "coverage.json"
+        request.write_text(json.dumps({
+            "script": str(script), "arguments": list(arguments), "settings": settings,
+        }), encoding="utf-8")
+        subprocess.run(
+            [sys.executable, "-I", "-B", "-m", "peaches._coverage_worker", str(request), str(receipt)],
+            check=True, timeout=timeout,
+        )
+        try:
+            report = LineCoverage.from_dict(json.loads(receipt.read_text(encoding="utf-8")))
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            raise ValueError("Script did not produce a complete line coverage report") from error
+    return inventory.report().merge(report)
