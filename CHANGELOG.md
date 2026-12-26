@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0
+
+- Track reaching definitions through literal and capture `match` cases,
+  including guards and loop transfers.
+- Add opt-in `F405` diagnostics for unresolved names that may come from a
+  wildcard import. Honor line and file suppressions.
+- Reject line-coverage reports when files enter or leave the selected
+  source inventory during measurement.
+
 ## 0.11.0
 
 - Opt in to Git ignore rules for source discovery and apply configured
