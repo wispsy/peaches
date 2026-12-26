@@ -156,6 +156,10 @@ import re-exports, static `__all__` entries, annotation name usage, and same-lin
 comments suppress overlapping Ruff rules throughout a file. Include rule codes,
 as in `# ruff: noqa: F401, F821`, to limit the suppression. Diagnostics
 contain no automatic edits.
+
+Select `F405` explicitly to flag unresolved names read after an unconditional
+module-level wildcard import. It reports possible wildcard-provided names and
+honors both line and file suppressions.
 Conditional definitions, dynamic namespaces, and uncertain class lookup
 receive conservative treatment. Reaching definitions, full import redefinition
 coverage, formatting, and the broader Ruff profile remain separate gates.
