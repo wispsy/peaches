@@ -77,8 +77,11 @@ and the possible declarations that reach it. Statuses distinguish
 `bound`, `possibly-bound`, `unbound`, `unresolved`, and
 `indeterminate`. The analysis models local assignments and deletion,
 branch merges, possible loop iterations, returns, and exception suites.
+In supported loops, `continue` feeds the next iteration and `break`
+reaches the following statement without executing the loop's `else`.
 It retains uncertainty for dynamic namespace access, unsupported
-compound statements, and reads through unresolved or nonlocal scopes.
+compound statements, transfers through cleanup, and reads through
+unresolved or nonlocal scopes.
 
 ## Import execution
 

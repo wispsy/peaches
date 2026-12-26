@@ -156,6 +156,108 @@ def conditional(flag):
         with self.assertRaises(UnboundLocalError):
             namespace["with_break"]([True])
 
+    def test_break_bypasses_else_and_continue_reaches_the_next_iteration(self):
+        source = """\
+def transfer(actions):
+    value = 1  # initial
+    for action in actions:
+        seen = value  # iteration
+        if action == "break":
+            value = 2  # broken
+            break
+        if action == "continue":
+            value = 3  # continued
+            continue
+        value = 4  # normal
+    else:
+        observed = value  # completion
+        value = 5  # else
+    return value  # exit
+
+def retry(flags):
+    pending = True  # pending
+    while pending:  # condition
+        if flags.pop():
+            pending = False  # stopped
+            continue
+        else:
+            break
+    return pending
+"""
+        facts = self._labeled_flow(source)
+        self.assertEqual(facts["iteration"], ("bound", {"initial", "continued", "normal"}))
+        self.assertEqual(facts["completion"], ("bound", {"initial", "continued", "normal"}))
+        self.assertEqual(facts["exit"], ("bound", {"broken", "else"}))
+        self.assertEqual(facts["condition"], ("bound", {"stopped", "pending"}))
+
+        namespace = {}
+        exec(compile(source, "loop_transfers.py", "exec"), namespace)
+        self.assertEqual(namespace["transfer"](["continue", "normal"]), 5)
+        self.assertEqual(namespace["transfer"](["normal", "break"]), 2)
+        self.assertTrue(namespace["retry"]([False]))
+        self.assertFalse(namespace["retry"]([True]))
+
+    def test_nested_loop_else_transfers_to_the_enclosing_loop(self):
+        source = """\
+def nested(groups):
+    value = 1  # initial
+    for group in groups:
+        seen = value  # iteration
+        for item in group:
+            if item:
+                break
+        else:
+            value = 2  # empty
+            continue
+        value = 3  # found
+        break
+    else:
+        value = 4  # exhausted
+    return value  # exit
+"""
+        facts = self._labeled_flow(source)
+        self.assertEqual(facts["iteration"], ("bound", {"initial", "empty"}))
+        self.assertEqual(facts["exit"], ("bound", {"found", "exhausted"}))
+        namespace = {}
+        exec(compile(source, "nested_loops.py", "exec"), namespace)
+        self.assertEqual(namespace["nested"]([[], [False], []]), 4)
+        self.assertEqual(namespace["nested"]([[], [False, True], []]), 3)
+
+    def test_loop_transfer_through_finally_keeps_conservative_facts(self):
+        source = """\
+def cleanup(flags):
+    for flag in flags:
+        try:
+            if flag:
+                break
+            continue
+        finally:
+            value = 1  # cleanup
+    return value  # exit
+"""
+        self.assertEqual(self._labeled_flow(source)["exit"], ("possibly-bound", {"cleanup"}))
+        namespace = {}
+        exec(compile(source, "cleanup_loop.py", "exec"), namespace)
+        self.assertEqual(namespace["cleanup"]([True]), 1)
+        self.assertEqual(namespace["cleanup"]([False]), 1)
+        with self.assertRaises(UnboundLocalError):
+            namespace["cleanup"]([])
+
+    def _labeled_flow(self, source):
+        context = analyse_source(Path("loop_transfers.py"), source.encode(), None)
+        lines = source.splitlines()
+
+        def label(line):
+            return lines[line - 1].partition("#")[2].strip()
+
+        return {
+            label(fact.reference.span.start.line): (
+                fact.status, {label(span.start.line) for span in fact.definitions}
+            )
+            for fact in context.binding_availability
+            if label(fact.reference.span.start.line)
+        }
+
     def test_import_execution_distinguishes_guards_handlers_and_lexical_scopes(self):
         raw = """\
 from __future__ import annotations
