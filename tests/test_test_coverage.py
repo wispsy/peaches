@@ -80,6 +80,21 @@ class LineCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Coverage script changed during measurement"):
             collect_script_coverage(script, self.src)
 
+    def test_coverage_rejects_added_and_removed_sources(self):
+        generated = self.src / "generated.py"
+        with LineCollector(self.src) as collector:
+            generated.write_text("value = 1\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "source inventory changed"):
+            collector.report()
+        with LineCollector(self.src, exclude=["ignored.py"]) as collector:
+            (self.src / "ignored.py").write_text("value = 2\n", encoding="utf-8")
+        self.assertEqual(tuple(file.path for file in collector.report().files), (
+            "generated.py", "subject.py",
+        ))
+        generated.unlink()
+        with self.assertRaisesRegex(ValueError, "source inventory changed"):
+            collector.report()
+
     def test_worker_measurement_merges_matching_sources_and_enforces_threshold(self):
         first = run_tests(
             self.tests,

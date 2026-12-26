@@ -191,7 +191,8 @@ The accepted measurement options are `--coverage-kind line` and
 `--coverage-process-scope worker-only`. Branch and process-tree requests
 exit 2. Keep coverage.py or pytest-cov for branch measurement and any
 subprocess measurement. The collector rejects detected trace replacement,
-changed sources, incomplete worker output, and unfinished threads.
+added, removed, or modified sources in the selected inventory, incomplete
+worker output, and unfinished threads.
 
 `scripts/qualify_line_coverage.py --branch-corpus` records the reference
 source arcs for partial and complete loop and exception paths. The same
