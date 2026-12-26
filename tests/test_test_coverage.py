@@ -1,11 +1,12 @@
 import runpy
+import subprocess
 import sys
 import tempfile
 import threading
 import unittest
 from pathlib import Path
 
-from peaches.coverage import LineCollector, LineCoverage
+from peaches.coverage import LineCollector, LineCoverage, collect_script_coverage
 from peaches.testing import run_tests
 
 SOURCE = "def choose(flag):\n    if flag:\n        return 'yes'\n    return 'no'\n"
@@ -33,6 +34,41 @@ class LineCoverageTests(unittest.TestCase):
             "    def test_second(self): self.assertEqual(choose(False), 'no')\n",
             encoding="utf-8",
         )
+
+    def test_explicit_script_coverage_can_merge_with_worker_line_facts(self):
+        script = self.src / "script.py"
+        script.write_text(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "import runpy\n"
+            "assert sys.flags.isolated and sys.argv[1:] == ['--choose', 'no']\n"
+            "module = runpy.run_path(str(Path(__file__).with_name('subject.py')))\n"
+            "assert module['choose'](False) == 'no'\n"
+            "raise SystemExit(0)\n",
+            encoding="utf-8",
+        )
+        child = collect_script_coverage(
+            script, self.src, ["--choose", "no"], exclude=iter(["script.py"]),
+        )
+        self.assertEqual(child.files[0].executed, (1, 2, 4))
+        worker = run_tests(
+            self.tests, select="*.test_first", coverage_source=self.src,
+            coverage_exclude=["script.py"],
+        )
+        self.assertEqual(worker.coverage.merge(child).percent, 100)
+
+    def test_script_coverage_requires_success_and_a_completed_report(self):
+        script = self.root / "script.py"
+        script.write_text("raise SystemExit(7)\n", encoding="utf-8")
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            collect_script_coverage(script, self.src)
+        self.assertEqual(caught.exception.returncode, 7)
+        script.write_text("import os\nos._exit(0)\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "complete line coverage report"):
+            collect_script_coverage(script, self.src)
+        script.write_text("import time\ntime.sleep(10)\n", encoding="utf-8")
+        with self.assertRaises(subprocess.TimeoutExpired):
+            collect_script_coverage(script, self.src, timeout=0.1)
 
     def test_worker_measurement_merges_matching_sources_and_enforces_threshold(self):
         first = run_tests(

@@ -178,6 +178,15 @@ interruption or failure. A complete record covers line events in the
 test worker for the selected thread scope. Child processes are outside
 that scope, and their executed lines are absent from the result.
 
+For an explicitly selected Python script, use
+`peaches.coverage.collect_script_coverage(script, source, arguments)`.
+It runs the script with the current interpreter in isolated mode, forwards
+the arguments, and returns line facts after a successful exit and a complete
+coverage report. The source inventory must match the parent's snapshot.
+Combine compatible facts with `LineCoverage.merge`. This function covers
+the selected interpreter and supports the collector's exclusions and joined
+threads. Descendants of that interpreter are outside its scope.
+
 The accepted measurement options are `--coverage-kind line` and
 `--coverage-process-scope worker-only`. Branch and process-tree requests
 exit 2. Keep coverage.py or pytest-cov for branch measurement and any
