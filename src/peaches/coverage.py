@@ -259,7 +259,7 @@ class LineCollector:
         self.root = Path(source).resolve(strict=True)
         if not self.root.is_dir():
             raise ValueError("Coverage source must be a directory")
-        patterns = tuple(exclude)
+        self._exclude = tuple(exclude)
         try:
             line_patterns = tuple(re.compile(pattern) for pattern in exclude_lines)
         except re.error as error:
@@ -273,24 +273,11 @@ class LineCollector:
         self._unfinished_threads: tuple[str, ...] = ()
         self._owner = None
         self._trace_changed = False
-        for path in sorted(self.root.rglob("*.py")):
-            relative = path.relative_to(self.root)
-            if (
-                any(
-                    part.startswith(".") or part == "__pycache__"
-                    for part in relative.parts
-                )
-                or any(
-                    fnmatchcase(relative.as_posix(), pattern) for pattern in patterns
-                )
-                or not path.is_file()
-                or path.resolve() != path
-            ):
-                continue
+        for path in sorted(self._source_paths()):
             text = path.read_bytes()
             lines, starts, excluded = _statement_lines(text, path, line_patterns)
             self.files[str(path)] = FileCoverage(
-                relative.as_posix(),
+                path.relative_to(self.root).as_posix(),
                 hashlib.sha256(text).hexdigest(),
                 lines,
                 (),
@@ -300,6 +287,16 @@ class LineCollector:
             self.statement_starts[str(path)] = starts
         if not any(file.executable for file in self.files.values()):
             raise ValueError("Coverage source contains no executable lines")
+
+    def _source_paths(self) -> Iterable[Path]:
+        for path in self.root.rglob("*.py"):
+            relative = path.relative_to(self.root)
+            if any(part.startswith(".") or part == "__pycache__" for part in relative.parts):
+                continue
+            if any(fnmatchcase(relative.as_posix(), pattern) for pattern in self._exclude):
+                continue
+            if path.is_file() and path.resolve() == path:
+                yield path
 
     def _trace(self, frame, event, argument):
         code = frame.f_code
@@ -357,6 +354,8 @@ class LineCollector:
             raise ValueError(f"Thread coverage is incomplete because threads were still running: {names}")
         if self._trace_changed:
             raise ValueError("Line coverage is incomplete because the worker trace changed")
+        if {str(path) for path in self._source_paths()} != self.files.keys():
+            raise ValueError("Coverage source inventory changed during measurement")
         files = []
         for path, file in self.files.items():
             if hashlib.sha256(Path(path).read_bytes()).hexdigest() != file.sha256:

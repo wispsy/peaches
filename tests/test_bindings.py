@@ -10,6 +10,49 @@ from peaches.analysis import analyse_source
 
 
 class BindingTests(unittest.TestCase):
+    def test_literal_and_capture_match_paths(self):
+        raw = """\
+def choose(value, flag):
+    match value:
+        case 1 as item if item and flag:
+            result = item
+        case _:
+            result = 2
+    return item, result
+
+def loop(values):
+    for value in values:
+        match value:
+            case None:
+                continue
+            case item:
+                found = item
+                break
+    else:
+        found = 0
+    return found
+"""
+        context = analyse_source(Path("matches.py"), raw.encode(), None)
+        facts = {
+            (fact.reference.span.start.line, fact.reference.name): fact
+            for fact in context.binding_availability
+        }
+        self.assertEqual(facts[3, "item"].status, "bound")
+        self.assertEqual(facts[4, "item"].status, "bound")
+        self.assertEqual(facts[7, "item"].status, "possibly-bound")
+        self.assertEqual(facts[7, "result"].status, "bound")
+        self.assertEqual(facts[15, "item"].status, "bound")
+        self.assertEqual(facts[19, "found"].status, "bound")
+        self.assertEqual(len(facts[19, "found"].definitions), 2)
+        namespace = {}
+        exec(compile(raw, "matches.py", "exec"), namespace)
+        self.assertEqual(namespace["choose"](1, True), (1, 1))
+        self.assertEqual(namespace["choose"](1, False), (1, 2))
+        with self.assertRaises(UnboundLocalError):
+            namespace["choose"](2, False)
+        self.assertEqual(namespace["loop"]([None, 5]), 5)
+        self.assertEqual(namespace["loop"]([None]), 0)
+
     def test_flow_distinguishes_reaching_definitions_from_lexical_scope(self):
         source = """\
 def choose(flag, values):

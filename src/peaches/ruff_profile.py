@@ -106,22 +106,40 @@ def _redefined_unused(context: RuleContext):
 
 def _undefined_names(context: RuleContext):
     index = context.bindings
-    if any(site.kind == "wildcard_import" for site in index.declarations) or any(
-        ref.name in {"eval", "exec", "globals"} for ref in index.references
-    ):
+    if any(site.kind == "wildcard_import" for site in index.declarations):
+        return
+    for read in _unknown_module_reads(index):
+        yield Finding(read.span, f"Undefined name {read.name!r}")
+
+
+def _unknown_module_reads(index: BindingIndex):
+    if any(ref.name in {"eval", "exec", "globals"} for ref in index.references):
         return
     declared = _MODULE_NAMES | {
         binding.name for binding in index.bindings if binding.scope == 0
     }
     for read in index.references:
         if read.owner == 0 and read.name not in declared:
-            yield Finding(read.span, f"Undefined name {read.name!r}")
+            yield read
 
 
 def _wildcard_imports(context: RuleContext):
     for site in context.imports:
         if any(alias.name == "*" for alias in site.names):
             yield Finding(site.span, "Wildcard import prevents static name resolution")
+
+
+def _possibly_from_wildcard_import(context: RuleContext):
+    index = context.bindings
+    first = min(
+        (site.span.end for site in index.declarations
+         if site.kind == "wildcard_import" and site.scope == 0 and not site.conditional),
+        default=None,
+    )
+    if first is not None:
+        for read in _unknown_module_reads(index):
+            if read.span.start >= first:
+                yield Finding(read.span, f"{read.name!r} may come from a wildcard import")
 
 
 def _undefined_exports(context: RuleContext):
@@ -299,6 +317,8 @@ RUFF_STATEMENT_RULES = (
     Rule("E702", _multiple_statements, category="style", requires={"tokens"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
 )
+
+RUFF_WILDCARD_RULE = Rule("F405", _possibly_from_wildcard_import, requires={"bindings"})
 
 
 RUFF_CORE_RULES = (

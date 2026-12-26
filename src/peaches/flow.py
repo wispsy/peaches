@@ -16,6 +16,14 @@ _DYNAMIC = {"eval", "exec", "locals", "globals", "vars"}
 _UNBOUND = frozenset({None})
 
 
+def _simple_pattern(pattern: ast.pattern) -> bool:
+    if isinstance(pattern, ast.MatchAs):
+        return pattern.pattern is None or _simple_pattern(pattern.pattern)
+    return isinstance(pattern, ast.MatchSingleton) or (
+        isinstance(pattern, ast.MatchValue) and isinstance(pattern.value, ast.Constant)
+    )
+
+
 @dataclass(frozen=True)
 class BindingAvailability:
     reference: Reference
@@ -121,9 +129,8 @@ class _FunctionFlow:
         if not isinstance(node, ast.While):
             self.read(node.iter, state)
 
-        # Pattern matching still needs a wider approximation.
         if any(
-            isinstance(part, ast.Match)
+            isinstance(part, ast.Match) and not self.supports_match(part)
             for statement in node.body
             for part in ast.walk(statement)
         ):
@@ -151,6 +158,34 @@ class _FunctionFlow:
             self.read(node.test, head)
         # Transfers from an inner loop's else suite belong to the enclosing loop.
         return _join(self.block(node.orelse, head, outer), transfers.breaks)
+
+    @staticmethod
+    def supports_match(node: ast.Match) -> bool:
+        return all(_simple_pattern(case.pattern) for case in node.cases) and not any(
+            isinstance(item, ast.NamedExpr) for item in ast.walk(node)
+        )
+
+    def match_statement(
+        self, node: ast.Match, state: State, transfers: _LoopTransfers | None,
+    ) -> State | None:
+        self.read(node.subject, state)
+        exits = []
+        unmatched = state
+        for case in node.cases:
+            # A literal match can fail before binding anything.
+            pattern = case.pattern
+            irrefutable = isinstance(pattern, ast.MatchAs) and pattern.pattern is None
+            matched = self.apply(self.writes(pattern), unmatched)
+            failure = None if irrefutable else unmatched
+            if case.guard is not None:
+                self.read(case.guard, matched)
+                # A false guard can leave captures visible to subsequent cases.
+                failure = _join(failure, matched)
+            exits.append(self.block(case.body, matched, transfers))
+            if failure is None:
+                return _join(*exits)
+            unmatched = failure
+        return _join(unmatched, *exits)
 
     def try_statement(
         self, node: ast.Try | ast.TryStar, state: State, outer: _LoopTransfers | None,
@@ -239,6 +274,8 @@ class _FunctionFlow:
     def statement(
         self, node: ast.stmt, state: State, transfers: _LoopTransfers | None,
     ) -> State | None:
+        if isinstance(node, ast.Match) and self.supports_match(node):
+            return self.match_statement(node, state, transfers)
         if isinstance(node, ast.Match) or any(
             isinstance(item, ast.NamedExpr) for item in ast.walk(node)
         ):

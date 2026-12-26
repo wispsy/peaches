@@ -8,6 +8,20 @@ import tempfile
 from pathlib import Path
 
 _CODES = ("F401", "F403", "F811", "F821", "F822", "F823", "F841", "W291")
+_WILDCARD = {
+    "wildcard_reference": (
+        "print(before)\nfrom sample import *\nknown = 3\n"
+        "print(maybe, known)\n"
+        "print(hidden)  # noqa: F405\n"
+        "def nested(known):\n    return known, other\n",
+        {"F405"},
+    ),
+    "wildcard_file_suppression": (
+        "# ruff: noqa: F405\nfrom sample import *\nprint(maybe)\n",
+        set(),
+    ),
+    "no_wildcard_import": ("from sample import named\nprint(maybe)\n", set()),
+}
 _FIXTURES = {
     "original_negative_control": (
         (
@@ -221,17 +235,23 @@ def qualify_discovery(ruff):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ruff", default="ruff")
-    parser.add_argument("--statements", action="store_true", help="Compare opt-in statement rules")
-    parser.add_argument("--discovery", action="store_true", help="Compare source selection")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--statements", action="store_true", help="Compare opt-in statement rules")
+    mode.add_argument("--discovery", action="store_true", help="Compare source selection")
+    mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
     args = parser.parse_args()
     if args.discovery:
         qualify_discovery(args.ruff)
         return
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        codes, fixtures = (_STATEMENT_CODES, _STATEMENTS) if args.statements else (_CODES, _FIXTURES)
+        if args.wildcard:
+            codes, fixtures = ("F405",), _WILDCARD
+        else:
+            codes, fixtures = (_STATEMENT_CODES, _STATEMENTS) if args.statements else (_CODES, _FIXTURES)
         settings = (
-            f"select = {json.dumps(codes)}" if args.statements else 'profile = "wispsy-core-v1"'
+            f"select = {json.dumps(codes)}"
+            if args.statements or args.wildcard else 'profile = "wispsy-core-v1"'
         )
         (root / "pyproject.toml").write_text(f"[tool.peaches.lint]\n{settings}\n", encoding="utf-8")
         for name, (source, expected_codes) in fixtures.items():

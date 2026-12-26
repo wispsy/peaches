@@ -220,11 +220,13 @@ class IgnoreDirectives:
 
 
 def inline_ignores(file: SourceContext) -> IgnoreDirectives:
-    from .ruff_profile import RUFF_CORE_RULES, RUFF_STATEMENT_RULES
+    from .ruff_profile import RUFF_CORE_RULES, RUFF_STATEMENT_RULES, RUFF_WILDCARD_RULE
 
     if "# peaches:" not in file.source and "noqa" not in file.source.lower():
         return IgnoreDirectives((), {}, frozenset())
-    ruff_codes = frozenset(rule.code for rule in (*RUFF_CORE_RULES, *RUFF_STATEMENT_RULES))
+    ruff_codes = frozenset(
+        rule.code for rule in (*RUFF_CORE_RULES, *RUFF_STATEMENT_RULES, RUFF_WILDCARD_RULE)
+    )
     comments = []
     lines = {}
     file_codes = set()
