@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.0
+
+- Follow ordered entry and target assignment for sync and async context
+  managers, including loop transfers and possible suppressed exceptions.
+- Add opt-in E402 and E701 checks for import placement and inline compound
+  suites. Honor standalone Ruff and Flake8 file suppressions for overlapping
+  rules and preserve the directives through validated fixes.
+- Collect line coverage for an explicitly launched Python script and merge its
+  report with compatible worker results after checking the source inventory.
+  Add a coverage.py reference corpus for loop and cleanup branch paths.
+
 ## 0.9.0
 
 - Track reaching definitions across loop iterations, compound loop targets,
