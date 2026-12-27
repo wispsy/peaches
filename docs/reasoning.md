@@ -62,8 +62,17 @@ comprehension as an alternative and offers no source edit.
 
 When the source contains a `break` targeting the loop or a `return` in its
 body, the recommendation describes when to keep eager evaluation. A `raise`
-can interrupt iteration if it propagates. The advisory also points to producer
-calls, a lexical binding read by the first iterable and the body, and `append` or `add` calls
+can interrupt iteration if it propagates. The advisory points separately to
+calls in the first iterable expression, calls involved in item production,
+and calls in the body. The first iterable expression can run before
+iteration with either form. A later producer call can run after earlier
+loop iterations if the comprehension becomes a generator. The call sites
+support conditional claims about ordering and exceptions. Lambda bodies and
+nested generator bodies are deferred, while lambda defaults and the first
+iterable of a nested generator are evaluated when that expression runs.
+
+The advisory also points to a lexical binding read by the first iterable
+and the body, and `append` or `add` calls
 that mention the loop target. These source sites help guide review of effects,
 binding, and retention. A nested comprehension can bind the same spelling
 independently. A single comprehension clause over an unstarred tuple

@@ -1,3 +1,4 @@
+import runpy
 import tempfile
 import unittest
 from pathlib import Path
@@ -166,6 +167,58 @@ for value in [item for item in items]:
         call = next(item for item in eager.evidence if item.id == "consumer-call")
         self.assertEqual(call.span.start.line, 7)
         self.assertEqual(call.span.start.byte_column, 43)
+
+    def test_pch201_effect_order_and_exception_timing_against_cpython(self):
+        eager_source = """\
+def execute(input_values, produce, consume):
+    for value in [produce(item) for item in input_values()]:
+        consume(value)
+"""
+        lazy_source = eager_source.replace(
+            "[produce(item) for item in input_values()]",
+            "(produce(item) for item in input_values())",
+        )
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        eager = root / "eager.py"
+        lazy = root / "lazy.py"
+        eager.write_text(eager_source, encoding="utf-8")
+        lazy.write_text(lazy_source, encoding="utf-8")
+        assessment, = advise(eager).files[0].assessments
+        details = {item.id: item for item in assessment.evidence}
+        self.assertTrue({"input-call", "producer-call", "consumer-call"} <= details.keys())
+        self.assertTrue(all(risk.certainty is Certainty.INFERRED for risk in assessment.alternatives[0].risks))
+
+        def run(path, failure):
+            events = []
+
+            def input_values():
+                events.append("input")
+                if failure == "input":
+                    raise ValueError("input")
+                return (1, 2)
+
+            def produce(item):
+                events.append(f"produce {item}")
+                if failure == "produce" and item == 2:
+                    raise ValueError("produce")
+                return item
+
+            def consume(item):
+                events.append(f"consume {item}")
+
+            execute = runpy.run_path(str(path))["execute"]
+            try:
+                execute(input_values, produce, consume)
+            except ValueError as error:
+                events.append(f"raise {error}")
+            return events
+
+        self.assertEqual(run(eager, None), ["input", "produce 1", "produce 2", "consume 1", "consume 2"])
+        self.assertEqual(run(lazy, None), ["input", "produce 1", "consume 1", "produce 2", "consume 2"])
+        self.assertEqual(run(eager, "produce"), ["input", "produce 1", "produce 2", "raise produce"])
+        self.assertEqual(run(lazy, "produce"), ["input", "produce 1", "consume 1", "produce 2", "raise produce"])
+        for path in (eager, lazy):
+            self.assertEqual(run(path, "input"), ["input", "raise input"])
 
     def test_skips_non_candidates_and_shares_discovery_and_errors(self):
         source = """\
