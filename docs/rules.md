@@ -170,6 +170,10 @@ Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
 honors both line and file suppressions.
 
+Select `F842` to flag unused function-local annotations without values. A
+name that also has a value binding, a resolved read, or a possible use from
+an unresolved reference is outside this rule's scope.
+
 Select `E703` to report unnecessary trailing semicolons. `E702` reports
 semicolons that separate two statements.
 Select `E722` to report exception handlers that omit the exception type.

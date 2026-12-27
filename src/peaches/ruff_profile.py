@@ -214,6 +214,24 @@ def _unused_locals(context: RuleContext):
             )
 
 
+def _unused_annotations(context: RuleContext):
+    index = context.bindings
+    for binding in index.bindings:
+        if (
+            index.scopes[binding.scope].kind == "function"
+            and not binding.name.startswith("_")
+            and all(
+                site.kind == "annotation" and not site.simple_assignment
+                for site in binding.declarations
+            )
+            and _unused(index, binding)
+        ):
+            yield Finding(
+                binding.declarations[0].span,
+                f"Local variable {binding.name!r} is annotated but never used",
+            )
+
+
 def _import_location_exemption(statement: ast.stmt, aliases: dict[str, str]) -> bool:
     def qualified(node: ast.expr) -> str:
         if isinstance(node, ast.Name):
@@ -337,6 +355,7 @@ RUFF_STATEMENT_RULES = (
     Rule("E703", _useless_semicolon, category="style", requires={"tokens"}),
     Rule("E722", _bare_except, requires={"tree"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
+    Rule("F842", _unused_annotations, requires={"bindings"}),
 )
 
 RUFF_WILDCARD_RULE = Rule("F405", _possibly_from_wildcard_import, requires={"bindings"})
