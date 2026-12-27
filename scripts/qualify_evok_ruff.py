@@ -124,12 +124,48 @@ def matches(report):
     )
 
 
+def controls(ruff):
+    """Exercise shared findings and a Ruff-only TOML finding in isolation."""
+    with tempfile.TemporaryDirectory(prefix="peaches-ruff-controls-") as directory:
+        root = Path(directory)
+        run(["git", "init", "-q"], root)
+        (root / "pyproject.toml").write_text(
+            '[tool.ruff]\ntarget-version = "py311"\n'
+            '[tool.ruff.lint]\nselect = ["E722", "F401", "F821", "RUF200"]\n', encoding="utf-8",
+        )
+        (root / ".gitignore").write_text("ignored.py\n", encoding="utf-8")
+        (root / "ignored.py").write_text("print(ignored)\n", encoding="utf-8")
+        (root / "sample.py").write_text(
+            'import os\nprint("café", missing)\nprint(hidden)  # noqa: F821\n'
+            'try:\n    run()  # noqa: F821\nexcept:\n    pass\n', encoding="utf-8",
+        )
+        package = root / "package"
+        package.mkdir()
+        (package / "pyproject.toml").write_text("[invalid\n", encoding="utf-8")
+        run(["git", "add", "."], root)
+        run([
+            "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "Add lint controls",
+        ], root)
+        report = audit(root, ruff)
+    if (
+        report["python_files"] != ["sample.py"]
+        or {code for _, code, _, _ in report["ruff_overlap_findings"]} != {"E722", "F401", "F821"}
+        or {code for _, code, _ in report["other_ruff_findings"]} != {"RUF200"}
+    ):
+        raise ValueError("Unexpected Ruff policy control results")
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("evok", type=Path, help="Evok source checkout")
+    parser.add_argument("evok", nargs="?", type=Path, help="Evok source checkout")
     parser.add_argument("--ruff", default="ruff")
+    parser.add_argument("--controls", action="store_true", help="Use a disposable comparison fixture")
     args = parser.parse_args()
-    report = audit(args.evok, args.ruff)
+    if (args.evok is None) == (not args.controls):
+        parser.error("Select an Evok checkout or --controls")
+    report = controls(args.ruff) if args.controls else audit(args.evok, args.ruff)
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if matches(report) else 1
 
