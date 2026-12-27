@@ -186,7 +186,7 @@ def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
         if not _synchronous(node.iter):
             continue
         if references is None:
-            references = _binding_references(context.bindings)
+            references = _binding_sites(context.bindings)
         yield _eager_loop(file, node, references)
     yield from _materialized_loops(context, tree)
 
@@ -199,13 +199,18 @@ def _synchronous(comprehension: ast.ListComp) -> bool:
     )
 
 
-def _binding_references(index: BindingIndex) -> dict:
+def _binding_sites(index: BindingIndex) -> dict:
     declared = {(item.scope, item.name) for item in index.bindings}
-    return {
+    sites = {
         item.span: (item.owner, item.name)
         for item in index.references
         if (item.owner, item.name) in declared
     }
+    sites.update(
+        (declaration.span, (binding.scope, binding.name))
+        for binding in index.bindings for declaration in binding.declarations
+    )
+    return sites
 
 
 def _materialized_loops(context: AdvisoryContext, tree: ast.Module) -> Iterator[Assessment]:
@@ -241,7 +246,7 @@ def _materialized_loops(context: AdvisoryContext, tree: ast.Module) -> Iterator[
                         item.declarations[0].span: item
                         for item in index.bindings if len(item.declarations) == 1
                     }
-                    references = _binding_references(index)
+                    references = _binding_sites(index)
                     reads_by_name = defaultdict(set)
                     for read in index.references:
                         reads_by_name[read.owner, read.name].add(read.span)
@@ -336,9 +341,10 @@ def _loop_evidence(
 
     first_iterable = comprehension.generators[0].iter
     input_nodes = tuple(_expression_nodes(first_iterable))
+    producer_nodes = tuple(_producer_nodes(comprehension))
     for nodes, key, statement in (
         (input_nodes, "input-call", "The first iterable expression contains a call that can run before iteration."),
-        (_producer_nodes(comprehension), "producer-call",
+        (producer_nodes, "producer-call",
          "Item production contains a call that can move into iteration with a generator."),
     ):
         call = next((node for node in nodes if isinstance(node, ast.Call)), None)
@@ -378,6 +384,31 @@ def _loop_evidence(
             file.span(shared_name),
         )
 
+    producer_reads = {}
+    for node in producer_nodes:
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            binding = references.get(file.span(node))
+            if binding is not None:
+                producer_reads.setdefault(binding, node)
+    for node, _ in body:
+        if (
+            isinstance(node, (ast.Attribute, ast.Subscript))
+            and isinstance(node.ctx, (ast.Store, ast.Del))
+            and isinstance(node.value, ast.Name)
+            and (read := producer_reads.get(references.get(file.span(node.value)))) is not None
+        ):
+            yield Evidence(
+                "producer-state",
+                f"Item production reads the lexical binding {read.id!r}.",
+                file.span(read),
+            )
+            yield Evidence(
+                "consumer-write",
+                "The loop body writes or deletes an attribute or item through the same binding.",
+                file.span(node),
+            )
+            break
+
     if (
         len(comprehension.generators) == 1
         and isinstance(first_iterable, ast.Tuple)
@@ -390,6 +421,27 @@ def _loop_evidence(
         )
 
     if isinstance(loop.target, ast.Name):
+        target = references.get(file.span(loop.target))
+        if target is not None:
+            for node, _ in body:
+                if (
+                    not isinstance(node, (ast.Assign, ast.AnnAssign))
+                    or not isinstance(node.value, ast.Name)
+                    or references.get(file.span(node.value)) != target
+                ):
+                    continue
+                destinations = node.targets if isinstance(node, ast.Assign) else (node.target,)
+                store = next(
+                    (item for item in destinations if isinstance(item, (ast.Attribute, ast.Subscript))),
+                    None,
+                )
+                if store is not None:
+                    yield Evidence(
+                        "retention-store",
+                        "An attribute or item assignment stores a read of the loop binding.",
+                        file.span(store),
+                    )
+                    break
         retention_call = next(
             (
                 node
@@ -428,6 +480,16 @@ def _eager_loop(
     assumptions = []
     generator_risks = []
     evidence_ids = {item.id for item in details}
+    if "consumer-write" in evidence_ids:
+        generator_risks.append(Claim(
+            "With a generator, subsequent item production may read state after this write or deletion.",
+            Certainty.INFERRED, ("producer-state", "consumer-write"),
+        ))
+    if "retention-store" in evidence_ids:
+        generator_risks.append(Claim(
+            "The destination of the assignment may retain a reference to the produced item.",
+            Certainty.INFERRED, ("retention-store",),
+        ))
     if "producer-call" in evidence_ids:
         consumer_site = "consumer-call" if "consumer-call" in evidence_ids else "loop"
         effect_risks = (
