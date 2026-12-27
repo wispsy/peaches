@@ -10,6 +10,46 @@ from peaches.analysis import analyse_source
 
 
 class BindingTests(unittest.TestCase):
+    def test_mapping_and_class_patterns_keep_captures_and_loop_transfers(self):
+        raw = """\
+def choose(values, kind, keys):
+    for value in values:
+        match value:
+            case {keys.name: kind(item, flagged=True), **rest} if item:
+                found = item, rest
+                break
+            case _:
+                continue
+    else:
+        found = None
+    return found
+"""
+        context = analyse_source(Path("structured.py"), raw.encode(), None)
+        facts = {
+            (fact.reference.span.start.line, fact.reference.name): fact
+            for fact in context.binding_availability
+        }
+        for line, name in ((4, "keys"), (4, "kind"), (4, "item"), (5, "item"), (5, "rest")):
+            self.assertEqual(facts[line, name].status, "bound")
+        self.assertEqual(facts[11, "found"].status, "bound")
+        self.assertEqual(len(facts[11, "found"].definitions), 2)
+        namespace = {}
+        exec(compile(raw, "structured.py", "exec"), namespace)
+
+        class Entry:
+            __match_args__ = ("value",)
+
+            def __init__(self, value, flagged):
+                self.value, self.flagged = value, flagged
+
+        class Keys:
+            name = "test"
+
+        choose = namespace["choose"]
+        entries = [{"test": Entry(1, False)}, {"test": Entry(2, True), "other": 3}]
+        self.assertEqual(choose(entries, Entry, Keys), (2, {"other": 3}))
+        self.assertIsNone(choose(entries[:1], Entry, Keys))
+
     def test_or_patterns_join_alternative_definitions_inside_a_sequence(self):
         raw = """\
 def choose(value, flag):
