@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0
+
+- Report bare exception handlers with opt-in E722 and honor Ruff suppressions.
+- Compare the active Evok Ruff policy with installed Peaches, including selected
+  Python files, shared findings, and Ruff-only TOML inputs.
+- Distinguish calls in the first iterable, item production, and loop bodies in
+  PCH201. Link call sites to conditional ordering and exception risks.
+
 ## 0.13.0
 
 - Track function-local definitions through nested sequence, mapping, class,

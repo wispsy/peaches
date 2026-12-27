@@ -262,12 +262,39 @@ def _materialized_loops(context: AdvisoryContext, tree: ast.Module) -> Iterator[
                 )
 
 
+def _expression_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """Visit expression sites evaluated without entering a deferred body."""
+    yield node
+    if isinstance(node, ast.Lambda):
+        defaults = (*node.args.defaults, *node.args.kw_defaults)
+        children = (item for item in defaults if item is not None)
+    elif isinstance(node, ast.GeneratorExp):
+        children = (node.generators[0].iter,)
+    else:
+        children = ast.iter_child_nodes(node)
+    for child in children:
+        yield from _expression_nodes(child)
+
+
+def _producer_nodes(comprehension: ast.ListComp) -> Iterator[ast.AST]:
+    """Visit expression sites that may run as items are produced."""
+    for index, generator in enumerate(comprehension.generators):
+        if index:
+            yield from _expression_nodes(generator.iter)
+        for expression in (generator.target, *generator.ifs):
+            yield from _expression_nodes(expression)
+    yield from _expression_nodes(comprehension.elt)
+
+
 def _body_nodes(
     node: ast.AST, *, nested_loop: bool = False
 ) -> Iterator[tuple[ast.AST, bool]]:
+    if isinstance(node, ast.expr):
+        yield from ((expression, nested_loop) for expression in _expression_nodes(node))
+        return
     yield node, nested_loop
     if isinstance(
-        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
     ):
         return
     inner_loop = isinstance(node, (ast.For, ast.AsyncFor, ast.While))
@@ -307,20 +334,28 @@ def _loop_evidence(
         if node is not None:
             yield Evidence(kind.__name__.lower(), statement, file.span(node))
 
-    call = next(
-        (node for node in ast.walk(comprehension) if isinstance(node, ast.Call)), None
-    )
-    if call is not None:
+    first_iterable = comprehension.generators[0].iter
+    input_nodes = tuple(_expression_nodes(first_iterable))
+    for nodes, key, statement in (
+        (input_nodes, "input-call", "The first iterable expression contains a call that can run before iteration."),
+        (_producer_nodes(comprehension), "producer-call",
+         "Item production contains a call that can move into iteration with a generator."),
+    ):
+        call = next((node for node in nodes if isinstance(node, ast.Call)), None)
+        if call is not None:
+            yield Evidence(key, statement, file.span(call))
+
+    consumer = next((node for node, _ in body if isinstance(node, ast.Call)), None)
+    if consumer is not None:
         yield Evidence(
-            "producer-call",
-            "The comprehension contains a call. Its effects and exceptions require review.",
-            file.span(call),
+            "consumer-call",
+            "The loop body contains a call that can run while items are consumed.",
+            file.span(consumer),
         )
 
-    first_iterable = comprehension.generators[0].iter
     input_bindings = {
         references[file.span(node)]
-        for node in ast.walk(first_iterable)
+        for node in input_nodes
         if isinstance(node, ast.Name)
         and isinstance(node.ctx, ast.Load)
         and file.span(node) in references
@@ -392,6 +427,24 @@ def _eager_loop(
     conditions = ("order", "early-exit", "retention")
     assumptions = []
     generator_risks = []
+    evidence_ids = {item.id for item in details}
+    if "producer-call" in evidence_ids:
+        consumer_site = "consumer-call" if "consumer-call" in evidence_ids else "loop"
+        effect_risks = (
+            Claim(
+                "A generator can interleave this producer call with execution of the loop body.",
+                Certainty.INFERRED, ("producer-call", consumer_site),
+            ),
+            Claim(
+                "If this producer call raises on a later item, earlier iterations may have run.",
+                Certainty.INFERRED, ("producer-call", "loop"),
+            ),
+        )
+    else:
+        effect_risks = (Claim(
+            "Loop side effects can interleave with item production. An exception may arrive after the loop has already processed some items.",
+            Certainty.INFERRED, ("list", "loop"),
+        ),)
     if materialized is not None:
         conditions += ("single-consumption",)
         assumptions.append(Assumption(
@@ -496,11 +549,7 @@ def _eager_loop(
                 ),
                 preconditions=conditions,
                 risks=(
-                    Claim(
-                        "Loop side effects can interleave with item production. An exception may arrive after the loop has already processed some items.",
-                        Certainty.INFERRED,
-                        ("list", "loop"),
-                    ),
+                    *effect_risks,
                     Claim(
                         "A break or other early exit can leave later items unevaluated.",
                         Certainty.INFERRED,
