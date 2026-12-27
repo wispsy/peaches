@@ -297,6 +297,14 @@ def _multiple_statements(context: RuleContext):
             yield Finding(current.span, "Multiple statements separated by a semicolon")
 
 
+def _bare_except(context: RuleContext):
+    for node in ast.walk(context.tree):
+        if isinstance(node, ast.ExceptHandler) and node.type is None:
+            start = context.position(node.lineno, node.col_offset)
+            end = context.position(node.lineno, node.col_offset + len("except"))
+            yield Finding(Span(start, end), "Do not use bare `except`")
+
+
 def _lambda_assignment(context: RuleContext):
     for node in ast.walk(context.tree):
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -315,6 +323,7 @@ RUFF_STATEMENT_RULES = (
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
     Rule("E702", _multiple_statements, category="style", requires={"tokens"}),
+    Rule("E722", _bare_except, requires={"tree"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
 )
 
