@@ -215,21 +215,36 @@ def main():
             "    seen.append(7)\n",
             encoding="utf-8",
         )
-        (tests / "test_suite.py").write_text(
-            "import sys\nimport threading\nimport unittest\nfrom pathlib import Path\n"
-            "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))\n"
+        (root / "exercise.py").write_text(
+            "import sys\nimport threading\nfrom pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parent / 'src'))\n"
             "from subject import choose\n"
             "from pragmas import optional, suite, thread_only\n"
+            "def exercise():\n"
+            "    assert choose(True) == 1\n"
+            "    assert suite(False) == 2\n"
+            "    assert optional(True) == 3\n"
+            "    seen = []\n"
+            "    thread = threading.Thread(target=thread_only, args=(seen,))\n"
+            "    thread.start()\n"
+            "    thread.join()\n"
+            "    assert seen == [7]\n",
+            encoding="utf-8",
+        )
+        native = root / "native"
+        native.mkdir()
+        load = (
+            "import runpy\nfrom pathlib import Path\n"
+            "exercise = runpy.run_path(str(Path(__file__).parents[1] / 'exercise.py'))['exercise']\n"
+        )
+        (tests / "test_suite.py").write_text(
+            load + "import unittest\n"
             "class Sample(unittest.TestCase):\n"
-            "    def test_selected(self):\n"
-            "        self.assertEqual(choose(True), 1)\n"
-            "        self.assertEqual(suite(False), 2)\n"
-            "        self.assertEqual(optional(True), 3)\n"
-            "        seen = []\n"
-            "        thread = threading.Thread(target=thread_only, args=(seen,))\n"
-            "        thread.start()\n"
-            "        thread.join()\n"
-            "        self.assertEqual(seen, [7])\n",
+            "    def test_selected(self): exercise()\n",
+            encoding="utf-8",
+        )
+        (native / "test_suite.py").write_text(
+            load + "def test_selected(): exercise()\n",
             encoding="utf-8",
         )
         (root / ".coveragerc").write_text(
@@ -259,44 +274,41 @@ def main():
                 "files"
             ].items()
         }
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-m",
-                "peaches",
-                "test",
-                "tests",
-                "--coverage-source",
-                "src",
-                "--coverage-exclude",
-                "excluded.py",
-                "--coverage-exclude-line",
-                "omit in qualification",
-                "--coverage-threads",
-                "--json",
-            ],
-            cwd=root,
-            check=True,
-            capture_output=True,
-            timeout=30,
-        )
-        coverage = json.loads(result.stdout)["coverage"]
-        if coverage["scope"] != "joined-threads":
-            raise SystemExit("Expected joined-thread coverage")
-        actual = {
-            file["path"]: (file["executed"], file["missing"], file["excluded"])
-            for file in coverage["files"]
-        }
-        if actual != expected:
-            raise SystemExit(
-                f"Line records differ\ncoverage.py: {expected}\nPeaches: {actual}"
-            )
+        reports = {}
+        for backend, directory in (("unittest", tests), ("native", native)):
+            for _ in range(2):
+                result = subprocess.run(
+                    [
+                        sys.executable, "-I", "-m", "peaches", "test", str(directory),
+                        "--backend", backend, "--coverage-source", "src",
+                        "--coverage-exclude", "excluded.py",
+                        "--coverage-exclude-line", "omit in qualification",
+                        "--coverage-threads", "--json",
+                    ],
+                    cwd=root, check=True, capture_output=True, timeout=30,
+                )
+                report = json.loads(result.stdout)
+                coverage = report["coverage"]
+                if report["counts"]["passed"] != 1 or coverage["scope"] != "joined-threads":
+                    raise SystemExit(f"{backend} did not complete the joined-thread fixture")
+                actual = {
+                    file["path"]: (file["executed"], file["missing"], file["excluded"])
+                    for file in coverage["files"]
+                }
+                if actual != expected:
+                    raise SystemExit(
+                        f"{backend} line records differ\ncoverage.py: {expected}\nPeaches: {actual}"
+                    )
+                if reports.setdefault(backend, coverage) != coverage:
+                    raise SystemExit(f"{backend} changed its coverage report on replay")
+        if reports["unittest"] != reports["native"]:
+            raise SystemExit("Peaches worker backends produced different coverage records")
         version = subprocess.check_output(
             [*reference, "--version"], cwd=root, timeout=30, text=True
         )
         print(
-            f"{version.splitlines()[0]} matched {len(actual)} files and {coverage['statements']} lines"
+            f"{version.splitlines()[0]} matched both worker backends across "
+            f"{len(actual)} files and {coverage['statements']} lines on repeated runs"
         )
 
 

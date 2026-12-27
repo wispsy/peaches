@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0
+
+- Track assignment expressions through short-circuit `if` conditions and
+  distinguish paths that assign a name from paths that skip the assignment.
+- Add opt-in E703 diagnostics for unnecessary trailing semicolons.
+- Compare repeated line-coverage reports between the unittest and native
+  workers and against coverage.py, including exclusions and joined threads.
+
 ## 0.14.0
 
 - Report bare exception handlers with opt-in E722 and honor Ruff suppressions.

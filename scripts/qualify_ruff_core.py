@@ -128,7 +128,7 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
-_STATEMENT_CODES = ("E402", "E701", "E702", "E722", "E731")
+_STATEMENT_CODES = ("E402", "E701", "E702", "E703", "E722", "E731")
 _STATEMENTS = {
     "module_import_placement": (
         '"""A module docstring."""\n__version__ = "1.0"\n'
@@ -162,9 +162,19 @@ _STATEMENTS = {
     ),
     "statement_separators": (
         'café = ";"; next_value = 2; final = 3;\nprint(café);  # trailing\n',
-        {"E702"},
+        {"E702", "E703"},
     ),
     "continued_statement": ("first = 1; \\\n    second = 2\n", {"E702"}),
+    "trailing_semicolon_boundaries": (
+        'semi = ";";  # noqa: E703\r\n'
+        'if semi: print(semi);\r\n'
+        'value = (\r\n    ";"\r\n);',
+        {"E701", "E703"},
+    ),
+    "trailing_semicolon_file_suppression": (
+        '# ruff: noqa: E703\nleft = 1; right = 2;\n',
+        {"E702"},
+    ),
     "bare_except": (
         "def guarded():\n    try:\n        check()\n    except:\n        recover()\n"
         "    try:\n        check()\n    except LookupError:\n        recover()\n",
