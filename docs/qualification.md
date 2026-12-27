@@ -169,8 +169,16 @@ selected the repository's configuration explicitly with
 The versioned profile qualifies a bounded policy. Full mandatory-profile
 replacement remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
 
+With Peaches installed, run `python scripts/qualify_evok_ruff.py /path/to/evok`
+to compare the active root policy with Ruff 0.17.6. The JSON report records
+the Evok revision and working-tree state, independent Python file selections,
+the enabled rule inventory, and shared findings by file, code, and position.
+Ruff's TOML inputs and diagnostics appear separately in the report. Run
+`python scripts/qualify_evok_ruff.py --controls` to exercise shared findings,
+inline suppression, Git ignores, and a Ruff-only RUF200 TOML diagnostic.
+
 Run `python scripts/qualify_ruff_core.py --statements` to compare the
-opt-in E402, E701, E702, and E731 rules with the same Ruff version. The
+opt-in E402, E701, E702, E722, and E731 rules with the same Ruff version. The
 fixtures cover module import placement, inline compound suites, statement
 separators, lambda assignments, and rule-specific suppressions. Select them
 with `[tool.peaches.lint]` and `select = ["E402", "E701", "E702", "E731"]`.
