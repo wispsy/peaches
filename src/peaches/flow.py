@@ -19,7 +19,7 @@ _UNBOUND = frozenset({None})
 def _supported_pattern(pattern: ast.pattern) -> bool:
     if isinstance(pattern, ast.MatchAs):
         return pattern.pattern is None or _supported_pattern(pattern.pattern)
-    if isinstance(pattern, ast.MatchSequence):
+    if isinstance(pattern, (ast.MatchOr, ast.MatchSequence)):
         return all(_supported_pattern(item) for item in pattern.patterns)
     return isinstance(pattern, (ast.MatchSingleton, ast.MatchStar)) or (
         isinstance(pattern, ast.MatchValue) and isinstance(pattern.value, ast.Constant)
@@ -174,10 +174,24 @@ class _FunctionFlow:
             matched, failure = self.pattern_paths(pattern.pattern, state)
             aliases = tuple(site for site in self.writes(pattern) if site.span == self.span(pattern))
             return self.apply(aliases, matched), failure
-        matched = self.apply(self.writes(pattern), state)
+        if isinstance(pattern, ast.MatchOr):
+            successes = []
+            remaining = state
+            for alternative in pattern.patterns:
+                matched, remaining = self.pattern_paths(alternative, remaining)
+                successes.append(matched)
+                if remaining is None:
+                    break
+            merged = _join(*successes)
+            assert merged is not None
+            return merged, remaining
         if isinstance(pattern, ast.MatchSequence):
+            matched = state
+            for item in pattern.patterns:
+                matched, _ = self.pattern_paths(item, matched)
             # Python leaves partial captures on failed destructuring unspecified.
             return matched, self.possible_writes(pattern, state)
+        matched = self.apply(self.writes(pattern), state)
         return matched, None if isinstance(pattern, ast.MatchStar) else state
 
     def match_statement(

@@ -10,6 +10,43 @@ from peaches.analysis import analyse_source
 
 
 class BindingTests(unittest.TestCase):
+    def test_or_patterns_join_alternative_definitions_inside_a_sequence(self):
+        raw = """\
+def choose(value, flag):
+    match value:
+        case [(0, item) | (item, 1)] as whole if flag:
+            return item, whole
+        case _:
+            return item
+
+def always(value):
+    match value:
+        case (0 as item) | item:
+            pass
+    return item
+"""
+        context = analyse_source(Path("alternatives.py"), raw.encode(), None)
+        facts = {
+            (fact.reference.span.start.line, fact.reference.name): fact
+            for fact in context.binding_availability
+        }
+        self.assertEqual(facts[4, "item"].status, "bound")
+        self.assertEqual(len(facts[4, "item"].definitions), 2)
+        self.assertEqual(facts[4, "whole"].status, "bound")
+        self.assertEqual(facts[6, "item"].status, "possibly-bound")
+        self.assertEqual(facts[12, "item"].status, "bound")
+        self.assertEqual(len(facts[12, "item"].definitions), 2)
+        namespace = {}
+        exec(compile(raw, "alternatives.py", "exec"), namespace)
+        choose = namespace["choose"]
+        self.assertEqual(choose([(0, 7)], True), (7, [(0, 7)]))
+        self.assertEqual(choose([(7, 1)], True), (7, [(7, 1)]))
+        self.assertEqual(choose([(7, 1)], False), 7)
+        with self.assertRaises(UnboundLocalError):
+            choose([(7, 2)], False)
+        self.assertEqual(namespace["always"](0), 0)
+        self.assertEqual(namespace["always"](8), 8)
+
     def test_nested_sequence_captures_and_failure(self):
         raw = """\
 def choose(value, flag):
