@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0
+
+- Follow assignment expressions through short-circuit while conditions, loop
+  back edges, and the separate exhaustion and break exits.
+- Add opt-in F842 diagnostics for unused local annotations.
+
 ## 0.15.0
 
 - Track assignment expressions through short-circuit `if` conditions and
