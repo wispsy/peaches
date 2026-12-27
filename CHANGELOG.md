@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0
+
+- Track assignment-expression bindings through short-circuit match guards,
+  including assignments visible to later cases.
+- Link PCH201 producer reads to direct item or attribute writes through the
+  same binding and identify stores that may retain a produced value.
+
 ## 0.16.0
 
 - Follow assignment expressions through short-circuit while conditions, loop
