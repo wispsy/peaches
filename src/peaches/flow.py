@@ -118,24 +118,25 @@ class _FunctionFlow:
     def loop(
         self, node: ast.For | ast.AsyncFor | ast.While, state: State, outer: _LoopTransfers | None,
     ) -> State | None:
-        if not isinstance(node, ast.While):
+        conditional = isinstance(node, ast.While)
+        if not conditional:
             self.read(node.iter, state)
 
         head = state
         while True:
             transfers = _LoopTransfers()
-            body_entry = head if isinstance(node, ast.While) else self.assign_target(
-                node.target, head
-            )
+            if conditional:
+                body_entry, exhausted = self.condition(node.test, head)
+            else:
+                body_entry = self.assign_target(node.target, head)
+                exhausted = head
             body_exit = self.block(node.body, body_entry, transfers)
             next_head = _join(state, body_exit, transfers.continues)
             if next_head == head:
                 break
             head = next_head
-        if isinstance(node, ast.While):
-            self.read(node.test, head)
         # Transfers from an inner loop's else suite belong to the enclosing loop.
-        return _join(self.block(node.orelse, head, outer), transfers.breaks)
+        return _join(self.block(node.orelse, exhausted, outer), transfers.breaks)
 
     def pattern_paths(self, pattern: ast.pattern, state: State) -> tuple[State, State | None]:
         if isinstance(pattern, ast.MatchAs):
@@ -311,13 +312,15 @@ class _FunctionFlow:
                 self.block(node.body, truthy, transfers),
                 self.block(node.orelse, falsy, transfers),
             )
+        if isinstance(node, ast.While):
+            return self.loop(node, state, transfers)
         if any(isinstance(item, ast.NamedExpr) for item in ast.walk(node)):
             unknown = {name: frozenset() for name in state}
             self.read(node, unknown)
             return unknown
         if isinstance(node, ast.Match):
             return self.match_statement(node, state, transfers)
-        if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+        if isinstance(node, (ast.For, ast.AsyncFor)):
             return self.loop(node, state, transfers)
         if isinstance(node, (ast.Try, ast.TryStar)):
             return self.try_statement(node, state, transfers)

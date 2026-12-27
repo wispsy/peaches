@@ -633,6 +633,40 @@ def ordered(load, check):
             with self.assertRaises(UnboundLocalError):
                 namespace[name](flag, lambda: 1)
 
+    def test_while_assignment_expressions_flow_through_exhaustion_and_break(self):
+        source = """\
+def consume(enabled, next_item):
+    while enabled and (item := next_item()):  # item definition
+        if item == "skip":  # body check
+            continue
+        seen = item  # seen definition
+        break
+    else:
+        return item  # exhaustion
+    return seen  # break exit
+
+def inspect(next_item):
+    while (item := next_item()) and item != "stop":  # repeat
+        continue
+    return item  # last item
+"""
+        self.assertEqual(self._labeled_flow(source), {
+            "item definition": ("bound", {""}),
+            "body check": ("bound", {"item definition"}),
+            "seen definition": ("bound", {"item definition"}),
+            "exhaustion": ("possibly-bound", {"item definition"}),
+            "break exit": ("bound", {"seen definition"}),
+            "repeat": ("bound", {"repeat"}),
+            "last item": ("bound", {"repeat"}),
+        })
+        namespace = {}
+        exec(compile(source, "while_conditions.py", "exec"), namespace)
+        self.assertEqual(namespace["consume"](True, iter(["skip", "keep"]).__next__), "keep")
+        self.assertIsNone(namespace["consume"](True, iter([None]).__next__))
+        self.assertEqual(namespace["inspect"](iter(["skip", "stop"]).__next__), "stop")
+        with self.assertRaises(UnboundLocalError):
+            namespace["consume"](False, iter([]).__next__)
+
     def _labeled_flow(self, source):
         context = analyse_source(Path("loop_transfers.py"), source.encode(), None)
         lines = source.splitlines()
