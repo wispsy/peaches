@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+- Track function-local definitions through nested sequence, mapping, class,
+  and OR patterns. Preserve capture sites across guards and loop transfers
+  and account for possible captures left by failed destructuring.
+
 ## 0.12.0
 
 - Track reaching definitions through literal and capture `match` cases,
