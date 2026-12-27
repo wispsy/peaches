@@ -275,20 +275,48 @@ class _FunctionFlow:
                 break
         return _join(normal, suppressed)
 
+    def condition(self, node: ast.expr, state: State) -> tuple[State, State]:
+        if isinstance(node, ast.NamedExpr):
+            truthy, falsy = self.condition(node.value, state)
+            # A short-circuit value may have its truth tested again after assignment.
+            assigned = self.apply(self.writes(node.target), _join(truthy, falsy))
+            return assigned, assigned
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            truthy, falsy = self.condition(node.operand, state)
+            return falsy, truthy
+        if isinstance(node, ast.BoolOp):
+            bypassed = []
+            conjunction = isinstance(node.op, ast.And)
+            for value in node.values[:-1]:
+                truthy, falsy = self.condition(value, state)
+                state, bypass = (truthy, falsy) if conjunction else (falsy, truthy)
+                bypassed.append(bypass)
+            truthy, falsy = self.condition(node.values[-1], state)
+            if conjunction:
+                falsy = _join(falsy, *bypassed)
+            else:
+                truthy = _join(truthy, *bypassed)
+            return truthy, falsy
+        if any(isinstance(item, ast.NamedExpr) for item in ast.walk(node)):
+            state = {name: frozenset() for name in state}
+        self.read(node, state)
+        return state, state
+
     def statement(
         self, node: ast.stmt, state: State, transfers: _LoopTransfers | None,
     ) -> State | None:
+        if isinstance(node, ast.If):
+            truthy, falsy = self.condition(node.test, state)
+            return _join(
+                self.block(node.body, truthy, transfers),
+                self.block(node.orelse, falsy, transfers),
+            )
         if any(isinstance(item, ast.NamedExpr) for item in ast.walk(node)):
             unknown = {name: frozenset() for name in state}
             self.read(node, unknown)
             return unknown
         if isinstance(node, ast.Match):
             return self.match_statement(node, state, transfers)
-        if isinstance(node, ast.If):
-            self.read(node.test, state)
-            return _join(
-                self.block(node.body, state, transfers), self.block(node.orelse, state, transfers)
-            )
         if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
             return self.loop(node, state, transfers)
         if isinstance(node, (ast.Try, ast.TryStar)):

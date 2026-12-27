@@ -596,6 +596,43 @@ def handle(flags, observe):
         self.assertEqual(observed, ["initial", "handled"])
         self.assertEqual(namespace["handle"]([False], observed.append), "else")
 
+    def test_if_assignment_expressions_follow_short_circuit_edges(self):
+        source = """\
+def both(flag, load):
+    if flag and (item := load()):  # both definition
+        return item  # true and
+    return item  # false and
+
+def either(flag, load):
+    if flag or not (item := load()):  # either definition
+        return item  # true or
+    return item  # false or
+
+def ordered(load, check):
+    if (item := load()) and check(item):  # ordered definition
+        return item  # checked
+    return item  # rejected
+"""
+        self.assertEqual(self._labeled_flow(source), {
+            "both definition": ("bound", {""}),
+            "true and": ("bound", {"both definition"}),
+            "false and": ("possibly-bound", {"both definition"}),
+            "either definition": ("bound", {""}),
+            "true or": ("possibly-bound", {"either definition"}),
+            "false or": ("bound", {"either definition"}),
+            "ordered definition": ("bound", {"ordered definition"}),
+            "checked": ("bound", {"ordered definition"}),
+            "rejected": ("bound", {"ordered definition"}),
+        })
+        namespace = {}
+        exec(compile(source, "conditions.py", "exec"), namespace)
+        self.assertEqual(namespace["both"](True, lambda: 1), 1)
+        self.assertEqual(namespace["either"](False, lambda: 1), 1)
+        self.assertEqual(namespace["ordered"](lambda: 2, lambda item: item == 2), 2)
+        for name, flag in (("both", False), ("either", True)):
+            with self.assertRaises(UnboundLocalError):
+                namespace[name](flag, lambda: 1)
+
     def _labeled_flow(self, source):
         context = analyse_source(Path("loop_transfers.py"), source.encode(), None)
         lines = source.splitlines()
