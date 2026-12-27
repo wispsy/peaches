@@ -183,9 +183,9 @@ class _FunctionFlow:
             self.read(case.pattern, self.possible_writes(case.pattern, unmatched))
             matched, failure = self.pattern_paths(case.pattern, unmatched)
             if case.guard is not None:
-                self.read(case.guard, matched)
-                # A false guard can leave captures visible to subsequent cases.
-                failure = _join(failure, matched)
+                matched, rejected = self.condition(case.guard, matched)
+                # A false guard can leave captures and assignments visible later.
+                failure = _join(failure, rejected)
             exits.append(self.block(case.body, matched, transfers))
             if failure is None:
                 return _join(*exits)
@@ -314,12 +314,14 @@ class _FunctionFlow:
             )
         if isinstance(node, ast.While):
             return self.loop(node, state, transfers)
+        if isinstance(node, ast.Match) and not any(
+            isinstance(item, ast.NamedExpr) for item in ast.walk(node.subject)
+        ):
+            return self.match_statement(node, state, transfers)
         if any(isinstance(item, ast.NamedExpr) for item in ast.walk(node)):
             unknown = {name: frozenset() for name in state}
             self.read(node, unknown)
             return unknown
-        if isinstance(node, ast.Match):
-            return self.match_statement(node, state, transfers)
         if isinstance(node, (ast.For, ast.AsyncFor)):
             return self.loop(node, state, transfers)
         if isinstance(node, (ast.Try, ast.TryStar)):
