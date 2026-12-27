@@ -85,10 +85,14 @@ def collect(values):
         details = {item.id: item for item in first.evidence}
         self.assertEqual(
             set(details),
-            {"list", "loop", "raise", "producer-call", "shared-name", "retention-call"},
+            {"list", "loop", "raise", "producer-call", "consumer-call", "shared-name", "retention-call"},
         )
         self.assertIn("if the exception propagates", details["raise"].statement)
         self.assertEqual(details["retention-call"].span.start.line, 8)
+        self.assertEqual(details["consumer-call"].span.start.line, 8)
+        risks = first.alternatives[0].risks
+        self.assertIn(("producer-call", "consumer-call"), {item.evidence for item in risks})
+        self.assertTrue(all(item.certainty is Certainty.INFERRED for item in risks))
         self.assertEqual(first.recommendation.alternative, "generator")
         details = {item.id: item for item in second.evidence}
         self.assertEqual(details["break"].span.start.line, 16)
@@ -143,6 +147,25 @@ for value in [inner for item in values for inner in expand(item) if keep(inner)]
             {"input-call": 31}, {"producer-call": 14, "input-call": 40}, {}, {},
             {"producer-call": 26}, {"producer-call": 52},
         ])
+
+    def test_pch201_excludes_deferred_consumer_calls(self):
+        source = """\
+for value in [item for item in items]:
+    def later():
+        record(value)
+    deferred = (record(inner) for inner in items)
+    callback = lambda: record(value)
+for value in [item for item in items]:
+    deferred = (record(inner) for inner in get_items())
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text(source, encoding="utf-8")
+            deferred, eager = advise(path).files[0].assessments
+        self.assertNotIn("consumer-call", {item.id for item in deferred.evidence})
+        call = next(item for item in eager.evidence if item.id == "consumer-call")
+        self.assertEqual(call.span.start.line, 7)
+        self.assertEqual(call.span.start.byte_column, 43)
 
     def test_skips_non_candidates_and_shares_discovery_and_errors(self):
         source = """\
