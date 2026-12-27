@@ -430,7 +430,7 @@ def _eager_loop(
     evidence_ids = {item.id for item in details}
     if "producer-call" in evidence_ids:
         consumer_site = "consumer-call" if "consumer-call" in evidence_ids else "loop"
-        generator_risks.extend((
+        effect_risks = (
             Claim(
                 "A generator can interleave this producer call with execution of the loop body.",
                 Certainty.INFERRED, ("producer-call", consumer_site),
@@ -439,12 +439,12 @@ def _eager_loop(
                 "If this producer call raises on a later item, earlier iterations may have run.",
                 Certainty.INFERRED, ("producer-call", "loop"),
             ),
-        ))
+        )
     else:
-        generator_risks.append(Claim(
-            "Item production can interleave with the loop body, including when an operation raises.",
+        effect_risks = (Claim(
+            "Loop side effects can interleave with item production. An exception may arrive after the loop has already processed some items.",
             Certainty.INFERRED, ("list", "loop"),
-        ))
+        ),)
     if materialized is not None:
         conditions += ("single-consumption",)
         assumptions.append(Assumption(
@@ -549,6 +549,7 @@ def _eager_loop(
                 ),
                 preconditions=conditions,
                 risks=(
+                    *effect_risks,
                     Claim(
                         "A break or other early exit can leave later items unevaluated.",
                         Certainty.INFERRED,
