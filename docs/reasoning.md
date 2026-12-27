@@ -71,12 +71,15 @@ support conditional claims about ordering and exceptions. Lambda bodies and
 nested generator bodies are deferred, while lambda defaults and the first
 iterable of a nested generator are evaluated when that expression runs.
 
-The advisory also points to a lexical binding read by the first iterable
-and the body, and `append` or `add` calls
-that mention the loop target. These source sites help guide review of effects,
-binding, and retention. A nested comprehension can bind the same spelling
-independently. A single comprehension clause over an unstarred tuple
-literal gives a static upper bound on the number of items produced.
+The advisory points to lexical bindings shared by the first iterable and
+the body. When item production reads a resolved binding and the body writes
+or deletes an attribute or item through that binding, it highlights both
+sites. It also reports direct attribute or item assignments from the loop
+target and `append` or `add` calls that mention the target. The report
+describes possible state changes and retention. A nested comprehension can
+bind the same spelling independently. A single comprehension clause over
+an unstarred tuple literal gives a static upper bound on the number of items
+produced.
 
 ```python
 from peaches import advise

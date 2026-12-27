@@ -667,6 +667,39 @@ def inspect(next_item):
         with self.assertRaises(UnboundLocalError):
             namespace["consume"](False, iter([]).__next__)
 
+    def test_match_guards_preserve_assignments_on_success_and_failure(self):
+        source = """\
+def select(value, enabled):
+    match value:
+        case int() as number if enabled and (saved := number):  # guard binding
+            return saved  # accepted
+        case _:
+            return saved  # fallback
+
+def inspect(value):
+    match value:
+        case captured if not (saved := captured):  # capture guard
+            return saved  # falsy branch
+    return saved  # truthy fallthrough
+"""
+        self.assertEqual(self._labeled_flow(source), {
+            "guard binding": ("bound", {"guard binding"}),
+            "accepted": ("bound", {"guard binding"}),
+            "fallback": ("possibly-bound", {"guard binding"}),
+            "capture guard": ("bound", {"capture guard"}),
+            "falsy branch": ("bound", {"capture guard"}),
+            "truthy fallthrough": ("bound", {"capture guard"}),
+        })
+        namespace = {}
+        exec(compile(source, "match_conditions.py", "exec"), namespace)
+        self.assertEqual(namespace["select"](7, True), 7)
+        self.assertEqual(namespace["select"](0, True), 0)
+        for value, enabled in ((7, False), ("seven", True)):
+            with self.assertRaises(UnboundLocalError):
+                namespace["select"](value, enabled)
+        self.assertEqual(namespace["inspect"](0), 0)
+        self.assertEqual(namespace["inspect"](7), 7)
+
     def _labeled_flow(self, source):
         context = analyse_source(Path("loop_transfers.py"), source.encode(), None)
         lines = source.splitlines()

@@ -168,6 +168,52 @@ for value in [item for item in items]:
         self.assertEqual(call.span.start.line, 7)
         self.assertEqual(call.span.start.byte_column, 43)
 
+    def test_pch201_links_body_writes_to_resolved_state_and_item_retention(self):
+        source = """\
+def observe(cell, output):
+    for value in [cell[0] for _ in (0, 1, 2)]:
+        output.append(value)
+        cell[0] += 1
+
+def remember(items, destination):
+    for item in [element for element in items]:
+        destination[0] = item
+
+def shadow(cell, other):
+    for element in [cell[0] for cell in other]:
+        cell[0] = element
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "state.py")
+            path.write_text(source, encoding="utf-8")
+            observed, retained, shadowed = advise(path).files[0].assessments
+        details = {item.id: item for item in observed.evidence}
+        self.assertEqual(details["producer-state"].span.start.line, 2)
+        self.assertEqual(details["consumer-write"].span.start.line, 4)
+        risks = {risk.evidence: risk.certainty for risk in observed.alternatives[0].risks}
+        self.assertEqual(risks["producer-state", "consumer-write"], Certainty.INFERRED)
+        retention = next(item for item in retained.evidence if item.id == "retention-store")
+        self.assertEqual(retention.span.start.line, 8)
+        self.assertTrue(any(
+            risk.evidence == ("retention-store",) and risk.certainty is Certainty.INFERRED
+            for risk in retained.alternatives[0].risks
+        ))
+        self.assertNotIn("consumer-write", {item.id for item in shadowed.evidence})
+
+        eager, lazy = {}, {}
+        exec(compile(source, "state.py", "exec"), eager)
+        changed = source.replace("[cell[0] for _ in (0, 1, 2)]", "(cell[0] for _ in (0, 1, 2))")
+        exec(compile(changed, "state_lazy.py", "exec"), lazy)
+        values = []
+        eager["observe"]([0], values)
+        self.assertEqual(values, [0, 0, 0])
+        values.clear()
+        lazy["observe"]([0], values)
+        self.assertEqual(values, [0, 1, 2])
+        value, destination = object(), [None]
+        eager["remember"]([value], destination)
+        self.assertIs(destination[0], value)
+
     def test_pch201_effect_order_and_exception_timing_against_cpython(self):
         eager_source = """\
 def execute(input_values, produce, consume):
