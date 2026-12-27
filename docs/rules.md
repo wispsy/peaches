@@ -77,6 +77,10 @@ and the possible declarations that reach it. Statuses distinguish
 `bound`, `possibly-bound`, `unbound`, `unresolved`, and
 `indeterminate`. The analysis models local assignments and deletion,
 branch merges, possible loop iterations, returns, and exception suites.
+In `if` conditions, assignment expressions in Boolean chains propagate
+their bindings along the paths that evaluate them, including short-circuit
+branches and `not`. Other expression forms containing assignments can
+still produce indeterminate facts.
 In supported loops, `continue` feeds the next iteration and `break`
 reaches the following statement without executing the loop's `else`.
 Ordinary `try` suites carry these transfers through `finally`. Exception
