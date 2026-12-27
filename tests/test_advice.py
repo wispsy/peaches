@@ -115,6 +115,35 @@ def collect(values, other):
         self.assertIn("same lexical binding", evidence.statement)
         self.assertEqual(evidence.span.start.line, 5)
 
+    def test_pch201_distinguishes_iterable_calls_from_item_production(self):
+        source = """\
+for value in [item for item in initial()]:
+    pass
+for value in [produce(item) for item in initial()]:
+    pass
+for value in [(lambda: delayed(item)) for item in values]:
+    pass
+for value in [(delayed(inner) for inner in inner_values) for item in values]:
+    pass
+for value in [(lambda arg=default(item): delayed(arg)) for item in values]:
+    pass
+for value in [inner for item in values for inner in expand(item) if keep(inner)]:
+    pass
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text(source, encoding="utf-8")
+            assessments = advise(path).files[0].assessments
+
+        calls = [
+            {item.id: item.span.start.byte_column for item in assessment.evidence if item.id.endswith("-call")}
+            for assessment in assessments
+        ]
+        self.assertEqual(calls, [
+            {"input-call": 31}, {"producer-call": 14, "input-call": 40}, {}, {},
+            {"producer-call": 26}, {"producer-call": 52},
+        ])
+
     def test_skips_non_candidates_and_shares_discovery_and_errors(self):
         source = """\
 async def transform(source):

@@ -262,6 +262,30 @@ def _materialized_loops(context: AdvisoryContext, tree: ast.Module) -> Iterator[
                 )
 
 
+def _expression_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """Visit expression sites evaluated without entering a deferred body."""
+    yield node
+    if isinstance(node, ast.Lambda):
+        defaults = (*node.args.defaults, *node.args.kw_defaults)
+        children = (item for item in defaults if item is not None)
+    elif isinstance(node, ast.GeneratorExp):
+        children = (node.generators[0].iter,)
+    else:
+        children = ast.iter_child_nodes(node)
+    for child in children:
+        yield from _expression_nodes(child)
+
+
+def _producer_nodes(comprehension: ast.ListComp) -> Iterator[ast.AST]:
+    """Visit expression sites that may run as items are produced."""
+    for index, generator in enumerate(comprehension.generators):
+        if index:
+            yield from _expression_nodes(generator.iter)
+        for expression in (generator.target, *generator.ifs):
+            yield from _expression_nodes(expression)
+    yield from _expression_nodes(comprehension.elt)
+
+
 def _body_nodes(
     node: ast.AST, *, nested_loop: bool = False
 ) -> Iterator[tuple[ast.AST, bool]]:
@@ -307,20 +331,20 @@ def _loop_evidence(
         if node is not None:
             yield Evidence(kind.__name__.lower(), statement, file.span(node))
 
-    call = next(
-        (node for node in ast.walk(comprehension) if isinstance(node, ast.Call)), None
-    )
-    if call is not None:
-        yield Evidence(
-            "producer-call",
-            "The comprehension contains a call. Its effects and exceptions require review.",
-            file.span(call),
-        )
-
     first_iterable = comprehension.generators[0].iter
+    input_nodes = tuple(_expression_nodes(first_iterable))
+    for nodes, key, statement in (
+        (input_nodes, "input-call", "The first iterable expression contains a call that can run before iteration."),
+        (_producer_nodes(comprehension), "producer-call",
+         "Item production contains a call that can move into iteration with a generator."),
+    ):
+        call = next((node for node in nodes if isinstance(node, ast.Call)), None)
+        if call is not None:
+            yield Evidence(key, statement, file.span(call))
+
     input_bindings = {
         references[file.span(node)]
-        for node in ast.walk(first_iterable)
+        for node in input_nodes
         if isinstance(node, ast.Name)
         and isinstance(node.ctx, ast.Load)
         and file.span(node) in references
