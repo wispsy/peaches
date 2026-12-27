@@ -11,7 +11,7 @@ from pathlib import Path
 RUFF_VERSION = "ruff 0.17.6"
 PYTHON_SUFFIXES = {".py", ".pyi"}
 SUPPORTED = {"E402", "E701", "E702", "E703", "E722", "E731", "F401", "F403", "F405",
-             "F811", "F821", "F822", "F823", "F841", "W291"}
+             "F811", "F821", "F822", "F823", "F841", "F842", "W291"}
 RUFF_CODES = {"PCH001": "W291"}
 
 

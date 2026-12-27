@@ -128,7 +128,7 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
-_STATEMENT_CODES = ("E402", "E701", "E702", "E703", "E722", "E731")
+_STATEMENT_CODES = ("E402", "E701", "E702", "E703", "E722", "E731", "F842")
 _STATEMENTS = {
     "module_import_placement": (
         '"""A module docstring."""\n__version__ = "1.0"\n'
@@ -192,6 +192,25 @@ _STATEMENTS = {
     "lambda_expressions": (
         "pairs = [lambda: 1]\na = b = lambda: 2\nbox.callback = lambda: 3\n"
         "left, right = (lambda: 4), (lambda: 5)\n",
+        set(),
+    ),
+    "unused_annotations": (
+        "def sample(flag):\n"
+        "    café: int\n    café: str\n"
+        "    if flag:\n        conditional: int\n"
+        "    _ignored: int\n    inline: int  # noqa: F842\n"
+        "    later: int\n    later = 1\n"
+        "    assigned: int = 2\n"
+        "    captured: int\n"
+        "    def read():\n        return captured\n"
+        "    return later, assigned, read\n",
+        {"F842"},
+    ),
+    "annotation_scope_and_file_suppression": (
+        "# ruff: noqa: F842\n"
+        "module: int\nclass Data:\n    field: int\n"
+        "    async def read(self, parameter):\n"
+        "        parameter: int\n        suppressed: int\n",
         set(),
     ),
     "statement_suppressions": (
