@@ -289,12 +289,23 @@ def _inline_suites(context: RuleContext):
                 yield Finding(tokens[index - 1].span, "Multiple statements on one line (colon)")
 
 
-def _multiple_statements(context: RuleContext):
+def _semicolons(context: RuleContext):
     for current, following in pairwise(context.tokens):
-        if current.kind == "OP" and current.text == ";" and following.kind not in {
-            "COMMENT", "DEDENT", "ENDMARKER", "NEWLINE", "NL",
-        }:
-            yield Finding(current.span, "Multiple statements separated by a semicolon")
+        if current.kind == "OP" and current.text == ";":
+            trailing = following.kind in {"COMMENT", "DEDENT", "ENDMARKER", "NEWLINE", "NL"}
+            yield current.span, trailing
+
+
+def _multiple_statements(context: RuleContext):
+    for span, trailing in _semicolons(context):
+        if not trailing:
+            yield Finding(span, "Multiple statements separated by a semicolon")
+
+
+def _useless_semicolon(context: RuleContext):
+    for span, trailing in _semicolons(context):
+        if trailing:
+            yield Finding(span, "Statement ends with an unnecessary semicolon")
 
 
 def _bare_except(context: RuleContext):
@@ -323,6 +334,7 @@ RUFF_STATEMENT_RULES = (
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
     Rule("E702", _multiple_statements, category="style", requires={"tokens"}),
+    Rule("E703", _useless_semicolon, category="style", requires={"tokens"}),
     Rule("E722", _bare_except, requires={"tree"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
 )

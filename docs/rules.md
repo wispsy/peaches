@@ -170,6 +170,8 @@ Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
 honors both line and file suppressions.
 
+Select `E703` to report unnecessary trailing semicolons. `E702` reports
+semicolons that separate two statements.
 Select `E722` to report exception handlers that omit the exception type.
 The diagnostic highlights the `except` keyword.
 Conditional definitions, dynamic namespaces, and uncertain class lookup
