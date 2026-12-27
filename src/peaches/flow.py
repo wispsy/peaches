@@ -16,10 +16,12 @@ _DYNAMIC = {"eval", "exec", "locals", "globals", "vars"}
 _UNBOUND = frozenset({None})
 
 
-def _simple_pattern(pattern: ast.pattern) -> bool:
+def _supported_pattern(pattern: ast.pattern) -> bool:
     if isinstance(pattern, ast.MatchAs):
-        return pattern.pattern is None or _simple_pattern(pattern.pattern)
-    return isinstance(pattern, ast.MatchSingleton) or (
+        return pattern.pattern is None or _supported_pattern(pattern.pattern)
+    if isinstance(pattern, ast.MatchSequence):
+        return all(_supported_pattern(item) for item in pattern.patterns)
+    return isinstance(pattern, (ast.MatchSingleton, ast.MatchStar)) or (
         isinstance(pattern, ast.MatchValue) and isinstance(pattern.value, ast.Constant)
     )
 
@@ -161,9 +163,22 @@ class _FunctionFlow:
 
     @staticmethod
     def supports_match(node: ast.Match) -> bool:
-        return all(_simple_pattern(case.pattern) for case in node.cases) and not any(
+        return all(_supported_pattern(case.pattern) for case in node.cases) and not any(
             isinstance(item, ast.NamedExpr) for item in ast.walk(node)
         )
+
+    def pattern_paths(self, pattern: ast.pattern, state: State) -> tuple[State, State | None]:
+        if isinstance(pattern, ast.MatchAs):
+            if pattern.pattern is None:
+                return self.apply(self.writes(pattern), state), None
+            matched, failure = self.pattern_paths(pattern.pattern, state)
+            aliases = tuple(site for site in self.writes(pattern) if site.span == self.span(pattern))
+            return self.apply(aliases, matched), failure
+        matched = self.apply(self.writes(pattern), state)
+        if isinstance(pattern, ast.MatchSequence):
+            # Python leaves partial captures on failed destructuring unspecified.
+            return matched, self.possible_writes(pattern, state)
+        return matched, None if isinstance(pattern, ast.MatchStar) else state
 
     def match_statement(
         self, node: ast.Match, state: State, transfers: _LoopTransfers | None,
@@ -172,11 +187,7 @@ class _FunctionFlow:
         exits = []
         unmatched = state
         for case in node.cases:
-            # A literal match can fail before binding anything.
-            pattern = case.pattern
-            irrefutable = isinstance(pattern, ast.MatchAs) and pattern.pattern is None
-            matched = self.apply(self.writes(pattern), unmatched)
-            failure = None if irrefutable else unmatched
+            matched, failure = self.pattern_paths(case.pattern, unmatched)
             if case.guard is not None:
                 self.read(case.guard, matched)
                 # A false guard can leave captures visible to subsequent cases.

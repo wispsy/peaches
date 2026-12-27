@@ -10,6 +10,33 @@ from peaches.analysis import analyse_source
 
 
 class BindingTests(unittest.TestCase):
+    def test_nested_sequence_captures_and_failure(self):
+        raw = """\
+def choose(value, flag):
+    match value:
+        case ([first, 1], *tail) as whole if first and flag:
+            return first, tail, whole
+        case _:
+            return first
+"""
+        context = analyse_source(Path("sequences.py"), raw.encode(), None)
+        facts = {
+            (fact.reference.span.start.line, fact.reference.name): fact
+            for fact in context.binding_availability
+        }
+        for name in ("first", "tail", "whole"):
+            self.assertEqual(facts[4, name].status, "bound")
+            self.assertEqual(len(facts[4, name].definitions), 1)
+        self.assertEqual(facts[3, "first"].status, "bound")
+        self.assertEqual(facts[6, "first"].status, "possibly-bound")
+        namespace = {}
+        exec(compile(raw, "sequences.py", "exec"), namespace)
+        choose = namespace["choose"]
+        self.assertEqual(choose(([7, 1], 2, 3), True), (7, [2, 3], ([7, 1], 2, 3)))
+        self.assertEqual(choose(([7, 1], 2), False), 7)
+        with self.assertRaises(UnboundLocalError):
+            choose(([7, 0], 2), True)
+
     def test_literal_and_capture_match_paths(self):
         raw = """\
 def choose(value, flag):
