@@ -128,7 +128,7 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
-_STATEMENT_CODES = ("E402", "E701", "E702", "E731")
+_STATEMENT_CODES = ("E402", "E701", "E702", "E722", "E731")
 _STATEMENTS = {
     "module_import_placement": (
         '"""A module docstring."""\n__version__ = "1.0"\n'
@@ -165,6 +165,16 @@ _STATEMENTS = {
         {"E702"},
     ),
     "continued_statement": ("first = 1; \\\n    second = 2\n", {"E702"}),
+    "bare_except": (
+        "def guarded():\n    try:\n        check()\n    except:\n        recover()\n"
+        "    try:\n        check()\n    except LookupError:\n        recover()\n",
+        {"E722"},
+    ),
+    "bare_except_suppressions": (
+        "try:\n    check()\nexcept:  # noqa: E722\n    recover()\n"
+        "try:\n    check()\nexcept* LookupError:\n    recover()\n",
+        set(),
+    ),
     "lambda_assignment": (
         "def factory():\n    f = lambda: 2\n    g: object = lambda: 3\n    return f, g\n",
         {"E731"},
