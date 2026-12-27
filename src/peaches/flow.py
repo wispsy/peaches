@@ -16,16 +16,6 @@ _DYNAMIC = {"eval", "exec", "locals", "globals", "vars"}
 _UNBOUND = frozenset({None})
 
 
-def _supported_pattern(pattern: ast.pattern) -> bool:
-    if isinstance(pattern, ast.MatchAs):
-        return pattern.pattern is None or _supported_pattern(pattern.pattern)
-    if isinstance(pattern, ast.MatchSequence):
-        return all(_supported_pattern(item) for item in pattern.patterns)
-    return isinstance(pattern, (ast.MatchSingleton, ast.MatchStar)) or (
-        isinstance(pattern, ast.MatchValue) and isinstance(pattern.value, ast.Constant)
-    )
-
-
 @dataclass(frozen=True)
 class BindingAvailability:
     reference: Reference
@@ -131,20 +121,6 @@ class _FunctionFlow:
         if not isinstance(node, ast.While):
             self.read(node.iter, state)
 
-        if any(
-            isinstance(part, ast.Match) and not self.supports_match(part)
-            for statement in node.body
-            for part in ast.walk(statement)
-        ):
-            possible = self.possible_writes(node, state)
-            if isinstance(node, ast.While):
-                self.read(node.test, possible)
-            body_entry = possible if isinstance(node, ast.While) else self.assign_target(
-                node.target, possible
-            )
-            self.block(node.body, body_entry)
-            return _join(possible, self.block(node.orelse, possible, outer))
-
         head = state
         while True:
             transfers = _LoopTransfers()
@@ -161,12 +137,6 @@ class _FunctionFlow:
         # Transfers from an inner loop's else suite belong to the enclosing loop.
         return _join(self.block(node.orelse, head, outer), transfers.breaks)
 
-    @staticmethod
-    def supports_match(node: ast.Match) -> bool:
-        return all(_supported_pattern(case.pattern) for case in node.cases) and not any(
-            isinstance(item, ast.NamedExpr) for item in ast.walk(node)
-        )
-
     def pattern_paths(self, pattern: ast.pattern, state: State) -> tuple[State, State | None]:
         if isinstance(pattern, ast.MatchAs):
             if pattern.pattern is None:
@@ -174,10 +144,30 @@ class _FunctionFlow:
             matched, failure = self.pattern_paths(pattern.pattern, state)
             aliases = tuple(site for site in self.writes(pattern) if site.span == self.span(pattern))
             return self.apply(aliases, matched), failure
-        matched = self.apply(self.writes(pattern), state)
-        if isinstance(pattern, ast.MatchSequence):
+        if isinstance(pattern, ast.MatchOr):
+            successes = []
+            remaining = state
+            for alternative in pattern.patterns:
+                matched, remaining = self.pattern_paths(alternative, remaining)
+                successes.append(matched)
+                if remaining is None:
+                    break
+            merged = _join(*successes)
+            assert merged is not None
+            return merged, remaining
+        if isinstance(pattern, (ast.MatchSequence, ast.MatchMapping, ast.MatchClass)):
+            matched = state
+            for item in ast.iter_child_nodes(pattern):
+                if isinstance(item, ast.pattern):
+                    matched, _ = self.pattern_paths(item, matched)
+            if isinstance(pattern, ast.MatchMapping) and pattern.rest is not None:
+                captures = tuple(
+                    site for site in self.writes(pattern) if site.span == self.span(pattern)
+                )
+                matched = self.apply(captures, matched)
             # Python leaves partial captures on failed destructuring unspecified.
             return matched, self.possible_writes(pattern, state)
+        matched = self.apply(self.writes(pattern), state)
         return matched, None if isinstance(pattern, ast.MatchStar) else state
 
     def match_statement(
@@ -187,6 +177,9 @@ class _FunctionFlow:
         exits = []
         unmatched = state
         for case in node.cases:
+            # Dotted values, mapping keys, and class expressions can read locals.
+            # Include any partial captures that Python permits within the pattern.
+            self.read(case.pattern, self.possible_writes(case.pattern, unmatched))
             matched, failure = self.pattern_paths(case.pattern, unmatched)
             if case.guard is not None:
                 self.read(case.guard, matched)
@@ -285,14 +278,12 @@ class _FunctionFlow:
     def statement(
         self, node: ast.stmt, state: State, transfers: _LoopTransfers | None,
     ) -> State | None:
-        if isinstance(node, ast.Match) and self.supports_match(node):
-            return self.match_statement(node, state, transfers)
-        if isinstance(node, ast.Match) or any(
-            isinstance(item, ast.NamedExpr) for item in ast.walk(node)
-        ):
+        if any(isinstance(item, ast.NamedExpr) for item in ast.walk(node)):
             unknown = {name: frozenset() for name in state}
             self.read(node, unknown)
             return unknown
+        if isinstance(node, ast.Match):
+            return self.match_statement(node, state, transfers)
         if isinstance(node, ast.If):
             self.read(node.test, state)
             return _join(

@@ -85,6 +85,11 @@ inside an unpacking target see names stored by earlier elements.
 Context managers evaluate items and store targets in order. Reads after
 the suite include paths where a manager may have suppressed an exception
 during a later entry, a compound target store, or the body.
+Match cases track sequence, mapping, class, and OR-pattern captures. A
+successful case passes its captures to the guard and body. Failed guards
+can leave captures in scope, and failed destructuring conservatively keeps
+possible captures from the attempted pattern. A successful OR pattern
+joins the definition sites from its possible alternatives.
 It retains uncertainty for dynamic namespace access, unsupported
 compound statements, transfers through cleanup, and reads through
 unresolved or nonlocal scopes.

@@ -10,6 +10,83 @@ from peaches.analysis import analyse_source
 
 
 class BindingTests(unittest.TestCase):
+    def test_mapping_and_class_patterns_keep_captures_and_loop_transfers(self):
+        raw = """\
+def choose(values, kind, keys):
+    for value in values:
+        match value:
+            case {keys.name: kind(item, flagged=True), **rest} if item:
+                found = item, rest
+                break
+            case _:
+                continue
+    else:
+        found = None
+    return found
+"""
+        context = analyse_source(Path("structured.py"), raw.encode(), None)
+        facts = {
+            (fact.reference.span.start.line, fact.reference.name): fact
+            for fact in context.binding_availability
+        }
+        for line, name in ((4, "keys"), (4, "kind"), (4, "item"), (5, "item"), (5, "rest")):
+            self.assertEqual(facts[line, name].status, "bound")
+        self.assertEqual(facts[11, "found"].status, "bound")
+        self.assertEqual(len(facts[11, "found"].definitions), 2)
+        namespace = {}
+        exec(compile(raw, "structured.py", "exec"), namespace)
+
+        class Entry:
+            __match_args__ = ("value",)
+
+            def __init__(self, value, flagged):
+                self.value, self.flagged = value, flagged
+
+        class Keys:
+            name = "test"
+
+        choose = namespace["choose"]
+        entries = [{"test": Entry(1, False)}, {"test": Entry(2, True), "other": 3}]
+        self.assertEqual(choose(entries, Entry, Keys), (2, {"other": 3}))
+        self.assertIsNone(choose(entries[:1], Entry, Keys))
+
+    def test_or_patterns_join_alternative_definitions_inside_a_sequence(self):
+        raw = """\
+def choose(value, flag):
+    match value:
+        case [(0, item) | (item, 1)] as whole if flag:
+            return item, whole
+        case _:
+            return item
+
+def always(value):
+    match value:
+        case (0 as item) | item:
+            pass
+    return item
+"""
+        context = analyse_source(Path("alternatives.py"), raw.encode(), None)
+        facts = {
+            (fact.reference.span.start.line, fact.reference.name): fact
+            for fact in context.binding_availability
+        }
+        self.assertEqual(facts[4, "item"].status, "bound")
+        self.assertEqual(len(facts[4, "item"].definitions), 2)
+        self.assertEqual(facts[4, "whole"].status, "bound")
+        self.assertEqual(facts[6, "item"].status, "possibly-bound")
+        self.assertEqual(facts[12, "item"].status, "bound")
+        self.assertEqual(len(facts[12, "item"].definitions), 2)
+        namespace = {}
+        exec(compile(raw, "alternatives.py", "exec"), namespace)
+        choose = namespace["choose"]
+        self.assertEqual(choose([(0, 7)], True), (7, [(0, 7)]))
+        self.assertEqual(choose([(7, 1)], True), (7, [(7, 1)]))
+        self.assertEqual(choose([(7, 1)], False), 7)
+        with self.assertRaises(UnboundLocalError):
+            choose([(7, 2)], False)
+        self.assertEqual(namespace["always"](0), 0)
+        self.assertEqual(namespace["always"](8), 8)
+
     def test_nested_sequence_captures_and_failure(self):
         raw = """\
 def choose(value, flag):
