@@ -126,14 +126,13 @@ missing sets for all eight files (487 of 501 lines, 78 tests). Apiconn
 ran the same `unittest` suites. These pilots exposed and verified fixes
 for deferred annotation bytecode and inline ellipsis stubs.
 
-The installed-wheel comparison in `scripts/qualify_line_coverage.py` matches
-coverage.py 7.17.2 across three files and 18 measured lines. It checks
-executed and missing sets, explicit exclusions on a multiline conditional
-and a decorated method, a configured exclusion, and a `pragma: no branch`
-control that remains executable in line coverage. It includes a line
-executed exclusively in a joined Python thread. Coverage fails if a
-thread is still running when collection ends. Stub ellipses and
-docstrings are handled by the executable line inventory.
+The installed-wheel comparison in `scripts/qualify_line_coverage.py` runs
+the same fixture twice on each of the `unittest` and native workers. The
+complete Peaches reports agree across all four runs. Coverage.py 7.17.2
+matches the executed, missing, and excluded line sets across three files
+and 19 executable lines on CPython 3.12. The fixture covers exclusions on a
+multiline conditional and a decorated method, a configured exclusion, a
+`pragma: no branch` line, and a line reached only by a joined Python thread.
 
 Run `python scripts/qualify_line_coverage.py --boundaries` with
 coverage.py installed to compare process and branch scope. The reference
