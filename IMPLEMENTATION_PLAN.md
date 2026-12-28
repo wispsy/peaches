@@ -118,9 +118,11 @@ bindings against CPython's symbol tables.
   retained. PCH201 uses unique reaching definitions to follow simple local
   copies and tuple literals carrying loop items into attribute and item stores,
   direct call arguments, returns, and yields. CPython fixtures check object
-  identity alongside the advice evidence. Mutable containers, closures, and
-  the behavior of callees remain open. Evaluate a shared node index when repeated
-  traversals show a measurable cost.
+  identity alongside the advice evidence. Lambda defaults can capture an item
+  when a function is created, including in a directly passed or returned lambda.
+  Mutable containers, late-bound closure cells, and the behavior of callees
+  remain open. Evaluate a shared node index when repeated traversals show a
+  measurable cost.
 - [PEACH-38](https://github.com/wispsy/peaches/issues/63) introduces the 0.5
   `unittest` backend. Establish discovery, filtering, process lifecycle,
   worker events, and structured reporting so `peaches test tests/` can run

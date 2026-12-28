@@ -372,6 +372,63 @@ def mutate(items):
         self.assertEqual(namespace["replace"]([produced], True), (None,))
         self.assertEqual(namespace["mutate"]([produced]), ([],))
 
+    def test_pch201_distinguishes_lambda_defaults_from_deferred_reads(self):
+        source = """\
+def keep(items, receive):
+    for item in [value for value in items]:
+        pair = (item,)
+        receive(lambda value=pair: value)
+        item = None
+        return lambda *, value=pair: value
+
+def late(items):
+    for item in [value for value in items]:
+        function = lambda: item
+        item = None
+        return function
+
+def replace(items):
+    for item in [value for value in items]:
+        function = lambda value=item: value
+        function.__defaults__ = (None,)
+        return function
+
+def ambiguous(items, replace):
+    for item in [value for value in items]:
+        alias = item
+        if replace:
+            alias = None
+        return lambda value=alias: value
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "captures.py")
+            path.write_text(source, encoding="utf-8")
+            kept, late, replaced, ambiguous = advise(path).files[0].assessments
+        sites = {item.id: item.span.start.line for item in kept.evidence}
+        self.assertEqual(sites["item-capture"], 4)
+        self.assertEqual(sites["item-call"], 4)
+        self.assertEqual(sites["item-return"], 6)
+        self.assertTrue(any(
+            claim.evidence == ("item-capture",) and claim.certainty is Certainty.INFERRED
+            for claim in kept.alternatives[0].risks
+        ))
+        for assessment in (late, ambiguous):
+            self.assertTrue({"item-capture", "item-return"}.isdisjoint(
+                item.id for item in assessment.evidence
+            ))
+        self.assertIn("item-capture", {item.id for item in replaced.evidence})
+        self.assertNotIn("item-return", {item.id for item in replaced.evidence})
+
+        namespace = {}
+        exec(compile(source, "captures.py", "exec"), namespace)
+        item, received = object(), []
+        returned = namespace["keep"]([item], received.append)
+        self.assertIs(received[0]()[0], item)
+        self.assertIs(returned()[0], item)
+        self.assertIsNone(namespace["late"]([item])())
+        self.assertIsNone(namespace["replace"]([item])())
+        self.assertIsNone(namespace["ambiguous"]([item], True)())
+
     def test_pch201_effect_order_and_exception_timing_against_cpython(self):
         eager_source = """\
 def execute(input_values, produce, consume):

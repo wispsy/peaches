@@ -181,6 +181,9 @@ The diagnostic highlights the `except` keyword.
 Select `F631` and `F634` to report tuple literals with elements in an
 `assert`, `if`, or `elif` test. Check whether a comma created an unintended
 tuple.
+Select `F632` to flag identity comparisons with constant literals and
+newly constructed list, set, or dictionary expressions. Use `is` or `is not`
+to test whether a variable is a singleton such as `None`.
 Conditional definitions, dynamic namespaces, and uncertain class lookup
 receive conservative treatment. Reaching definitions, full import redefinition
 coverage, formatting, and the broader Ruff profile remain separate gates.
