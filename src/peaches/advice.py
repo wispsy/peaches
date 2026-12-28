@@ -29,6 +29,7 @@ from .assessment import (
 from .bindings import BindingIndex
 from .diagnostics import Diagnostic
 from .discovery import select_sources
+from .flow import BindingAvailability
 from .python_versions import PythonVersionAdvice
 
 
@@ -180,6 +181,7 @@ def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
     tree = file._session_tree
     assert tree is not None
     references = None
+    reaching = None
     for node in ast.walk(tree):
         if not isinstance(node, ast.For) or not isinstance(node.iter, ast.ListComp):
             continue
@@ -187,8 +189,9 @@ def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
             continue
         if references is None:
             references = _binding_sites(context.bindings)
-        yield _eager_loop(file, node, references)
-    yield from _materialized_loops(context, tree)
+            reaching = {fact.reference.span: fact for fact in context.binding_availability}
+        yield _eager_loop(file, node, references, reaching)
+    yield from _materialized_loops(context, tree, reaching)
 
 
 def _synchronous(comprehension: ast.ListComp) -> bool:
@@ -213,7 +216,9 @@ def _binding_sites(index: BindingIndex) -> dict:
     return sites
 
 
-def _materialized_loops(context: AdvisoryContext, tree: ast.Module) -> Iterator[Assessment]:
+def _materialized_loops(
+    context: AdvisoryContext, tree: ast.Module, reaching: dict[Span, BindingAvailability] | None,
+) -> Iterator[Assessment]:
     file = context._source
     bindings = None
     for parent in ast.walk(tree):
@@ -247,6 +252,8 @@ def _materialized_loops(context: AdvisoryContext, tree: ast.Module) -> Iterator[
                         for item in index.bindings if len(item.declarations) == 1
                     }
                     references = _binding_sites(index)
+                    if reaching is None:
+                        reaching = {fact.reference.span: fact for fact in context.binding_availability}
                     reads_by_name = defaultdict(set)
                     for read in index.references:
                         reads_by_name[read.owner, read.name].add(read.span)
@@ -262,7 +269,7 @@ def _materialized_loops(context: AdvisoryContext, tree: ast.Module) -> Iterator[
                     key=lambda span: span.start,
                 )
                 yield _eager_loop(
-                    file, loops[0], references,
+                    file, loops[0], references, reaching,
                     materialized=assignment.value, traversals=loops, other_reads=other_reads,
                 )
 
@@ -313,8 +320,49 @@ def _body_nodes(
                     yield from _body_nodes(child, nested_loop=in_loop)
 
 
+def _loop_item_reads(
+    file: SourceContext, target: ast.Name, body: Sequence[tuple[ast.AST, bool]],
+    reaching: dict[Span, BindingAvailability],
+) -> set[Span]:
+    """Trace simple local name copies back to a unique loop-target definition."""
+    copied_from = {}
+    for node, _ in body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Name):
+            destinations = node.targets if isinstance(node, ast.Assign) else (node.target,)
+            for destination in destinations:
+                if isinstance(destination, ast.Name):
+                    copied_from[file.span(destination)] = file.span(node.value)
+
+    loop_target = file.span(target)
+    known: dict[Span, bool] = {}
+    for node, _ in body:
+        if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+            continue
+        read = file.span(node)
+        path = set()
+        matches = False
+        while read not in path:
+            if read in known:
+                matches = known[read]
+                break
+            path.add(read)
+            fact = reaching.get(read)
+            if fact is None or fact.status != "bound" or len(fact.definitions) != 1:
+                break
+            definition, = fact.definitions
+            if definition == loop_target:
+                matches = True
+                break
+            if definition not in copied_from:
+                break
+            read = copied_from[definition]
+        known.update(dict.fromkeys(path, matches))
+    return {span for span, matches in known.items() if matches}
+
+
 def _loop_evidence(
-    file: SourceContext, loop: ast.For, comprehension: ast.ListComp, references: dict
+    file: SourceContext, loop: ast.For, comprehension: ast.ListComp, references: dict,
+    reaching: dict[Span, BindingAvailability],
 ) -> Iterator[Evidence]:
     body = [item for stmt in loop.body for item in _body_nodes(stmt)]
     for kind, statement in (
@@ -421,27 +469,25 @@ def _loop_evidence(
         )
 
     if isinstance(loop.target, ast.Name):
-        target = references.get(file.span(loop.target))
-        if target is not None:
-            for node, _ in body:
-                if (
-                    not isinstance(node, (ast.Assign, ast.AnnAssign))
-                    or not isinstance(node.value, ast.Name)
-                    or references.get(file.span(node.value)) != target
-                ):
-                    continue
-                destinations = node.targets if isinstance(node, ast.Assign) else (node.target,)
-                store = next(
-                    (item for item in destinations if isinstance(item, (ast.Attribute, ast.Subscript))),
-                    None,
+        item_reads = _loop_item_reads(file, loop.target, body, reaching)
+        for node, _ in body:
+            if (
+                not isinstance(node, (ast.Assign, ast.AnnAssign))
+                or not isinstance(node.value, ast.Name) or file.span(node.value) not in item_reads
+            ):
+                continue
+            destinations = node.targets if isinstance(node, ast.Assign) else (node.target,)
+            store = next(
+                (item for item in destinations if isinstance(item, (ast.Attribute, ast.Subscript))),
+                None,
+            )
+            if store is not None:
+                yield Evidence(
+                    "retention-store",
+                    "An attribute or item assignment can store an item produced by the loop.",
+                    file.span(store),
                 )
-                if store is not None:
-                    yield Evidence(
-                        "retention-store",
-                        "An attribute or item assignment stores a read of the loop binding.",
-                        file.span(store),
-                    )
-                    break
+                break
         retention_call = next(
             (
                 node
@@ -451,14 +497,14 @@ def _loop_evidence(
                 and node.func.attr in {"append", "add"}
                 and len(node.args) == 1
                 and isinstance(node.args[0], ast.Name)
-                and node.args[0].id == loop.target.id
+                and file.span(node.args[0]) in item_reads
             ),
             None,
         )
         if retention_call is not None:
             yield Evidence(
                 "retention-call",
-                "An append or add call takes a name matching the loop target. Check whether it retains produced items.",
+                "An append or add call can receive a produced item. Check whether it retains the item.",
                 file.span(retention_call),
             )
 
@@ -467,6 +513,7 @@ def _eager_loop(
     file: SourceContext,
     loop: ast.For,
     references: dict,
+    reaching: dict[Span, BindingAvailability],
     *,
     materialized: ast.ListComp | None = None,
     traversals: Sequence[ast.For] = (),
@@ -475,7 +522,7 @@ def _eager_loop(
     comprehension = loop.iter if materialized is None else materialized
     assert isinstance(comprehension, ast.ListComp)
     span = file.span(comprehension)
-    details = list(_loop_evidence(file, loop, comprehension, references))
+    details = list(_loop_evidence(file, loop, comprehension, references, reaching))
     conditions = ("order", "early-exit", "retention")
     assumptions = []
     generator_risks = []
@@ -644,5 +691,5 @@ def _eager_loop(
 
 
 BUILTIN_ADVISORIES = (
-    Advisory("PCH201", _assess, requires=frozenset({"tree", "bindings"})),
+    Advisory("PCH201", _assess, requires=frozenset({"tree", "bindings", "binding_availability"})),
 )

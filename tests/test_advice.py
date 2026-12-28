@@ -214,6 +214,57 @@ def shadow(cell, other):
         eager["remember"]([value], destination)
         self.assertIs(destination[0], value)
 
+    def test_pch201_follows_local_aliases_until_they_are_rebound(self):
+        source = """\
+def retain(items, output):
+    for item in [value for value in items]:
+        first = item
+        second: object = first
+        item = None
+        output.append(second)
+        output[0] = first
+
+def replace(items, output):
+    for item in [value for value in items]:
+        alias = item
+        alias = None
+        item = None
+        output.append(item)
+        output[0] = alias
+
+def ambiguous(items, output, replace):
+    for item in [value for value in items]:
+        alias = item
+        if replace:
+            alias = None
+        output[0] = alias
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "aliases.py")
+            path.write_text(source, encoding="utf-8")
+            retained, replaced, ambiguous = advise(path).files[0].assessments
+        sites = {item.id: item.span.start.line for item in retained.evidence}
+        self.assertEqual(sites["retention-call"], 6)
+        self.assertEqual(sites["retention-store"], 7)
+        for assessment in (replaced, ambiguous):
+            self.assertTrue({"retention-call", "retention-store"}.isdisjoint(
+                item.id for item in assessment.evidence
+            ))
+
+        namespace = {}
+        exec(compile(source, "aliases.py", "exec"), namespace)
+        produced = object()
+        output = [None]
+        namespace["retain"]([produced], output)
+        self.assertTrue(all(value is produced for value in output))
+        namespace["replace"]([produced], output)
+        self.assertIsNone(output[0])
+        self.assertIsNone(output[-1])
+        namespace["ambiguous"]([produced], output, True)
+        self.assertIsNone(output[0])
+        namespace["ambiguous"]([produced], output, False)
+        self.assertIs(output[0], produced)
+
     def test_pch201_effect_order_and_exception_timing_against_cpython(self):
         eager_source = """\
 def execute(input_values, produce, consume):
