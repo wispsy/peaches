@@ -128,7 +128,9 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
-_STATEMENT_CODES = ("E402", "E701", "E702", "E703", "E722", "E731", "F631", "F632", "F634", "F842")
+_STATEMENT_CODES = (
+    "E402", "E701", "E702", "E703", "E722", "E731", "F631", "F632", "F634", "F842", "F901",
+)
 _STATEMENTS = {
     "module_import_placement": (
         '"""A module docstring."""\n__version__ = "1.0"\n'
@@ -236,6 +238,23 @@ _STATEMENTS = {
         'if value is None:\n    other = value is []  # noqa\n',
         set(),
     ),
+    "raise_not_implemented": (
+        'raise NotImplemented\nraise ((NotImplemented)) from cause\n'
+        'raise (NotImplemented)("café")\n'
+        'def method(café, NotImplemented): raise NotImplemented("message") from café\n',
+        {"F901"},
+    ),
+    "raise_not_implemented_boundaries": (
+        'import builtins\nfrom builtins import NotImplemented as sentinel\n'
+        'raise\nraise builtins.NotImplemented\nraise sentinel("message")\n'
+        'raise NotImplementedError from NotImplemented\nraise make(NotImplemented)\n'
+        'raise NotImplemented()()\n',
+        set(),
+    ),
+    "raise_not_implemented_codes": (
+        '# ruff: noqa: F901\nraise NotImplemented\n',
+        set(),
+    ),
     "unused_annotations": (
         "def sample(flag):\n"
         "    café: int\n    café: str\n"
@@ -258,7 +277,8 @@ _STATEMENTS = {
     "statement_suppressions": (
         "a = 1; b = 2  # noqa: E702\n"
         "f = lambda: 1  # noqa\n"
-        "g = lambda: 2  # noqa: E702\n",
+        "g = lambda: 2  # noqa: E702\n"
+        "raise NotImplemented  # noqa: F901\n",
         {"E731"},
     ),
 }

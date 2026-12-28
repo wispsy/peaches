@@ -79,9 +79,11 @@ when each name read has a unique reaching definition. It reports attribute
 or item stores, call arguments, returns, and yields that can carry the item.
 A lambda default can capture an item when the lambda is created. Evidence
 for a lambda passed to a call or returned follows the literal expression.
-Defaults on an existing callable can be replaced, and a deferred lambda
-body can read a different value later. A nested comprehension can bind the
-same spelling independently. A single comprehension clause over
+Defaults on an existing callable can be replaced. PCH201 also points to a
+late-bound read in a lambda or nested function when it resolves to the loop
+target or a local binding that can hold a copy of the item. The read can see
+a later value assigned to the same cell. A nested comprehension can bind
+the same spelling independently. A single comprehension clause over
 an unstarred tuple literal gives a static upper bound on the number of items
 produced.
 
