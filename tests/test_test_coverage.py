@@ -254,6 +254,38 @@ def visible():
         self.assertEqual(file.executable, (1, 2, 23, 24, 25))
         self.assertEqual(file.executed, file.executable)
 
+    def test_multiline_plain_definitions_report_physical_exclusions(self):
+        self.subject.write_text(
+            """\
+def keep():
+    return 1
+
+async def hidden(
+    value,  # pragma: no cover
+):
+    # The whole definition is excluded.
+    return value
+
+class Hidden(
+    object,
+):  # omit this signature
+    # The whole class is excluded.
+    field = 2
+
+def partial(
+    value,
+):
+    return value  # pragma: no cover
+""",
+            encoding="utf-8",
+        )
+        with LineCollector(self.src, exclude_lines=("omit this signature",)) as collector:
+            self.assertEqual(runpy.run_path(str(self.subject))["keep"](), 1)
+        (file,) = collector.report().files
+        self.assertEqual(file.excluded, (*range(4, 9), *range(10, 15), 19))
+        self.assertEqual(file.executable, (1, 2, 16))
+        self.assertEqual(file.executed, file.executable)
+
     def test_joined_threads_are_measured_and_have_a_distinct_scope(self):
         (self.tests / "test_sample.py").write_text(
             "import sys, threading, unittest\nfrom pathlib import Path\n"
