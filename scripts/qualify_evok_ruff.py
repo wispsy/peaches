@@ -11,7 +11,7 @@ from pathlib import Path
 RUFF_VERSION = "ruff 0.17.6"
 PYTHON_SUFFIXES = {".py", ".pyi"}
 SUPPORTED = {"E402", "E701", "E702", "E703", "E722", "E731", "F401", "F403", "F405",
-             "F811", "F821", "F822", "F823", "F841", "F842", "W291"}
+             "F631", "F634", "F811", "F821", "F822", "F823", "F841", "F842", "W291"}
 RUFF_CODES = {"PCH001": "W291"}
 
 
@@ -131,13 +131,15 @@ def controls(ruff):
         run(["git", "init", "-q"], root)
         (root / "pyproject.toml").write_text(
             '[tool.ruff]\ntarget-version = "py311"\n'
-            '[tool.ruff.lint]\nselect = ["E722", "F401", "F821", "RUF200"]\n', encoding="utf-8",
+            '[tool.ruff.lint]\nselect = ["E722", "F401", "F631", "F634", "F821", "RUF200"]\n',
+            encoding="utf-8",
         )
         (root / ".gitignore").write_text("ignored.py\n", encoding="utf-8")
         (root / "ignored.py").write_text("print(ignored)\n", encoding="utf-8")
         (root / "sample.py").write_text(
             'import os\nprint("café", missing)\nprint(hidden)  # noqa: F821\n'
-            'try:\n    run()  # noqa: F821\nexcept:\n    pass\n', encoding="utf-8",
+            'try:\n    run()  # noqa: F821\nexcept:\n    pass\n'
+            'if ("café", False):\n    assert (False,)\n', encoding="utf-8",
         )
         package = root / "package"
         package.mkdir()
@@ -150,7 +152,9 @@ def controls(ruff):
         report = audit(root, ruff)
     if (
         report["python_files"] != ["sample.py"]
-        or {code for _, code, _, _ in report["ruff_overlap_findings"]} != {"E722", "F401", "F821"}
+        or {code for _, code, _, _ in report["ruff_overlap_findings"]} != {
+            "E722", "F401", "F631", "F634", "F821",
+        }
         or {code for _, code, _ in report["other_ruff_findings"]} != {"RUF200"}
     ):
         raise ValueError("Unexpected Ruff policy control results")

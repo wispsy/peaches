@@ -178,6 +178,9 @@ Select `E703` to report unnecessary trailing semicolons. `E702` reports
 semicolons that separate two statements.
 Select `E722` to report exception handlers that omit the exception type.
 The diagnostic highlights the `except` keyword.
+Select `F631` and `F634` to report tuple literals with elements in an
+`assert`, `if`, or `elif` test. Check whether a comma created an unintended
+tuple.
 Conditional definitions, dynamic namespaces, and uncertain class lookup
 receive conservative treatment. Reaching definitions, full import redefinition
 coverage, formatting, and the broader Ruff profile remain separate gates.

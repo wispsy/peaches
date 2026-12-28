@@ -129,10 +129,13 @@ for deferred annotation bytecode and inline ellipsis stubs.
 The installed-wheel comparison in `scripts/qualify_line_coverage.py` runs
 the same fixture twice on each of the `unittest` and native workers. The
 complete Peaches reports agree across all four runs. Coverage.py 7.17.2
-matches the executed, missing, and excluded line sets across three files
-and 19 executable lines on CPython 3.12. The fixture covers exclusions on a
+matches the executed, missing, and excluded line sets. The fixture covers exclusions on a
 multiline conditional and a decorated method, a configured exclusion, a
 `pragma: no branch` line, and a line reached only by a joined Python thread.
+It also checks exclusions for unguarded catch-all cases in `match` statements.
+The case header is excluded when every executable body line is excluded.
+Guarded and refutable patterns and partially excluded bodies retain their
+case-header line.
 
 Run `python scripts/qualify_line_coverage.py --boundaries` with
 coverage.py installed to compare process and branch scope. The reference
@@ -177,9 +180,10 @@ Ruff's TOML inputs and diagnostics appear separately in the report. Run
 inline suppression, Git ignores, and a Ruff-only RUF200 TOML diagnostic.
 
 Run `python scripts/qualify_ruff_core.py --statements` to compare the
-opt-in E402, E701, E702, E703, E722, E731, and F842 rules with the same Ruff version. The
-fixtures cover module import placement, inline compound suites, statement
-separators, lambda assignments, unused local annotations, and rule-specific suppressions. Select them
+opt-in E402, E701, E702, E703, E722, E731, F631, F634, and F842 rules with the
+same Ruff version. The fixtures cover module import placement, inline compound
+suites, statement separators, lambda assignments, tuple tests, unused local
+annotations, and rule-specific suppressions. Select them
 with `[tool.peaches.lint]` and `select = ["E402", "E701", "E702", "E731"]`.
 The E402 comparison includes module docstrings, dunder assignments,
 and direct imports or aliases used to change `sys.path` and `os.environ`.

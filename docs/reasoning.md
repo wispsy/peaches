@@ -74,9 +74,10 @@ iterable of a nested generator are evaluated when that expression runs.
 The advisory points to lexical bindings shared by the first iterable and
 the body. When item production reads a resolved binding and the body writes
 or deletes an attribute or item through that binding, it highlights both
-sites. It also reports direct attribute or item assignments from the loop
-target and `append` or `add` calls that mention the target. The report
-describes possible state changes and retention. A nested comprehension can
+sites. It follows loop items through simple local copies and tuple literals
+when each name read has a unique reaching definition. It reports attribute
+or item stores, call arguments, returns, and yields that can carry the item.
+A nested comprehension can
 bind the same spelling independently. A single comprehension clause over
 an unstarred tuple literal gives a static upper bound on the number of items
 produced.

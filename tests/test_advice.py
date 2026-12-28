@@ -315,6 +315,63 @@ def unrelated(items, callback):
         self.assertIsNone(namespace["unrelated"]([produced], received.append))
         self.assertIsNone(received[-1])
 
+    def test_pch201_follows_retention_through_immutable_tuples(self):
+        source = """\
+def retain(items, output, callback):
+    for item in [value for value in items]:
+        pair = ("label", item)
+        nested = (pair,)
+        item = None
+        callback(value=nested)
+        output[0] = pair
+        output.append((nested,))
+        yield (pair,)
+
+def take(items):
+    for item in [value for value in items]:
+        return ("label", item)
+
+def replace(items, replace):
+    for item in [value for value in items]:
+        pair = (item,)
+        if replace:
+            pair = (None,)
+        return pair
+
+def mutate(items):
+    for item in [value for value in items]:
+        values = [item]
+        values.clear()
+        return (values,)
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "tuples.py")
+            path.write_text(source, encoding="utf-8")
+            retained, returned, replaced, mutated = advise(path).files[0].assessments
+        sites = {item.id: item.span.start.line for item in retained.evidence}
+        self.assertEqual(sites["item-call"], 6)
+        self.assertEqual(sites["retention-store"], 7)
+        self.assertEqual(sites["retention-call"], 8)
+        self.assertEqual(sites["item-yield"], 9)
+        self.assertIn("item-return", {item.id for item in returned.evidence})
+        for assessment in (replaced, mutated):
+            self.assertNotIn("item-return", {item.id for item in assessment.evidence})
+
+        namespace = {}
+        exec(compile(source, "tuples.py", "exec"), namespace)
+        produced, output, received = object(), [None], []
+
+        def receive(*, value):
+            received.append(value)
+
+        self.assertIs(next(namespace["retain"]([produced], output, receive))[0][1], produced)
+        self.assertIs(received[0][0][1], produced)
+        self.assertIs(output[0][1], produced)
+        self.assertIs(output[1][0][0][1], produced)
+        self.assertIs(namespace["take"]([produced])[1], produced)
+        self.assertEqual(namespace["replace"]([produced], True), (None,))
+        self.assertEqual(namespace["mutate"]([produced]), ([],))
+
     def test_pch201_effect_order_and_exception_timing_against_cpython(self):
         eager_source = """\
 def execute(input_values, produce, consume):

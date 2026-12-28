@@ -128,7 +128,7 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
-_STATEMENT_CODES = ("E402", "E701", "E702", "E703", "E722", "E731", "F842")
+_STATEMENT_CODES = ("E402", "E701", "E702", "E703", "E722", "E731", "F631", "F634", "F842")
 _STATEMENTS = {
     "module_import_placement": (
         '"""A module docstring."""\n__version__ = "1.0"\n'
@@ -192,6 +192,26 @@ _STATEMENTS = {
     "lambda_expressions": (
         "pairs = [lambda: 1]\na = b = lambda: 2\nbox.callback = lambda: 3\n"
         "left, right = (lambda: 4), (lambda: 5)\n",
+        set(),
+    ),
+    "tuple_conditions": (
+        'if ready: assert ("café", False), "message"\n'
+        'assert (*items,)\nassert (\n    False,\n)\n'
+        'if ((False,)):\n    pass\nelif (*items,):\n    pass\n'
+        'if (\n    False,\n):\n    pass\n',
+        {"E701", "F631", "F634"},
+    ),
+    "tuple_condition_boundaries": (
+        'assert ()\nassert (False)\nassert (False,) == value\n'
+        'if ():\n    pass\nif (False,)[0]:\n    pass\n'
+        'while (False,):\n    break\nanswer = 1 if (False,) else 2\n'
+        'answers = [item for item in items if (False,)]\n',
+        set(),
+    ),
+    "tuple_condition_suppressions": (
+        '# ruff: noqa: F634\n'
+        'if (False,):\n    assert (False,)  # noqa: F631\n'
+        'assert (  # noqa: F631\n    False,\n)\n',
         set(),
     ),
     "unused_annotations": (
