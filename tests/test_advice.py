@@ -376,6 +376,47 @@ def mutate(items):
         self.assertEqual(namespace["replace"]([produced], True), (None,))
         self.assertEqual(namespace["mutate"]([produced]), ([],))
 
+    def test_pch201_follows_fresh_lists_at_escape_sites(self):
+        source = """\
+def retain(items, output, callback):
+    for item in [value for value in items]:
+        alias = item
+        item = None
+        callback(([alias],))
+        output[0] = [[alias]]
+        yield [alias]
+
+def take(items):
+    for item in [value for value in items]:
+        return [item]
+
+def clear(items):
+    for item in [value for value in items]:
+        values = [item]
+        values.clear()
+        return [values]
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "lists.py")
+            path.write_text(source, encoding="utf-8")
+            retained, returned, cleared = advise(path).files[0].assessments
+        self.assertEqual(
+            {item.id: item.span.start.line for item in retained.evidence
+             if item.id in {"item-call", "retention-store", "item-yield"}},
+            {"item-call": 5, "retention-store": 6, "item-yield": 7},
+        )
+        self.assertIn("item-return", {item.id for item in returned.evidence})
+        self.assertNotIn("item-return", {item.id for item in cleared.evidence})
+
+        namespace = {}
+        exec(compile(source, "lists.py", "exec"), namespace)
+        item, output, received = object(), [None], []
+        self.assertIs(next(namespace["retain"]([item], output, received.append))[0], item)
+        self.assertIs(received[0][0][0], item)
+        self.assertIs(output[0][0][0], item)
+        self.assertIs(namespace["take"]([item])[0], item)
+        self.assertEqual(namespace["clear"]([item]), [[]])
+
     def test_pch201_distinguishes_lambda_defaults_from_deferred_reads(self):
         source = """\
 def keep(items, receive):

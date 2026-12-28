@@ -77,6 +77,8 @@ or deletes an attribute or item through that binding, it highlights both
 sites. It follows loop items through simple local copies and tuple literals
 when each name read has a unique reaching definition. It reports attribute
 or item stores, call arguments, returns, and yields that can carry the item.
+Fresh list literals at these sites can carry items, including when nested
+inside tuples. Lists assigned to names require separate mutation analysis.
 A lambda default can capture an item when the lambda is created. Evidence
 for a lambda passed to a call or returned follows the literal expression.
 Defaults on an existing callable can be replaced. PCH201 also points to a
