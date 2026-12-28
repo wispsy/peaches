@@ -359,7 +359,9 @@ def _loop_item_values(
 
 
 def _carries_loop_item(file: SourceContext, node: ast.AST | None, values: set[Span]) -> bool:
-    return isinstance(node, (ast.Name, ast.Tuple, ast.Lambda)) and file.span(node) in values
+    if isinstance(node, (ast.List, ast.Tuple)) and isinstance(node.ctx, ast.Load):
+        return any(_carries_loop_item(file, element, values) for element in node.elts)
+    return isinstance(node, (ast.Name, ast.Lambda)) and file.span(node) in values
 
 
 def _item_cell_read(

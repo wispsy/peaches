@@ -97,9 +97,10 @@ def _statement_lines(
         source, str(path), "exec", flags=ast.PyCF_ONLY_AST, dont_inherit=True
     )
     code = compile(tree, str(path), "exec", dont_inherit=True)
+    source_lines = source.splitlines()
     bare_ellipses = {
         lineno
-        for lineno, text in enumerate(source.splitlines(), 1)
+        for lineno, text in enumerate(source_lines, 1)
         if text.split(b"#", 1)[0].strip() == b"..."
     }
     docstrings = set()
@@ -119,9 +120,9 @@ def _statement_lines(
             docstrings.add(node.body[0].lineno)
         if (
             isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
-            and node.value.value is Ellipsis and node.lineno in bare_ellipses
+            and node.value.value is Ellipsis and node.value.lineno in bare_ellipses
         ):
-            excluded.add(node.lineno)
+            excluded.add(starts.get(node.value.lineno, node.value.lineno))
     suite_depth = None
     for line, depth in statements:
         if suite_depth is not None and depth <= suite_depth:
@@ -134,13 +135,21 @@ def _statement_lines(
         first_line = (
             definition.decorator_list[0].lineno if definition.decorator_list else definition.lineno
         )
-        is_stub = (
+        is_stub = False
+        if (
             isinstance(definition, (ast.FunctionDef, ast.AsyncFunctionDef))
             and len(definition.body) == 1
             and isinstance(body := definition.body[0], ast.Expr)
             and isinstance(body.value, ast.Constant)
             and body.value.value is Ellipsis
-        )
+        ):
+            line = source_lines[body.lineno - 1]
+            inline = (
+                line[:body.col_offset].rstrip().endswith(b":")
+                and line[body.col_offset:].split(b"#", 1)[0].strip() == b"..."
+            )
+            standalone = body.lineno in bare_ellipses and body.lineno not in starts
+            is_stub = inline or standalone
         if is_stub or not excluded.isdisjoint(range(first_line, definition.lineno + 1)):
             excluded.update(range(first_line, definition.end_lineno + 1))
 

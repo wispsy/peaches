@@ -186,6 +186,7 @@ newly constructed list, set, or dictionary expressions. Use `is` or `is not`
 to test whether a variable is a singleton such as `None`.
 Select `F901` to flag raises of an unqualified `NotImplemented` name or call.
 Use `NotImplementedError` for an unimplemented operation that needs to raise.
+Select `F602` to flag repeated bare-name keys within a dictionary literal.
 Select `F541` to flag f-strings without replacement fields. Adjacent string
 literals that form one f-string expression share its replacement fields.
 Conditional definitions, dynamic namespaces, and uncertain class lookup

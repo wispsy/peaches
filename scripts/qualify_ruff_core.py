@@ -129,7 +129,7 @@ _FIXTURES = {
     ),
 }
 _STATEMENT_CODES = (
-    "E402", "E701", "E702", "E703", "E722", "E731", "F541", "F631", "F632", "F634", "F842", "F901",
+    "E402", "E701", "E702", "E703", "E722", "E731", "F541", "F602", "F631", "F632", "F634", "F842", "F901",
 )
 _STATEMENTS = {
     "module_import_placement": (
@@ -208,6 +208,18 @@ _STATEMENTS = {
         'result = f"{value:.2f}"\n'
         'result = f"{value:{width}}"\n'
         'result = f"omitted"  # noqa: F541\n',
+        set(),
+    ),
+    "repeated_dictionary_names": (
+        "{café: left(), café: right(), **rest, (café): end()}\n"
+        "{repeat: 1, repeat: 1}\n"
+        "{outer: {inner: 1, inner: 2}, outer: 3}\n",
+        {"F602"},
+    ),
+    "repeated_dictionary_name_boundaries": (
+        '{"key": 1, "key": 2, (key,): 3, (key,): 4}\n'
+        "{obj.key: 1, obj.key: 2, separate: 3}\n"
+        "{suppress: 1, suppress: 2}  # noqa: F602\n",
         set(),
     ),
     "tuple_conditions": (
