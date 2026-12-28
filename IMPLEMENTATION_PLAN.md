@@ -120,7 +120,7 @@ bindings against CPython's symbol tables.
   direct call arguments, returns, and yields. CPython fixtures check object
   identity alongside the advice evidence. Lambda defaults can capture an item
   when a function is created, including in a directly passed or returned lambda.
-  Deferred reads in directly nested functions and lambdas can identify a
+  Deferred reads through nested functions and lambdas can identify a
   late-bound cell assigned from a produced item. The value at invocation,
   mutable containers, and callee behavior remain open. Evaluate a shared node
   index when repeated traversals show a measurable cost.

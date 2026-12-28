@@ -192,7 +192,8 @@ def main():
             "    other: str = 'assigned'\n"
             "    def placeholder(self):\n        ...\n"
             "    @property\n    def inline(self) -> str: ...\n"
-            "    async def typed(self, value: int) -> int: ...\n",
+            "    async def typed(self, value: int) -> int: ...\n"
+            "fixture_loaded = True\n",
             encoding="utf-8",
         )
         (src / "unimported.py").write_text("unreached = 42\n", encoding="utf-8")
@@ -318,7 +319,7 @@ def main():
                 data["executed_lines"],
                 data["missing_lines"],
                 data["excluded_lines"] if Path(path).name in {
-                    "decorated.py", "match_cases.py", "plain_definitions.py", "pragmas.py",
+                    "decorated.py", "match_cases.py", "plain_definitions.py", "pragmas.py", "subject.py",
                 } else [],
             )
             for path, data in json.loads((root / "reference.json").read_text())[

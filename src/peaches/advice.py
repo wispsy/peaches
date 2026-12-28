@@ -1,7 +1,7 @@
 """Opt-in source analysis for conditional implementation advice."""
 
 import ast
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -372,13 +372,16 @@ def _item_cell_read(
     }
     if not cells:
         return None
-    for closure, _ in body:
-        if not isinstance(closure, (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
+    callable_nodes = (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef)
+    pending = deque(node for node, _ in body if isinstance(node, callable_nodes))
+    while pending:
+        closure = pending.popleft()
         suite = (closure.body,) if isinstance(closure, ast.Lambda) else closure.body
         for statement in suite:
             for node, _ in _body_nodes(statement):
-                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                if isinstance(node, callable_nodes):
+                    pending.append(node)
+                elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
                     span = file.span(node)
                     if references.get(span) in cells:
                         return Evidence(

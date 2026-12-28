@@ -129,7 +129,7 @@ _FIXTURES = {
     ),
 }
 _STATEMENT_CODES = (
-    "E402", "E701", "E702", "E703", "E722", "E731", "F631", "F632", "F634", "F842", "F901",
+    "E402", "E701", "E702", "E703", "E722", "E731", "F541", "F631", "F632", "F634", "F842", "F901",
 )
 _STATEMENTS = {
     "module_import_placement": (
@@ -196,6 +196,20 @@ _STATEMENTS = {
         "left, right = (lambda: 4), (lambda: 5)\n",
         set(),
     ),
+    "fstrings_without_placeholders": (
+        'result = f"café"\n'
+        'result = "prefix" rf"raw" f"{{escaped}}"\n'
+        'result = f"{f\'inner\'}"\n'
+        'result = f"""multiline\ntext"""\n',
+        {"F541"},
+    ),
+    "fstrings_with_placeholders": (
+        'result = f"prefix" f"{value}" f"suffix"\n'
+        'result = f"{value:.2f}"\n'
+        'result = f"{value:{width}}"\n'
+        'result = f"omitted"  # noqa: F541\n',
+        set(),
+    ),
     "tuple_conditions": (
         'if ready: assert ("café", False), "message"\n'
         'assert (*items,)\nassert (\n    False,\n)\n'
@@ -229,7 +243,7 @@ _STATEMENTS = {
     "literal_identity_boundaries": (
         'value is None\nvalue is True\nvalue is False\nvalue is ...\n'
         'value is sentinel\nvalue is -1\nvalue is (1, sentinel)\n'
-        'value is ([1],)\nvalue is (*items,)\nvalue is f"text"\n'
+        'value is ([1],)\nvalue is (*items,)\nvalue is f"{text}"\n'
         'value is (entry for entry in items)\nvalue == []\n',
         set(),
     ),
