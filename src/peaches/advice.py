@@ -320,44 +320,43 @@ def _body_nodes(
                     yield from _body_nodes(child, nested_loop=in_loop)
 
 
-def _loop_item_reads(
+def _loop_item_values(
     file: SourceContext, target: ast.Name, body: Sequence[tuple[ast.AST, bool]],
     reaching: dict[Span, BindingAvailability],
 ) -> set[Span]:
-    """Trace simple local name copies back to a unique loop-target definition."""
-    copied_from = {}
+    """Find values that carry the item through local copies and tuple literals."""
+    carried_to = defaultdict(list)
     for node, _ in body:
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Name):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            span = file.span(node)
+            fact = reaching.get(span)
+            if fact is not None and fact.status == "bound" and len(fact.definitions) == 1:
+                definition, = fact.definitions
+                carried_to[definition].append(span)
+        elif isinstance(node, ast.Tuple) and isinstance(node.ctx, ast.Load):
+            span = file.span(node)
+            for element in node.elts:
+                if isinstance(element, (ast.Name, ast.Tuple)):
+                    carried_to[file.span(element)].append(span)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, (ast.Name, ast.Tuple)):
+            span = file.span(node.value)
             destinations = node.targets if isinstance(node, ast.Assign) else (node.target,)
             for destination in destinations:
                 if isinstance(destination, ast.Name):
-                    copied_from[file.span(destination)] = file.span(node.value)
+                    carried_to[span].append(file.span(destination))
 
-    loop_target = file.span(target)
-    known: dict[Span, bool] = {}
-    for node, _ in body:
-        if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
-            continue
-        read = file.span(node)
-        path = set()
-        matches = False
-        while read not in path:
-            if read in known:
-                matches = known[read]
-                break
-            path.add(read)
-            fact = reaching.get(read)
-            if fact is None or fact.status != "bound" or len(fact.definitions) != 1:
-                break
-            definition, = fact.definitions
-            if definition == loop_target:
-                matches = True
-                break
-            if definition not in copied_from:
-                break
-            read = copied_from[definition]
-        known.update(dict.fromkeys(path, matches))
-    return {span for span, matches in known.items() if matches}
+    pending = [file.span(target)]
+    known = set(pending)
+    while pending:
+        for span in carried_to.get(pending.pop(), ()):
+            if span not in known:
+                known.add(span)
+                pending.append(span)
+    return known
+
+
+def _carries_loop_item(file: SourceContext, node: ast.AST | None, values: set[Span]) -> bool:
+    return isinstance(node, (ast.Name, ast.Tuple)) and file.span(node) in values
 
 
 def _loop_evidence(
@@ -469,11 +468,11 @@ def _loop_evidence(
         )
 
     if isinstance(loop.target, ast.Name):
-        item_reads = _loop_item_reads(file, loop.target, body, reaching)
+        item_values = _loop_item_values(file, loop.target, body, reaching)
         for node, _ in body:
             if (
                 not isinstance(node, (ast.Assign, ast.AnnAssign))
-                or not isinstance(node.value, ast.Name) or file.span(node.value) not in item_reads
+                or not _carries_loop_item(file, node.value, item_values)
             ):
                 continue
             destinations = node.targets if isinstance(node, ast.Assign) else (node.target,)
@@ -484,7 +483,7 @@ def _loop_evidence(
             if store is not None:
                 yield Evidence(
                     "retention-store",
-                    "An attribute or item assignment can store an item produced by the loop.",
+                    "An attribute or item assignment can store a value carrying a produced item.",
                     file.span(store),
                 )
                 break
@@ -496,46 +495,43 @@ def _loop_evidence(
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr in {"append", "add"}
                 and len(node.args) == 1
-                and isinstance(node.args[0], ast.Name)
-                and file.span(node.args[0]) in item_reads
+                and _carries_loop_item(file, node.args[0], item_values)
             ),
             None,
         )
         if retention_call is not None:
             yield Evidence(
                 "retention-call",
-                "An append or add call can receive a produced item. Check whether it retains the item.",
+                "An append or add call can receive a value carrying a produced item.",
                 file.span(retention_call),
             )
-        yield from _item_escape_evidence(file, body, item_reads, retention_call)
+        yield from _item_escape_evidence(file, body, item_values, retention_call)
 
 
 def _item_escape_evidence(
-    file: SourceContext, body: Sequence[tuple[ast.AST, bool]], item_reads: set[Span],
+    file: SourceContext, body: Sequence[tuple[ast.AST, bool]], item_values: set[Span],
     retention_call: ast.Call | None,
 ) -> Iterator[Evidence]:
-    if not item_reads:
-        return
     escapes = {}
     for node, _ in body:
-        if isinstance(node, (ast.Return, ast.Yield)) and isinstance(node.value, ast.Name):
-            if file.span(node.value) in item_reads:
+        if isinstance(node, (ast.Return, ast.Yield)) and node.value is not None:
+            if _carries_loop_item(file, node.value, item_values):
                 if isinstance(node, ast.Return):
                     escapes.setdefault("item-return", Evidence(
-                        "item-return", "This return can pass a produced item to the caller.",
+                        "item-return", "This return can pass a value carrying a produced item to the caller.",
                         file.span(node.value),
                     ))
                 else:
                     escapes.setdefault("item-yield", Evidence(
-                        "item-yield", "This yield can expose a produced item to the iterator consumer.",
+                        "item-yield", "This yield can expose a value carrying a produced item.",
                         file.span(node.value),
                     ))
         elif isinstance(node, ast.Call) and node is not retention_call and "item-call" not in escapes:
             arguments = (*node.args, *(keyword.value for keyword in node.keywords if keyword.arg is not None))
             for argument in arguments:
-                if isinstance(argument, ast.Name) and file.span(argument) in item_reads:
+                if _carries_loop_item(file, argument, item_values):
                     escapes["item-call"] = Evidence(
-                        "item-call", "This call can receive a produced item as an argument.",
+                        "item-call", "This call can receive a value carrying a produced item.",
                         file.span(argument),
                     )
                     break

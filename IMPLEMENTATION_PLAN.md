@@ -116,10 +116,10 @@ bindings against CPython's symbol tables.
   Use those facts to establish when PCH201's producers and consumers share
   state, which exits and exceptions can propagate, and which objects may be
   retained. PCH201 uses unique reaching definitions to follow simple local
-  copies of loop items into attribute and item stores, direct call arguments,
-  returns, and yields. CPython fixtures check object identity alongside the
-  advice evidence. Broader aliasing through containers and closures and the
-  behavior of callees remain open. Evaluate a shared node index when repeated
+  copies and tuple literals carrying loop items into attribute and item stores,
+  direct call arguments, returns, and yields. CPython fixtures check object
+  identity alongside the advice evidence. Mutable containers, closures, and
+  the behavior of callees remain open. Evaluate a shared node index when repeated
   traversals show a measurable cost.
 - [PEACH-38](https://github.com/wispsy/peaches/issues/63) introduces the 0.5
   `unittest` backend. Establish discovery, filtering, process lifecycle,
