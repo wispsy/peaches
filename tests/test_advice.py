@@ -100,7 +100,7 @@ def collect(values):
         self.assertIn("at 2", details["literal-bound"].statement)
         self.assertEqual(second.recommendation.alternative, "eager")
         self.assertEqual(
-            {item.id for item in third.evidence}, {"list", "loop", "return"}
+            {item.id for item in third.evidence}, {"list", "loop", "return", "item-return"}
         )
 
     def test_pch201_distinguishes_same_spelling_from_a_shared_binding(self):
@@ -264,6 +264,56 @@ def ambiguous(items, output, replace):
         self.assertIsNone(output[0])
         namespace["ambiguous"]([produced], output, False)
         self.assertIs(output[0], produced)
+
+    def test_pch201_reports_direct_escape_sites_with_resolved_item_aliases(self):
+        source = """\
+def send(items, callback):
+    for item in [value for value in items]:
+        alias = item
+        callback(value=alias)
+        yield alias
+
+def take(items):
+    for item in [value for value in items]:
+        alias = item
+        return alias
+
+def unrelated(items, callback):
+    for item in [value for value in items]:
+        alias = item
+        other = lambda: callback(alias)
+        alias = None
+        callback(alias)
+        return alias
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "escapes.py")
+            path.write_text(source, encoding="utf-8")
+            sent, returned, unrelated = advise(path).files[0].assessments
+        sites = {item.id: item.span.start.line for item in sent.evidence}
+        self.assertEqual(sites["item-call"], 4)
+        self.assertEqual(sites["item-yield"], 5)
+        risks = {risk.evidence: risk.certainty for risk in sent.alternatives[0].risks}
+        self.assertEqual(risks["item-call",], Certainty.INFERRED)
+        self.assertEqual(next(
+            item.span.start.line for item in returned.evidence if item.id == "item-return"
+        ), 10)
+        self.assertTrue({"item-call", "item-yield", "item-return"}.isdisjoint(
+            item.id for item in unrelated.evidence
+        ))
+
+        namespace = {}
+        exec(compile(source, "escapes.py", "exec"), namespace)
+        produced = object()
+        received = []
+        def receive(*, value):
+            received.append(value)
+
+        self.assertIs(next(namespace["send"]([produced], receive)), produced)
+        self.assertEqual(received, [produced])
+        self.assertIs(namespace["take"]([produced]), produced)
+        self.assertIsNone(namespace["unrelated"]([produced], received.append))
+        self.assertIsNone(received[-1])
 
     def test_pch201_effect_order_and_exception_timing_against_cpython(self):
         eager_source = """\

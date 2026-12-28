@@ -507,6 +507,39 @@ def _loop_evidence(
                 "An append or add call can receive a produced item. Check whether it retains the item.",
                 file.span(retention_call),
             )
+        yield from _item_escape_evidence(file, body, item_reads, retention_call)
+
+
+def _item_escape_evidence(
+    file: SourceContext, body: Sequence[tuple[ast.AST, bool]], item_reads: set[Span],
+    retention_call: ast.Call | None,
+) -> Iterator[Evidence]:
+    if not item_reads:
+        return
+    escapes = {}
+    for node, _ in body:
+        if isinstance(node, (ast.Return, ast.Yield)) and isinstance(node.value, ast.Name):
+            if file.span(node.value) in item_reads:
+                if isinstance(node, ast.Return):
+                    escapes.setdefault("item-return", Evidence(
+                        "item-return", "This return can pass a produced item to the caller.",
+                        file.span(node.value),
+                    ))
+                else:
+                    escapes.setdefault("item-yield", Evidence(
+                        "item-yield", "This yield can expose a produced item to the iterator consumer.",
+                        file.span(node.value),
+                    ))
+        elif isinstance(node, ast.Call) and node is not retention_call and "item-call" not in escapes:
+            arguments = (*node.args, *(keyword.value for keyword in node.keywords if keyword.arg is not None))
+            for argument in arguments:
+                if isinstance(argument, ast.Name) and file.span(argument) in item_reads:
+                    escapes["item-call"] = Evidence(
+                        "item-call", "This call can receive a produced item as an argument.",
+                        file.span(argument),
+                    )
+                    break
+    yield from escapes.values()
 
 
 def _eager_loop(
@@ -536,6 +569,11 @@ def _eager_loop(
         generator_risks.append(Claim(
             "The destination of the assignment may retain a reference to the produced item.",
             Certainty.INFERRED, ("retention-store",),
+        ))
+    if "item-call" in evidence_ids:
+        generator_risks.append(Claim(
+            "The called code may retain the produced item after the call returns.",
+            Certainty.INFERRED, ("item-call",),
         ))
     if "producer-call" in evidence_ids:
         consumer_site = "consumer-call" if "consumer-call" in evidence_ids else "loop"
