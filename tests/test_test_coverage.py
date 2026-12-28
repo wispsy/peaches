@@ -286,6 +286,29 @@ def partial(
         self.assertEqual(file.executable, (1, 2, 16))
         self.assertEqual(file.executed, file.executable)
 
+    def test_ellipsis_stubs_report_excluded_lines(self):
+        self.subject.write_text(
+            """\
+def identity(function):
+    return function
+
+@(
+    identity
+)
+async def stub(value): ...
+
+def keep():
+    return ...
+""",
+            encoding="utf-8",
+        )
+        with LineCollector(self.src) as collector:
+            self.assertIs(runpy.run_path(str(self.subject))["keep"](), Ellipsis)
+        (file,) = collector.report().files
+        self.assertEqual(file.excluded, (5, 6, 7))
+        self.assertEqual(file.executable, (1, 2, 9, 10))
+        self.assertEqual(file.executed, file.executable)
+
     def test_joined_threads_are_measured_and_have_a_distinct_scope(self):
         (self.tests / "test_sample.py").write_text(
             "import sys, threading, unittest\nfrom pathlib import Path\n"
