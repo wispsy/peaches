@@ -274,12 +274,15 @@ def _materialized_loops(
                 )
 
 
+def _lambda_defaults(node: ast.Lambda) -> Iterator[ast.expr]:
+    return (value for value in (*node.args.defaults, *node.args.kw_defaults) if value is not None)
+
+
 def _expression_nodes(node: ast.AST) -> Iterator[ast.AST]:
     """Visit expression sites evaluated without entering a deferred body."""
     yield node
     if isinstance(node, ast.Lambda):
-        defaults = (*node.args.defaults, *node.args.kw_defaults)
-        children = (item for item in defaults if item is not None)
+        children = _lambda_defaults(node)
     elif isinstance(node, ast.GeneratorExp):
         children = (node.generators[0].iter,)
     else:
@@ -356,7 +359,7 @@ def _loop_item_values(
 
 
 def _carries_loop_item(file: SourceContext, node: ast.AST | None, values: set[Span]) -> bool:
-    return isinstance(node, (ast.Name, ast.Tuple)) and file.span(node) in values
+    return isinstance(node, (ast.Name, ast.Tuple, ast.Lambda)) and file.span(node) in values
 
 
 def _loop_evidence(
@@ -469,6 +472,24 @@ def _loop_evidence(
 
     if isinstance(loop.target, ast.Name):
         item_values = _loop_item_values(file, loop.target, body, reaching)
+        captures = set()
+        for node, _ in body:
+            if not isinstance(node, ast.Lambda):
+                continue
+            default = next(
+                (value for value in _lambda_defaults(node) if _carries_loop_item(file, value, item_values)),
+                None,
+            )
+            if default is not None:
+                if not captures:
+                    yield Evidence(
+                        "item-capture",
+                        "This lambda can capture a produced item in a default when it is created.",
+                        file.span(default),
+                    )
+                captures.add(file.span(node))
+        # A function's defaults can be replaced after its creation.
+        item_values.update(captures)
         for node, _ in body:
             if (
                 not isinstance(node, (ast.Assign, ast.AnnAssign))
@@ -570,6 +591,11 @@ def _eager_loop(
         generator_risks.append(Claim(
             "The called code may retain the produced item after the call returns.",
             Certainty.INFERRED, ("item-call",),
+        ))
+    if "item-capture" in evidence_ids:
+        generator_risks.append(Claim(
+            "The lambda's default can keep the produced item alive after the iteration ends.",
+            Certainty.INFERRED, ("item-capture",),
         ))
     if "producer-call" in evidence_ids:
         consumer_site = "consumer-call" if "consumer-call" in evidence_ids else "loop"
