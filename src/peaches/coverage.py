@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import tokenize
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
 from fnmatch import fnmatchcase
@@ -37,6 +38,17 @@ def _executable_lines(code: CodeType) -> frozenset[int]:
                 continue
             lines.update(_executable_lines(item))
     return frozenset(lines)
+
+
+def _is_catch_all(pattern: ast.pattern) -> bool:
+    while isinstance(pattern, (ast.MatchAs, ast.MatchOr)):
+        if isinstance(pattern, ast.MatchOr):
+            pattern = pattern.patterns[-1]
+        elif pattern.pattern is None:
+            return True
+        else:
+            pattern = pattern.pattern
+    return False
 
 
 def _statement_lines(
@@ -91,7 +103,10 @@ def _statement_lines(
         if text.split(b"#", 1)[0].strip() == b"..."
     }
     docstrings = set()
+    catch_all_cases = []
     for node in ast.walk(tree):
+        if isinstance(node, ast.match_case) and node.guard is None and _is_catch_all(node.pattern):
+            catch_all_cases.append(node)
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             decorators = {decorator.lineno for decorator in node.decorator_list}
             header = decorators | {node.lineno}
@@ -124,13 +139,20 @@ def _statement_lines(
             excluded.add(line)
         elif line in excluded:
             suite_depth = depth
-    logical = (
-        {starts.get(line, line) for line in _executable_lines(code)}
-        - docstrings
-        - placeholders
-        - excluded
+    logical = sorted(
+        {starts.get(line, line) for line in _executable_lines(code)} - docstrings - placeholders
     )
-    return tuple(sorted(logical)), starts, tuple(sorted(excluded))
+    excluded_case_headers = set()
+    for case in catch_all_cases:
+        first = bisect_left(logical, case.body[0].lineno)
+        last = bisect_right(logical, case.body[-1].end_lineno)
+        if first < last and all(line in excluded for line in logical[first:last]):
+            pattern = case.pattern
+            excluded.update(range(pattern.lineno, pattern.end_lineno + 1))
+            excluded_case_headers.add(starts.get(pattern.lineno, pattern.lineno))
+    excluded_logical = excluded | excluded_case_headers
+    executable = tuple(line for line in logical if line not in excluded_logical)
+    return executable, starts, tuple(sorted(excluded))
 
 
 @dataclass(frozen=True)
