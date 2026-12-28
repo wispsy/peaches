@@ -348,6 +348,18 @@ def _lambda_assignment(context: RuleContext):
             yield Finding(Span(start, end), "Use a function definition for the assigned lambda")
 
 
+def _assert_tuple(context: RuleContext):
+    for node in ast.walk(context.tree):
+        if isinstance(node, ast.Assert) and isinstance(node.test, ast.Tuple) and node.test.elts:
+            yield Finding(context.span(node), "Assertion tests a tuple literal")
+
+
+def _if_tuple(context: RuleContext):
+    for node in ast.walk(context.tree):
+        if isinstance(node, ast.If) and isinstance(node.test, ast.Tuple) and node.test.elts:
+            yield Finding(context.span(node.test), "If condition tests a tuple literal")
+
+
 RUFF_STATEMENT_RULES = (
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
@@ -355,6 +367,8 @@ RUFF_STATEMENT_RULES = (
     Rule("E703", _useless_semicolon, category="style", requires={"tokens"}),
     Rule("E722", _bare_except, requires={"tree"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
+    Rule("F631", _assert_tuple, requires={"tree"}),
+    Rule("F634", _if_tuple, requires={"tree"}),
     Rule("F842", _unused_annotations, requires={"bindings"}),
 )
 
