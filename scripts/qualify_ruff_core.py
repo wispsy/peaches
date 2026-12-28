@@ -129,7 +129,7 @@ _FIXTURES = {
     ),
 }
 _STATEMENT_CODES = (
-    "E402", "E701", "E702", "E703", "E722", "E731", "F541", "F602", "F631", "F632", "F634", "F842", "F901",
+    "E402", "E701", "E702", "E703", "E722", "E731", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
 )
 _STATEMENTS = {
     "module_import_placement": (
@@ -217,9 +217,22 @@ _STATEMENTS = {
         {"F602"},
     ),
     "repeated_dictionary_name_boundaries": (
-        '{"key": 1, "key": 2, (key,): 3, (key,): 4}\n'
+        '{"key": 1, "other": 2, (key,): 3, (other,): 4}\n'
         "{obj.key: 1, obj.key: 2, separate: 3}\n"
         "{suppress: 1, suppress: 2}  # noqa: F602\n",
+        set(),
+    ),
+    "repeated_dictionary_literals": (
+        '{"café": 1, ("café"): 2, **extra, "café" "": 3}\n'
+        '{True: 1, 1: 2, 1.0: 3, 1+0j: 4}\n'
+        '{("x", -1): 1, ("x", -1): 2, b"b": 3, b"b": 4}\n'
+        '{None: 1, None: 2, (): 3, (): 4, ...: 5, ...: 6}\n',
+        {"F601"},
+    ),
+    "repeated_dictionary_literal_boundaries": (
+        '{"key": 1, f"{value}": 2, dynamic(): 3, dynamic(): 4}\n'
+        '{[0]: 1, [0]: 2, True: 3, "1": 4}\n'
+        '{(0, 1): 1, (0, 1): 2}  # noqa: F601\n',
         set(),
     ),
     "tuple_conditions": (
