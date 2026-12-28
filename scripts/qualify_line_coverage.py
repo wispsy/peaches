@@ -204,6 +204,18 @@ def main():
             encoding="utf-8",
         )
         (src / "excluded.py").write_text("excluded = 3\n", encoding="utf-8")
+        (src / "type_checks.py").write_text(
+            "import typing\nfrom typing import TYPE_CHECKING, TYPE_CHECKING as ALIAS\n"
+            "if TYPE_CHECKING:\n    from json import JSONDecoder\n"
+            "else:\n    choice = 1\n"
+            "if typing.TYPE_CHECKING: from pathlib import Path\n"
+            "if ALIAS:\n    from types import TracebackType\n"
+            "def nested():\n"
+            "    if TYPE_CHECKING:\n        from collections import OrderedDict\n"
+            "    if TYPE_CHECKING or ALIAS:\n        return 0\n"
+            "    return choice\n",
+            encoding="utf-8",
+        )
         (src / "plain_definitions.py").write_text(
             "async def hidden(\n    value,  # pragma: no cover\n):\n"
             "    # Exclude the whole function.\n    return value\n"
@@ -267,6 +279,7 @@ def main():
             "import sys\nimport threading\nfrom pathlib import Path\n"
             "sys.path.insert(0, str(Path(__file__).resolve().parent / 'src'))\n"
             "from subject import choose\n"
+            "from type_checks import nested\n"
             "from decorated import visible\n"
             "from parenthesized import single_line, multi_line, inline\n"
             "from plain_definitions import plain_visible\n"
@@ -275,6 +288,7 @@ def main():
             "def exercise():\n"
             "    assert choose(True) == 1\n"
             "    assert visible() == 3\n"
+            "    assert nested() == 1\n"
             "    assert single_line() is multi_line() is inline() is None\n"
             "    assert plain_visible(False) == 4\n"
             "    assert choose_match(0, False) == 0\n"
@@ -328,7 +342,7 @@ def main():
                 data["missing_lines"],
                 data["excluded_lines"] if Path(path).name in {
                     "decorated.py", "match_cases.py", "parenthesized.py", "plain_definitions.py",
-                    "pragmas.py", "subject.py",
+                    "pragmas.py", "subject.py", "type_checks.py",
                 } else [],
             )
             for path, data in json.loads((root / "reference.json").read_text())[

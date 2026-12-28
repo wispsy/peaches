@@ -154,7 +154,8 @@ peaches test tests --coverage-source src --json
 The worker attributes Python line events to executable lines in the
 selected source directory, including unimported files. Continuation lines
 are attributed to their logical statement start. A parenthesized ellipsis
-uses its expression's statement span. Docstrings, ellipsis-only
+uses its expression's statement span. The `if TYPE_CHECKING:` and
+`if typing.TYPE_CHECKING:` suites are excluded by default. Docstrings, ellipsis-only
 function stubs, and CPython 3.14's generated annotation functions are
 excluded. A `# pragma: no cover` comment or a match from the repeatable
 `--coverage-exclude-line` option excludes its logical statement. On a

@@ -107,6 +107,10 @@ def _statement_lines(
     catch_all_cases = []
     definitions = []
     for node in ast.walk(tree):
+        if isinstance(node, ast.If) and source_lines[node.lineno - 1].lstrip().startswith(
+            (b"if TYPE_CHECKING:", b"if typing.TYPE_CHECKING:")
+        ):
+            excluded.add(node.lineno)
         if isinstance(node, ast.match_case) and node.guard is None and _is_catch_all(node.pattern):
             catch_all_cases.append(node)
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
