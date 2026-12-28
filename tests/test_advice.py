@@ -459,6 +459,12 @@ def deferred_only(items):
             return lambda: item
         return make
 
+def deferred_shadow(items):
+    for item in [value for value in items]:
+        def make(item):
+            return lambda: item
+        return make
+
 def global_lookup(items):
     global external
     for external in [value for value in items]:
@@ -467,7 +473,9 @@ def global_lookup(items):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary, "cells.py")
             path.write_text(source, encoding="utf-8")
-            collected, rebound, shadowed, deferred, global_lookup = advise(path).files[0].assessments
+            collected, rebound, shadowed, deferred, deferred_shadow, global_lookup = (
+                advise(path).files[0].assessments
+            )
         cell_read = next(item for item in collected.evidence if item.id == "item-cell-read")
         self.assertEqual(cell_read.span.start.line, 3)
         alias_read = next(item for item in rebound.evidence if item.id == "item-cell-read")
@@ -476,11 +484,13 @@ def global_lookup(items):
             claim.evidence == ("item-cell-read",) and claim.certainty is Certainty.INFERRED
             for claim in rebound.alternatives[0].risks
         ))
-        for assessment in (collected, rebound):
+        deferred_read = next(item for item in deferred.evidence if item.id == "item-cell-read")
+        self.assertEqual(deferred_read.span.start.line, 22)
+        for assessment in (collected, rebound, deferred):
             self.assertTrue({"item-capture", "retention-call", "item-return"}.isdisjoint(
                 item.id for item in assessment.evidence
             ))
-        for assessment in (shadowed, deferred, global_lookup):
+        for assessment in (shadowed, deferred_shadow, global_lookup):
             self.assertNotIn("item-cell-read", {item.id for item in assessment.evidence})
 
         namespace = {}
@@ -496,6 +506,14 @@ def global_lookup(items):
         self.assertEqual(read.__code__.co_freevars, ("alias",))
         self.assertIs(read(), replacement)
         self.assertIsNone(namespace["shadow"]([first], replacement).__closure__)
+        factory = namespace["deferred_only"]([first])
+        reader = factory()
+        self.assertEqual(factory.__code__.co_freevars, ("item",))
+        self.assertIs(factory.__closure__[0], reader.__closure__[0])
+        self.assertIs(reader(), first)
+        shadow_factory = namespace["deferred_shadow"]([first])
+        self.assertIsNone(shadow_factory.__closure__)
+        self.assertIs(shadow_factory(replacement)(), replacement)
         self.assertIsNone(namespace["global_lookup"]([first]).__closure__)
 
     def test_pch201_effect_order_and_exception_timing_against_cpython(self):
