@@ -414,6 +414,18 @@ def _fstring_without_placeholders(context: RuleContext):
             index += 1
 
 
+def _repeated_dictionary_name(context: RuleContext):
+    for node in ast.walk(context.tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        seen = set()
+        for key in node.keys:
+            if isinstance(key, ast.Name):
+                if key.id in seen:
+                    yield Finding(context.span(key), f"Repeated dictionary key `{key.id}`")
+                seen.add(key.id)
+
+
 RUFF_STATEMENT_RULES = (
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
@@ -422,6 +434,7 @@ RUFF_STATEMENT_RULES = (
     Rule("E722", _bare_except, requires={"tree"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
     Rule("F541", _fstring_without_placeholders, requires={"tokens", "tree"}),
+    Rule("F602", _repeated_dictionary_name, requires={"tree"}),
     Rule("F631", _assert_tuple, requires={"tree"}),
     Rule("F632", _literal_identity, requires={"tree"}),
     Rule("F634", _if_tuple, requires={"tree"}),
