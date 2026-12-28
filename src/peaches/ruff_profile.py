@@ -386,6 +386,14 @@ def _literal_identity(context: RuleContext):
                     yield Finding(context.span(node), f"Use `{replacement}` to compare constant literals")
 
 
+def _raise_not_implemented(context: RuleContext):
+    for node in ast.walk(context.tree):
+        if isinstance(node, ast.Raise):
+            exception = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+            if isinstance(exception, ast.Name) and exception.id == "NotImplemented":
+                yield Finding(context.span(exception), "Check whether to raise NotImplementedError")
+
+
 RUFF_STATEMENT_RULES = (
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
@@ -397,6 +405,7 @@ RUFF_STATEMENT_RULES = (
     Rule("F632", _literal_identity, requires={"tree"}),
     Rule("F634", _if_tuple, requires={"tree"}),
     Rule("F842", _unused_annotations, requires={"bindings"}),
+    Rule("F901", _raise_not_implemented, requires={"tree"}),
 )
 
 RUFF_WILDCARD_RULE = Rule("F405", _possibly_from_wildcard_import, requires={"bindings"})

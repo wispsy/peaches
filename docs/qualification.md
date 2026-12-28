@@ -130,8 +130,9 @@ The installed-wheel comparison in `scripts/qualify_line_coverage.py` runs
 the same fixture twice on each of the `unittest` and native workers. The
 complete Peaches reports agree across all four runs. Coverage.py 7.17.2
 matches the executed, missing, and excluded line sets. The fixture covers
-multiline conditionals and decorated definitions, configured exclusions, a
-`pragma: no branch` line, and a line reached only by a joined Python thread.
+multiline conditionals and definitions with and without decorators,
+configured exclusions, a `pragma: no branch` line, and a line reached only by a
+joined Python thread.
 It also checks exclusions for unguarded catch-all cases in `match` statements.
 The case header is excluded when every executable body line is excluded.
 Guarded and refutable patterns and partially excluded bodies retain their
@@ -180,10 +181,11 @@ Ruff's TOML inputs and diagnostics appear separately in the report. Run
 inline suppression, Git ignores, and a Ruff-only RUF200 TOML diagnostic.
 
 Run `python scripts/qualify_ruff_core.py --statements` to compare the
-opt-in E402, E701, E702, E703, E722, E731, F631, F632, F634, and F842 rules with the
+opt-in E402, E701, E702, E703, E722, E731, F631, F632, F634, F842, and F901 rules with the
 same Ruff version. The fixtures cover module import placement, inline compound
 suites, statement separators, lambda assignments, tuple tests, literal identity
-comparisons, unused local annotations, and rule-specific suppressions. Select them
+comparisons, unused local annotations, raises of `NotImplemented`, and
+rule-specific suppressions. Select them
 with `[tool.peaches.lint]` and `select = ["E402", "E701", "E702", "E731"]`.
 The E402 comparison includes module docstrings, dunder assignments,
 and direct imports or aliases used to change `sys.path` and `os.environ`.

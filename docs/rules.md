@@ -184,6 +184,8 @@ tuple.
 Select `F632` to flag identity comparisons with constant literals and
 newly constructed list, set, or dictionary expressions. Use `is` or `is not`
 to test whether a variable is a singleton such as `None`.
+Select `F901` to flag raises of an unqualified `NotImplemented` name or call.
+Use `NotImplementedError` for an unimplemented operation that needs to raise.
 Conditional definitions, dynamic namespaces, and uncertain class lookup
 receive conservative treatment. Reaching definitions, full import redefinition
 coverage, formatting, and the broader Ruff profile remain separate gates.
