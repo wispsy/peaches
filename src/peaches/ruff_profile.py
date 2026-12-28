@@ -360,6 +360,32 @@ def _if_tuple(context: RuleContext):
             yield Finding(context.span(node.test), "If condition tests a tuple literal")
 
 
+def _constant_tuple(node: ast.expr) -> bool:
+    return isinstance(node, ast.Tuple) and all(
+        isinstance(item, ast.Constant) or _constant_tuple(item) for item in node.elts
+    )
+
+
+def _identity_literal(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return node.value is not None and node.value is not Ellipsis and type(node.value) is not bool
+    return isinstance(node, (
+        ast.List, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.DictComp,
+    )) or _constant_tuple(node)
+
+
+def _literal_identity(context: RuleContext):
+    for node in ast.walk(context.tree):
+        if isinstance(node, ast.Compare):
+            operands = (node.left, *node.comparators)
+            for operator, (left, right) in zip(node.ops, pairwise(operands), strict=True):
+                if isinstance(operator, (ast.Is, ast.IsNot)) and (
+                    _identity_literal(left) or _identity_literal(right)
+                ):
+                    replacement = "!=" if isinstance(operator, ast.IsNot) else "=="
+                    yield Finding(context.span(node), f"Use `{replacement}` to compare constant literals")
+
+
 RUFF_STATEMENT_RULES = (
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
@@ -368,6 +394,7 @@ RUFF_STATEMENT_RULES = (
     Rule("E722", _bare_except, requires={"tree"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
     Rule("F631", _assert_tuple, requires={"tree"}),
+    Rule("F632", _literal_identity, requires={"tree"}),
     Rule("F634", _if_tuple, requires={"tree"}),
     Rule("F842", _unused_annotations, requires={"bindings"}),
 )
