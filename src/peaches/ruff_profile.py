@@ -394,6 +394,26 @@ def _raise_not_implemented(context: RuleContext):
                 yield Finding(context.span(exception), "Check whether to raise NotImplementedError")
 
 
+def _fstring_without_placeholders(context: RuleContext):
+    tokens = context.tokens
+    for node in ast.walk(context.tree):
+        if not isinstance(node, ast.JoinedStr) or any(
+            isinstance(value, ast.FormattedValue) for value in node.values
+        ):
+            continue
+        expression = context.span(node)
+        index = bisect_left(tokens, expression.start, key=lambda token: token.span.start)
+        start = None
+        while index < len(tokens) and tokens[index].span.start < expression.end:
+            token = tokens[index]
+            if token.kind == "FSTRING_START":
+                start = token.span.start
+            elif token.kind == "FSTRING_END" and start is not None:
+                yield Finding(Span(start, token.span.end), "F-string has no placeholders")
+                start = None
+            index += 1
+
+
 RUFF_STATEMENT_RULES = (
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
@@ -401,6 +421,7 @@ RUFF_STATEMENT_RULES = (
     Rule("E703", _useless_semicolon, category="style", requires={"tokens"}),
     Rule("E722", _bare_except, requires={"tree"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
+    Rule("F541", _fstring_without_placeholders, requires={"tokens", "tree"}),
     Rule("F631", _assert_tuple, requires={"tree"}),
     Rule("F632", _literal_identity, requires={"tree"}),
     Rule("F634", _if_tuple, requires={"tree"}),

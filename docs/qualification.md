@@ -181,9 +181,9 @@ Ruff's TOML inputs and diagnostics appear separately in the report. Run
 inline suppression, Git ignores, and a Ruff-only RUF200 TOML diagnostic.
 
 Run `python scripts/qualify_ruff_core.py --statements` to compare the
-opt-in E402, E701, E702, E703, E722, E731, F631, F632, F634, F842, and F901 rules with the
+opt-in E402, E701, E702, E703, E722, E731, F541, F631, F632, F634, F842, and F901 rules with the
 same Ruff version. The fixtures cover module import placement, inline compound
-suites, statement separators, lambda assignments, tuple tests, literal identity
+suites, statement separators, lambda assignments, f-strings, tuple tests, literal identity
 comparisons, unused local annotations, raises of `NotImplemented`, and
 rule-specific suppressions. Select them
 with `[tool.peaches.lint]` and `select = ["E402", "E701", "E702", "E731"]`.
