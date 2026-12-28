@@ -417,6 +417,45 @@ def clear(items):
         self.assertIs(namespace["take"]([item])[0], item)
         self.assertEqual(namespace["clear"]([item]), [[]])
 
+    def test_pch201_follows_values_in_fresh_dictionaries_with_distinct_keys(self):
+        source = """\
+def retain(items, output):
+    for item in [value for value in items]:
+        output.append({"key": [item], "kind": 1})
+        return [{"item": item}]
+
+def overwritten(items):
+    for item in [value for value in items]:
+        return {True: item, 1: None}
+
+def unpacked(items, other):
+    for item in [value for value in items]:
+        return {"key": item, **other}
+
+def rebound(items):
+    for item in [value for value in items]:
+        alias = {"key": item}
+        alias["key"] = None
+        return alias
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "dictionaries.py")
+            path.write_text(source, encoding="utf-8")
+            retained, *controls = advise(path).files[0].assessments
+        self.assertIn("retention-call", {item.id for item in retained.evidence})
+        self.assertIn("item-return", {item.id for item in retained.evidence})
+        for control in controls:
+            self.assertNotIn("item-return", {item.id for item in control.evidence})
+
+        namespace = {}
+        exec(compile(source, "dictionaries.py", "exec"), namespace)
+        item, output = object(), []
+        self.assertIs(namespace["retain"]([item], output)[0]["item"], item)
+        self.assertIs(output[0]["key"][0], item)
+        self.assertIsNone(namespace["overwritten"]([item])[True])
+        self.assertIsNone(namespace["unpacked"]([item], {"key": None})["key"])
+        self.assertIsNone(namespace["rebound"]([item])["key"])
+
     def test_pch201_distinguishes_lambda_defaults_from_deferred_reads(self):
         source = """\
 def keep(items, receive):

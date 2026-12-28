@@ -361,6 +361,9 @@ def _loop_item_values(
 def _carries_loop_item(file: SourceContext, node: ast.AST | None, values: set[Span]) -> bool:
     if isinstance(node, (ast.List, ast.Tuple)) and isinstance(node.ctx, ast.Load):
         return any(_carries_loop_item(file, element, values) for element in node.elts)
+    if isinstance(node, ast.Dict) and all(isinstance(key, ast.Constant) for key in node.keys):
+        if len({key.value for key in node.keys}) == len(node.keys):
+            return any(_carries_loop_item(file, value, values) for value in node.values)
     return isinstance(node, (ast.Name, ast.Lambda)) and file.span(node) in values
 
 
