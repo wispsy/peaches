@@ -182,6 +182,40 @@ class LineCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inventories"):
             baseline.coverage.merge(excluded.coverage)
 
+    def test_line_exclusions_extend_to_fully_excluded_catch_all_cases(self):
+        self.subject.write_text(
+            """\
+def choose(value, guard):
+    match value:
+        case 0:
+            return "zero"
+        case [element]:
+            return element  # pragma: no cover
+        case _ if guard:
+            return "guard"  # omit from coverage
+        case (
+            1 | _
+        ):
+            message = "fallback"  # pragma: no cover
+            return message  # omit from coverage
+
+def partial(value):
+    match value:
+        case capture:
+            message = capture  # pragma: no cover
+            return message
+""",
+            encoding="utf-8",
+        )
+        with LineCollector(self.src, exclude_lines=("omit from coverage",)) as collector:
+            choose = runpy.run_path(str(self.subject))["choose"]
+            self.assertEqual(choose(0, False), "zero")
+            self.assertEqual(choose(2, False), "fallback")
+        (file,) = collector.report().files
+        self.assertEqual(file.excluded, (6, 8, 10, 12, 13, 18))
+        self.assertEqual(file.executed, (1, 2, 3, 4, 5, 7, 15))
+        self.assertEqual(file.missing, (16, 17, 19))
+
     def test_joined_threads_are_measured_and_have_a_distinct_scope(self):
         (self.tests / "test_sample.py").write_text(
             "import sys, threading, unittest\nfrom pathlib import Path\n"

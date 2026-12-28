@@ -197,6 +197,21 @@ def main():
         )
         (src / "unimported.py").write_text("unreached = 42\n", encoding="utf-8")
         (src / "excluded.py").write_text("excluded = 3\n", encoding="utf-8")
+        (src / "match_cases.py").write_text(
+            "def choose_match(value, guard):\n"
+            "    match value:\n"
+            "        case 0:\n            return 0\n"
+            "        case [element]:\n            return element  # pragma: no cover\n"
+            "        case _ if guard:\n            return 1  # omit in qualification\n"
+            "        case (\n            1 | _\n        ):\n"
+            "            return 2  # pragma: no cover\n"
+            "def partial(value):\n"
+            "    match value:\n"
+            "        case captured:\n"
+            "            result = captured  # pragma: no cover\n"
+            "            return result\n",
+            encoding="utf-8",
+        )
         (src / "pragmas.py").write_text(
             "def suite(flag):\n"
             "    if (\n        flag  # pragma: no cover\n    ):\n"
@@ -219,9 +234,13 @@ def main():
             "import sys\nimport threading\nfrom pathlib import Path\n"
             "sys.path.insert(0, str(Path(__file__).resolve().parent / 'src'))\n"
             "from subject import choose\n"
+            "from match_cases import choose_match, partial\n"
             "from pragmas import optional, suite, thread_only\n"
             "def exercise():\n"
             "    assert choose(True) == 1\n"
+            "    assert choose_match(0, False) == 0\n"
+            "    assert choose_match(2, False) == 2\n"
+            "    assert partial(3) == 3\n"
             "    assert suite(False) == 2\n"
             "    assert optional(True) == 3\n"
             "    seen = []\n"
@@ -268,7 +287,7 @@ def main():
             Path(path).relative_to("src").as_posix(): (
                 data["executed_lines"],
                 data["missing_lines"],
-                data["excluded_lines"] if path.endswith("/pragmas.py") else [],
+                data["excluded_lines"] if Path(path).name in {"match_cases.py", "pragmas.py"} else [],
             )
             for path, data in json.loads((root / "reference.json").read_text())[
                 "files"
