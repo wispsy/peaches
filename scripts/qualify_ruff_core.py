@@ -128,7 +128,7 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
-_STATEMENT_CODES = ("E402", "E701", "E702", "E703", "E722", "E731", "F631", "F634", "F842")
+_STATEMENT_CODES = ("E402", "E701", "E702", "E703", "E722", "E731", "F631", "F632", "F634", "F842")
 _STATEMENTS = {
     "module_import_placement": (
         '"""A module docstring."""\n__version__ = "1.0"\n'
@@ -212,6 +212,28 @@ _STATEMENTS = {
         '# ruff: noqa: F634\n'
         'if (False,):\n    assert (False,)  # noqa: F631\n'
         'assert (  # noqa: F631\n    False,\n)\n',
+        set(),
+    ),
+    "literal_identity": (
+        'résultat = "é" is value\n'
+        'value is not b"bytes"\nvalue is 1.5\n1j is value\n'
+        'None is [other]\nvalue is {*items}\nvalue is {**mapping}\n'
+        'value is [entry for entry in items]\nvalue is {entry for entry in items}\n'
+        'value is {entry: None for entry in items}\n'
+        'value is (None, (1, ...))\nvalue is ()\n'
+        '1 is value is not 2 == 3 is 4\n',
+        {"F632"},
+    ),
+    "literal_identity_boundaries": (
+        'value is None\nvalue is True\nvalue is False\nvalue is ...\n'
+        'value is sentinel\nvalue is -1\nvalue is (1, sentinel)\n'
+        'value is ([1],)\nvalue is (*items,)\nvalue is f"text"\n'
+        'value is (entry for entry in items)\nvalue == []\n',
+        set(),
+    ),
+    "literal_identity_suppressions": (
+        'result = value is 1 is not 2  # noqa: F632\n'
+        'if value is None:\n    other = value is []  # noqa\n',
         set(),
     ),
     "unused_annotations": (

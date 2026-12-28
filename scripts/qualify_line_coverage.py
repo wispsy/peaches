@@ -197,6 +197,18 @@ def main():
         )
         (src / "unimported.py").write_text("unreached = 42\n", encoding="utf-8")
         (src / "excluded.py").write_text("excluded = 3\n", encoding="utf-8")
+        (src / "decorated.py").write_text(
+            "def identity(decorated):\n    return decorated\n"
+            "@(\n    identity\n)\n@identity\n"
+            "def omitted(\n    value,\n):  # pragma: no cover\n"
+            "    # Entire definition is excluded.\n    return value\n"
+            "@identity  # omit in qualification\n"
+            "# The next decorator spans multiple lines.\n"
+            "@(\n    identity\n)\n"
+            "class Hidden:\n    def method(self):\n        return 2\n"
+            "@identity\ndef visible():\n    return 3\n",
+            encoding="utf-8",
+        )
         (src / "match_cases.py").write_text(
             "def choose_match(value, guard):\n"
             "    match value:\n"
@@ -234,10 +246,12 @@ def main():
             "import sys\nimport threading\nfrom pathlib import Path\n"
             "sys.path.insert(0, str(Path(__file__).resolve().parent / 'src'))\n"
             "from subject import choose\n"
+            "from decorated import visible\n"
             "from match_cases import choose_match, partial\n"
             "from pragmas import optional, suite, thread_only\n"
             "def exercise():\n"
             "    assert choose(True) == 1\n"
+            "    assert visible() == 3\n"
             "    assert choose_match(0, False) == 0\n"
             "    assert choose_match(2, False) == 2\n"
             "    assert partial(3) == 3\n"
@@ -287,7 +301,9 @@ def main():
             Path(path).relative_to("src").as_posix(): (
                 data["executed_lines"],
                 data["missing_lines"],
-                data["excluded_lines"] if Path(path).name in {"match_cases.py", "pragmas.py"} else [],
+                data["excluded_lines"] if Path(path).name in {
+                    "decorated.py", "match_cases.py", "pragmas.py",
+                } else [],
             )
             for path, data in json.loads((root / "reference.json").read_text())[
                 "files"
