@@ -216,6 +216,44 @@ def partial(value):
         self.assertEqual(file.executed, (1, 2, 3, 4, 5, 7, 15))
         self.assertEqual(file.missing, (16, 17, 19))
 
+    def test_multiline_decorator_exclusions_omit_complete_definitions(self):
+        self.subject.write_text(
+            """\
+def identity(decorated):
+    return decorated
+
+@(
+    identity
+)
+@identity
+def skip(
+    value,
+):  # pragma: no cover
+    # Omit this physical line too.
+    return value
+
+@identity  # omit this definition
+# The second decorator begins on the following line.
+@(
+    identity
+)
+class Hidden:
+    def method(self):
+        return 2
+
+@identity
+def visible():
+    return 3
+""",
+            encoding="utf-8",
+        )
+        with LineCollector(self.src, exclude_lines=("omit this definition",)) as collector:
+            self.assertEqual(runpy.run_path(str(self.subject))["visible"](), 3)
+        (file,) = collector.report().files
+        self.assertEqual(file.excluded, (*range(5, 13), *range(14, 22)))
+        self.assertEqual(file.executable, (1, 2, 23, 24, 25))
+        self.assertEqual(file.executed, file.executable)
+
     def test_joined_threads_are_measured_and_have_a_distinct_scope(self):
         (self.tests / "test_sample.py").write_text(
             "import sys, threading, unittest\nfrom pathlib import Path\n"

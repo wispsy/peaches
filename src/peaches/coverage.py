@@ -104,14 +104,15 @@ def _statement_lines(
     }
     docstrings = set()
     catch_all_cases = []
+    decorated_definitions = []
     for node in ast.walk(tree):
         if isinstance(node, ast.match_case) and node.guard is None and _is_catch_all(node.pattern):
             catch_all_cases.append(node)
-        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            decorators = {decorator.lineno for decorator in node.decorator_list}
-            header = decorators | {node.lineno}
-            if header & excluded:
-                excluded.update(header)
+        if (
+            isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.decorator_list
+        ):
+            decorated_definitions.append(node)
         if (
             isinstance(
                 node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
@@ -139,18 +140,23 @@ def _statement_lines(
             excluded.add(line)
         elif line in excluded:
             suite_depth = depth
+    for definition in decorated_definitions:
+        first_decorator = definition.decorator_list[0].lineno
+        if not excluded.isdisjoint(range(first_decorator, definition.lineno + 1)):
+            excluded.update(range(first_decorator, definition.end_lineno + 1))
+
     logical = sorted(
         {starts.get(line, line) for line in _executable_lines(code)} - docstrings - placeholders
     )
-    excluded_case_headers = set()
+    # Reports retain physical exclusion lines while totals use statement starts.
+    excluded_logical = {starts.get(line, line) for line in excluded}
     for case in catch_all_cases:
         first = bisect_left(logical, case.body[0].lineno)
         last = bisect_right(logical, case.body[-1].end_lineno)
-        if first < last and all(line in excluded for line in logical[first:last]):
+        if first < last and all(line in excluded_logical for line in logical[first:last]):
             pattern = case.pattern
             excluded.update(range(pattern.lineno, pattern.end_lineno + 1))
-            excluded_case_headers.add(starts.get(pattern.lineno, pattern.lineno))
-    excluded_logical = excluded | excluded_case_headers
+            excluded_logical.add(starts.get(pattern.lineno, pattern.lineno))
     executable = tuple(line for line in logical if line not in excluded_logical)
     return executable, starts, tuple(sorted(excluded))
 
