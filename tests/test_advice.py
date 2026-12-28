@@ -86,8 +86,12 @@ def collect(values):
         details = {item.id: item for item in first.evidence}
         self.assertEqual(
             set(details),
-            {"list", "loop", "raise", "producer-call", "consumer-call", "shared-name", "retention-call"},
+            {
+                "list", "loop", "raise", "producer-call", "consumer-call", "shared-name",
+                "retention-call", "item-cell-read",
+            },
         )
+        self.assertEqual(details["item-cell-read"].span.start.line, 6)
         self.assertIn("if the exception propagates", details["raise"].statement)
         self.assertEqual(details["retention-call"].span.start.line, 8)
         self.assertEqual(details["consumer-call"].span.start.line, 8)
@@ -428,6 +432,71 @@ def ambiguous(items, replace):
         self.assertIsNone(namespace["late"]([item])())
         self.assertIsNone(namespace["replace"]([item])())
         self.assertIsNone(namespace["ambiguous"]([item], True)())
+
+    def test_pch201_links_deferred_reads_to_loop_item_cells(self):
+        source = """\
+def collect(items, callbacks):
+    for item in [value for value in items]:
+        callbacks.append(lambda: item)
+
+def rebound(items, replacement):
+    for item in [value for value in items]:
+        alias = (item,)
+        def read():
+            return alias
+        alias = replacement
+        return read
+
+def shadow(items, replacement):
+    for item in [value for value in items]:
+        def read(item):
+            return item
+        return read
+
+def deferred_only(items):
+    for item in [value for value in items]:
+        def make():
+            return lambda: item
+        return make
+
+def global_lookup(items):
+    global external
+    for external in [value for value in items]:
+        return lambda: external
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "cells.py")
+            path.write_text(source, encoding="utf-8")
+            collected, rebound, shadowed, deferred, global_lookup = advise(path).files[0].assessments
+        cell_read = next(item for item in collected.evidence if item.id == "item-cell-read")
+        self.assertEqual(cell_read.span.start.line, 3)
+        alias_read = next(item for item in rebound.evidence if item.id == "item-cell-read")
+        self.assertEqual(alias_read.span.start.line, 9)
+        self.assertTrue(any(
+            claim.evidence == ("item-cell-read",) and claim.certainty is Certainty.INFERRED
+            for claim in rebound.alternatives[0].risks
+        ))
+        for assessment in (collected, rebound):
+            self.assertTrue({"item-capture", "retention-call", "item-return"}.isdisjoint(
+                item.id for item in assessment.evidence
+            ))
+        for assessment in (shadowed, deferred, global_lookup):
+            self.assertNotIn("item-cell-read", {item.id for item in assessment.evidence})
+
+        namespace = {}
+        exec(compile(source, "cells.py", "exec"), namespace)
+        first, last, replacement = object(), object(), object()
+        callbacks = []
+        namespace["collect"]([first, last], callbacks)
+        self.assertEqual(len(callbacks), 2)
+        self.assertEqual(callbacks[0].__code__.co_freevars, ("item",))
+        self.assertIs(callbacks[0].__closure__[0], callbacks[1].__closure__[0])
+        self.assertTrue(all(callback() is last for callback in callbacks))
+        read = namespace["rebound"]([first], replacement)
+        self.assertEqual(read.__code__.co_freevars, ("alias",))
+        self.assertIs(read(), replacement)
+        self.assertIsNone(namespace["shadow"]([first], replacement).__closure__)
+        self.assertIsNone(namespace["global_lookup"]([first]).__closure__)
 
     def test_pch201_effect_order_and_exception_timing_against_cpython(self):
         eager_source = """\

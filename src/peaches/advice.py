@@ -362,6 +362,33 @@ def _carries_loop_item(file: SourceContext, node: ast.AST | None, values: set[Sp
     return isinstance(node, (ast.Name, ast.Tuple, ast.Lambda)) and file.span(node) in values
 
 
+def _item_cell_read(
+    file: SourceContext, body: Sequence[tuple[ast.AST, bool]], references: dict,
+    item_values: set[Span],
+) -> Evidence | None:
+    cells = {
+        binding for span in item_values
+        if (binding := references.get(span)) is not None and binding[0] != 0
+    }
+    if not cells:
+        return None
+    for closure, _ in body:
+        if not isinstance(closure, (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        suite = (closure.body,) if isinstance(closure, ast.Lambda) else closure.body
+        for statement in suite:
+            for node, _ in _body_nodes(statement):
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                    span = file.span(node)
+                    if references.get(span) in cells:
+                        return Evidence(
+                            "item-cell-read",
+                            f"This closure reads the cell for {node.id!r}, which can hold a produced item.",
+                            span,
+                        )
+    return None
+
+
 def _loop_evidence(
     file: SourceContext, loop: ast.For, comprehension: ast.ListComp, references: dict,
     reaching: dict[Span, BindingAvailability],
@@ -472,6 +499,8 @@ def _loop_evidence(
 
     if isinstance(loop.target, ast.Name):
         item_values = _loop_item_values(file, loop.target, body, reaching)
+        if (cell_read := _item_cell_read(file, body, references, item_values)) is not None:
+            yield cell_read
         captures = set()
         for node, _ in body:
             if not isinstance(node, ast.Lambda):
@@ -596,6 +625,11 @@ def _eager_loop(
         generator_risks.append(Claim(
             "The lambda's default can keep the produced item alive after the iteration ends.",
             Certainty.INFERRED, ("item-capture",),
+        ))
+    if "item-cell-read" in evidence_ids:
+        generator_risks.append(Claim(
+            "A later assignment to the cell can change what the closure reads.",
+            Certainty.INFERRED, ("item-cell-read",),
         ))
     if "producer-call" in evidence_ids:
         consumer_site = "consumer-call" if "consumer-call" in evidence_ids else "loop"

@@ -120,9 +120,10 @@ bindings against CPython's symbol tables.
   direct call arguments, returns, and yields. CPython fixtures check object
   identity alongside the advice evidence. Lambda defaults can capture an item
   when a function is created, including in a directly passed or returned lambda.
-  Mutable containers, late-bound closure cells, and the behavior of callees
-  remain open. Evaluate a shared node index when repeated traversals show a
-  measurable cost.
+  Deferred reads in directly nested functions and lambdas can identify a
+  late-bound cell assigned from a produced item. The value at invocation,
+  mutable containers, and callee behavior remain open. Evaluate a shared node
+  index when repeated traversals show a measurable cost.
 - [PEACH-38](https://github.com/wispsy/peaches/issues/63) introduces the 0.5
   `unittest` backend. Establish discovery, filtering, process lifecycle,
   worker events, and structured reporting so `peaches test tests/` can run
