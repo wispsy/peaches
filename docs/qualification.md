@@ -129,8 +129,8 @@ for deferred annotation bytecode and inline ellipsis stubs.
 The installed-wheel comparison in `scripts/qualify_line_coverage.py` runs
 the same fixture twice on each of the `unittest` and native workers. The
 complete Peaches reports agree across all four runs. Coverage.py 7.17.2
-matches the executed, missing, and excluded line sets. The fixture covers exclusions on a
-multiline conditional and a decorated method, a configured exclusion, a
+matches the executed, missing, and excluded line sets. The fixture covers
+multiline conditionals and decorated definitions, configured exclusions, a
 `pragma: no branch` line, and a line reached only by a joined Python thread.
 It also checks exclusions for unguarded catch-all cases in `match` statements.
 The case header is excluded when every executable body line is excluded.
