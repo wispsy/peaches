@@ -97,7 +97,7 @@ def _statement_lines(
         source, str(path), "exec", flags=ast.PyCF_ONLY_AST, dont_inherit=True
     )
     code = compile(tree, str(path), "exec", dont_inherit=True)
-    placeholders = {
+    bare_ellipses = {
         lineno
         for lineno, text in enumerate(source.splitlines(), 1)
         if text.split(b"#", 1)[0].strip() == b"..."
@@ -118,17 +118,10 @@ def _statement_lines(
         ):
             docstrings.add(node.body[0].lineno)
         if (
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and len(node.body) == 1
-            and isinstance(node.body[0], ast.Expr)
-            and isinstance(node.body[0].value, ast.Constant)
-            and node.body[0].value.value is Ellipsis
+            isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+            and node.value.value is Ellipsis and node.lineno in bare_ellipses
         ):
-            placeholders.add(node.lineno)
-            placeholders.update(
-                starts.get(decorator.lineno, decorator.lineno)
-                for decorator in node.decorator_list
-            )
+            excluded.add(node.lineno)
     suite_depth = None
     for line, depth in statements:
         if suite_depth is not None and depth <= suite_depth:
@@ -141,11 +134,18 @@ def _statement_lines(
         first_line = (
             definition.decorator_list[0].lineno if definition.decorator_list else definition.lineno
         )
-        if not excluded.isdisjoint(range(first_line, definition.lineno + 1)):
+        is_stub = (
+            isinstance(definition, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and len(definition.body) == 1
+            and isinstance(body := definition.body[0], ast.Expr)
+            and isinstance(body.value, ast.Constant)
+            and body.value.value is Ellipsis
+        )
+        if is_stub or not excluded.isdisjoint(range(first_line, definition.lineno + 1)):
             excluded.update(range(first_line, definition.end_lineno + 1))
 
     logical = sorted(
-        {starts.get(line, line) for line in _executable_lines(code)} - docstrings - placeholders
+        {starts.get(line, line) for line in _executable_lines(code)} - docstrings
     )
     # Reports retain physical exclusion lines while totals use statement starts.
     excluded_logical = {starts.get(line, line) for line in excluded}

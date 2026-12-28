@@ -133,6 +133,8 @@ matches the executed, missing, and excluded line sets. The fixture covers
 multiline conditionals and definitions with and without decorators,
 configured exclusions, a `pragma: no branch` line, and a line reached only by a
 joined Python thread.
+Function stubs whose entire body is an ellipsis appear in excluded-line
+reports, including the definition and decorator ranges.
 It also checks exclusions for unguarded catch-all cases in `match` statements.
 The case header is excluded when every executable body line is excluded.
 Guarded and refutable patterns and partially excluded bodies retain their
