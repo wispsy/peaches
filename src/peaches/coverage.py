@@ -104,15 +104,12 @@ def _statement_lines(
     }
     docstrings = set()
     catch_all_cases = []
-    decorated_definitions = []
+    definitions = []
     for node in ast.walk(tree):
         if isinstance(node, ast.match_case) and node.guard is None and _is_catch_all(node.pattern):
             catch_all_cases.append(node)
-        if (
-            isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.decorator_list
-        ):
-            decorated_definitions.append(node)
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            definitions.append(node)
         if (
             isinstance(
                 node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
@@ -140,10 +137,12 @@ def _statement_lines(
             excluded.add(line)
         elif line in excluded:
             suite_depth = depth
-    for definition in decorated_definitions:
-        first_decorator = definition.decorator_list[0].lineno
-        if not excluded.isdisjoint(range(first_decorator, definition.lineno + 1)):
-            excluded.update(range(first_decorator, definition.end_lineno + 1))
+    for definition in definitions:
+        first_line = (
+            definition.decorator_list[0].lineno if definition.decorator_list else definition.lineno
+        )
+        if not excluded.isdisjoint(range(first_line, definition.lineno + 1)):
+            excluded.update(range(first_line, definition.end_lineno + 1))
 
     logical = sorted(
         {starts.get(line, line) for line in _executable_lines(code)} - docstrings - placeholders
