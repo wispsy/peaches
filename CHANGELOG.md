@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0
+
+- Follow direct function-local aliases of comprehension loop items in PCH201.
+  Report possible retention through stores and call arguments, and identify
+  direct returns and yields of produced items.
+
 ## 0.17.0
 
 - Track assignment-expression bindings through short-circuit match guards,
