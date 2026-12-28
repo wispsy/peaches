@@ -197,6 +197,12 @@ def main():
             encoding="utf-8",
         )
         (src / "unimported.py").write_text("unreached = 42\n", encoding="utf-8")
+        (src / "parenthesized.py").write_text(
+            "def single_line():\n    (...)\n"
+            "def multi_line():\n    (\n        ...\n    )\n"
+            "def inline(): (...)\n",
+            encoding="utf-8",
+        )
         (src / "excluded.py").write_text("excluded = 3\n", encoding="utf-8")
         (src / "plain_definitions.py").write_text(
             "async def hidden(\n    value,  # pragma: no cover\n):\n"
@@ -262,12 +268,14 @@ def main():
             "sys.path.insert(0, str(Path(__file__).resolve().parent / 'src'))\n"
             "from subject import choose\n"
             "from decorated import visible\n"
+            "from parenthesized import single_line, multi_line, inline\n"
             "from plain_definitions import plain_visible\n"
             "from match_cases import choose_match, partial\n"
             "from pragmas import optional, suite, thread_only\n"
             "def exercise():\n"
             "    assert choose(True) == 1\n"
             "    assert visible() == 3\n"
+            "    assert single_line() is multi_line() is inline() is None\n"
             "    assert plain_visible(False) == 4\n"
             "    assert choose_match(0, False) == 0\n"
             "    assert choose_match(2, False) == 2\n"
@@ -319,7 +327,8 @@ def main():
                 data["executed_lines"],
                 data["missing_lines"],
                 data["excluded_lines"] if Path(path).name in {
-                    "decorated.py", "match_cases.py", "plain_definitions.py", "pragmas.py", "subject.py",
+                    "decorated.py", "match_cases.py", "parenthesized.py", "plain_definitions.py",
+                    "pragmas.py", "subject.py",
                 } else [],
             )
             for path, data in json.loads((root / "reference.json").read_text())[
