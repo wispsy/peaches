@@ -69,6 +69,30 @@ class ProjectTomlTests(unittest.TestCase):
         self.assertEqual(diagnostic["code"], "RUF200")
         self.assertEqual(diagnostic["span"]["start"], {"line": 2, "byte_column": 8, "byte_offset": 17})
 
+    def test_isolation_keeps_the_root_project_as_a_lint_input(self):
+        root_project = self.root / "pyproject.toml"
+        member_project = self.root / "packages" / "build" / "pyproject.toml"
+        member_project.parent.mkdir(parents=True)
+        root_project.write_text("[bad", encoding="utf-8")
+        member_project.write_text("[tool.example]\n", encoding="utf-8")
+        command = [sys.executable, "-I", "-m", "peaches", "lint", "--rule", "RUF200", "--json"]
+        paths = [root_project.name, member_project.relative_to(self.root).as_posix()]
+        options = {"cwd": self.root, "capture_output": True, "timeout": 30}
+        active = subprocess.run([*command, *paths], **options)
+        self.assertEqual(active.returncode, 2)
+        self.assertFalse(active.stdout)
+        self.assertTrue(active.stderr)
+        isolated = subprocess.run([*command, "--isolated", *paths], **options)
+        self.assertEqual(isolated.returncode, 1, isolated.stderr)
+        self.assertFalse(isolated.stderr)
+        files = {item["path"]: item["diagnostics"] for item in json.loads(isolated.stdout)["files"]}
+        self.assertEqual(files.keys(), set(paths))
+        self.assertEqual([item["code"] for item in files[root_project.name]], ["RUF200"])
+        self.assertFalse(files[paths[1]])
+        conflict = subprocess.run([*command, "--isolated", "--config", str(self.config), *paths], **options)
+        self.assertEqual(conflict.returncode, 2)
+        self.assertFalse(conflict.stdout)
+
     def lint_metadata(self, source):
         path = self.root / "pyproject.toml"
         path.write_text(source, encoding="utf-8")

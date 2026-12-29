@@ -111,18 +111,6 @@ def _redefined_unused(context: RuleContext):
         sites = binding.declarations
         if len(sites) < 2 or binding.name in index.uncertain_names:
             continue
-        first = sites[0]
-        if first.kind == "import" and _unused(index, binding) and all(
-            site.kind == "import"
-            and site.imported_name == first.imported_name
-            and not (site.explicit_export or site.conditional)
-            for site in sites
-        ):
-            for site in sites[1:]:
-                yield Finding(
-                    site.span, f"Redefinition of unused import {binding.name!r}"
-                )
-            continue
         positions = reads[binding.scope, binding.name]
         for previous, current in pairwise(sites):
             if (
@@ -131,8 +119,14 @@ def _redefined_unused(context: RuleContext):
                 or previous.conditional
                 or current.conditional
                 or previous.decorated
+                or previous.explicit_export
+                or current.explicit_export
                 or not (
-                    previous.kind in _DEFINITIONS and current.simple_assignment
+                    previous.kind == "import" and (
+                        current.simple_assignment or current.kind in _DEFINITIONS
+                        or current.kind == "import" and current.imported_name == previous.imported_name
+                    )
+                    or previous.kind in _DEFINITIONS and current.simple_assignment
                     or current.kind in _DEFINITIONS
                     and previous.kind in _REPLACED_BY_DEFINITION
                 )

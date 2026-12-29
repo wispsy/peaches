@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "reference": "ruff 0.17.6",
+  "target": "3.12",
+  "rules": {
+    "F401": {
+      "defects": [
+        "unused_import"
+      ],
+      "passing": [
+        "defined_names"
+      ],
+      "scope": "A direct unused import is reported and a normal read counts as use.",
+      "boundary": "Namespace inspection may observe any import. Conditional imports and unresolved annotation names are treated conservatively.",
+      "differences": [
+        "dynamic_namespace"
+      ]
+    },
+    "F403": {
+      "defects": [
+        "wildcard_scope"
+      ],
+      "passing": [
+        "defined_names"
+      ],
+      "scope": "A module-level wildcard import is reported.",
+      "boundary": "Compiler-rejected nested wildcard imports have separate F406 evidence.",
+      "differences": []
+    },
+    "F405": {
+      "defects": [
+        "wildcard_scope"
+      ],
+      "passing": [
+        "defined_names"
+      ],
+      "scope": "Unknown reads following an unconditional module wildcard import are reported.",
+      "boundary": "Conditional wildcard imports and dynamically inspected namespaces are outside this scope.",
+      "differences": []
+    },
+    "F811": {
+      "defects": [
+        "used_replacement"
+      ],
+      "passing": [
+        "assignment_reads_import"
+      ],
+      "scope": "An adjacent duplicate import or assignment replacing an unread import is reported.",
+      "boundary": "Distinct imported paths sharing one alias, conditional declarations and comprehension targets remain outside this slice.",
+      "differences": []
+    },
+    "F821": {
+      "defects": [
+        "undefined_name"
+      ],
+      "passing": [
+        "nonlocal_and_late_module_read"
+      ],
+      "scope": "Unknown module names are reported, while deferred reads of a module binding and nonlocal links resolve.",
+      "boundary": "Wildcard imports and namespace mutation can prevent a finding.",
+      "differences": []
+    },
+    "F822": {
+      "defects": [
+        "undefined_export"
+      ],
+      "passing": [
+        "defined_export"
+      ],
+      "scope": "A single literal __all__ list referencing a missing name is reported.",
+      "boundary": "Computed exports and dynamic module attributes are outside this scope.",
+      "differences": []
+    },
+    "F823": {
+      "defects": [
+        "local_read_before_binding"
+      ],
+      "passing": [
+        "local_read_after_binding"
+      ],
+      "scope": "A local read of a name with an earlier module binding is reported before local assignment.",
+      "boundary": "The fixture does not establish parity for complex control flow and enclosing function bindings.",
+      "differences": []
+    },
+    "F841": {
+      "defects": [
+        "unused_local"
+      ],
+      "passing": [
+        "local_read_after_binding"
+      ],
+      "scope": "An unused single direct assignment in a function is reported.",
+      "boundary": "Conditional and multiply assigned bindings are outside this scope.",
+      "differences": []
+    },
+    "F842": {
+      "defects": [
+        "unused_local_annotation"
+      ],
+      "passing": [
+        "used_annotation"
+      ],
+      "scope": "An unused local annotation is reported. A read of a later assigned value satisfies use.",
+      "boundary": "The evidence is limited to straightforward local declarations.",
+      "differences": []
+    }
+  }
+}

@@ -8,6 +8,48 @@ import tempfile
 from pathlib import Path
 
 _CODES = ("F401", "F403", "F811", "F821", "F822", "F823", "F841", "W291")
+_BINDING_CODES = ("F401", "F403", "F405", "F811", "F821", "F822", "F823", "F841", "F842")
+_BINDINGS = {
+    "used_replacement": ("import json\nimport json\nprint(json)\n", {"F811"}),
+    "read_between_replacements": (
+        "import json\nimport json\nprint(json)\nimport json\n", {"F811"},
+    ),
+    "assignment_replaces_import": ("import json\njson = 1\nprint(json)\n", {"F811"}),
+    "assignment_reads_import": ("import json\njson = json.dumps(1)\nprint(json)\n", set()),
+    "conditional_alternatives": (
+        "try:\n    import fast_json as json\nexcept ImportError:\n    import json\nprint(json)\n",
+        set(),
+    ),
+    "nonlocal_and_late_module_read": (
+        "def outer():\n    name = 1\n    def inner():\n        nonlocal name\n"
+        "        return name, later\n    return inner\nlater = 1\n",
+        set(),
+    ),
+    "unused_local_annotation": ("def example():\n    missing: int\n    return 1\n", {"F842"}),
+    "stub_exports.pyi": (
+        "from pathlib import Path as Path\nfrom typing import Any\n"
+        "def function(path: Path) -> Any: ...\n",
+        set(),
+    ),
+    "suppressed_replacement": ("import json\nimport json  # noqa: F811\nprint(json)\n", set()),
+    "dynamic_namespace": ("import os\nprint(globals())\n", {"F401"}),
+    "unused_import": ("import json\n", {"F401"}),
+    "defined_names": ("from sample import present\nprint(present)\n", set()),
+    "undefined_name": ("print(missing)\n", {"F821"}),
+    "undefined_export": ("__all__ = ['missing']\n", {"F822"}),
+    "defined_export": ("name = 1\n__all__ = ['name']\n", set()),
+    "local_read_before_binding": (
+        "name = 1\ndef sample():\n    print(name)\n    name = 2\n    return name\n", {"F823"},
+    ),
+    "local_read_after_binding": ("def sample():\n    name = 2\n    return name\n", set()),
+    "unused_local": ("def sample():\n    unused = 1\n    return 2\n", {"F841"}),
+    "used_annotation": ("def sample():\n    name: int\n    name = 2\n    return name\n", set()),
+    "wildcard_scope": ("from sample import *\nprint(maybe)\n", {"F403", "F405"}),
+}
+# Dynamic namespace inspection could use any import. Peaches deliberately
+# declines to diagnose an unused import in this case.
+_BINDING_DIFFERENCES = {"dynamic_namespace": {("F401", 1, 8)}}
+
 _WILDCARD = {
     "wildcard_reference": (
         "print(before)\nfrom sample import *\nknown = 3\n"
@@ -635,6 +677,38 @@ def qualify_discovery(ruff):
         print("Ruff discovery matched recursive, explicit, and forced selections")
 
 
+def binding_evidence(path: Path, codes: list[str]) -> dict:
+    """Validate that admission requests cite measured binding behavior."""
+    ledger = json.loads(path.read_bytes())
+    if ledger.get("schema") != 1 or ledger.get("reference") != "ruff 0.17.6":
+        raise ValueError("Expected the schema-1 evidence ledger with Ruff 0.17.6")
+    records = ledger["rules"]
+    if not codes or len(set(codes)) != len(codes):
+        raise ValueError("Expected at least one distinct rule for admission")
+    for code in codes:
+        if code not in _BINDING_CODES or code not in records:
+            raise ValueError(f"No binding evidence for {code}")
+        record = records[code]
+        for field, defective in (("defects", True), ("passing", False)):
+            fixtures = record.get(field)
+            if not isinstance(fixtures, list) or not fixtures:
+                raise ValueError(f"{code}: missing {field} fixtures")
+            for fixture in fixtures:
+                if fixture not in _BINDINGS or (code in _BINDINGS[fixture][1]) != defective:
+                    raise ValueError(f"{code}: invalid {field} fixture {fixture!r}")
+                if any(item[0] == code for item in _BINDING_DIFFERENCES.get(fixture, ())):
+                    raise ValueError(f"{code}: intentional difference cannot serve as a parity fixture")
+        observed_differences = {
+            fixture for fixture, items in _BINDING_DIFFERENCES.items() if any(item[0] == code for item in items)
+        }
+        if set(record["differences"]) != observed_differences:
+            raise ValueError(f"{code}: undocumented measured differences")
+        for field in ("scope", "boundary"):
+            if not isinstance(record.get(field), str) or not record[field].strip():
+                raise ValueError(f"{code}: missing {field}")
+    return {**ledger, "rules": {code: records[code] for code in sorted(codes)}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ruff", default="ruff")
@@ -645,14 +719,33 @@ def main():
     mode.add_argument("--statement-boundaries", action="store_true", help="Compare compiler-invalid statements")
     mode.add_argument("--formats", action="store_true", help="Compare literal format strings")
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
+    mode.add_argument("--bindings", action="store_true", help="Compare binding boundaries")
+    parser.add_argument("--admit", action="append", metavar="CODE", help="Require bounded binding evidence for a rule")
+    parser.add_argument(
+        "--ledger", type=Path,
+        default=Path(__file__).resolve().parents[1] / "docs" / "core-v2-binding-evidence.json",
+    )
     args = parser.parse_args()
+    evidence = None
+    if args.admit:
+        if not args.bindings:
+            parser.error("--admit requires --bindings")
+        try:
+            evidence = binding_evidence(args.ledger, args.admit)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            parser.error(str(error))
+        if subprocess.check_output([args.ruff, "--version"], text=True).strip() != evidence["reference"]:
+            parser.error(f"Expected {evidence['reference']}")
     if args.discovery:
         qualify_discovery(args.ruff)
         return
+    results = {}
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         if args.wildcard:
             codes, fixtures = ("F405",), _WILDCARD
+        elif args.bindings:
+            codes, fixtures = _BINDING_CODES, _BINDINGS
         elif args.statement_boundaries:
             codes, fixtures = _STATEMENT_BOUNDARY_CODES, _STATEMENT_BOUNDARIES
         elif args.formats:
@@ -663,13 +756,13 @@ def main():
             codes, fixtures = (_STATEMENT_CODES, _STATEMENTS) if args.statements else (_CODES, _FIXTURES)
         settings = (
             f"select = {json.dumps(codes)}"
-            if any((args.statements, args.wildcard, args.imports, args.formats, args.statement_boundaries)) else 'profile = "wispsy-core-v1"'
+            if any((args.statements, args.wildcard, args.imports, args.formats, args.statement_boundaries, args.bindings)) else 'profile = "wispsy-core-v1"'
         )
         (root / "pyproject.toml").write_text(f"[tool.peaches.lint]\n{settings}\n", encoding="utf-8")
         for name, fixture in fixtures.items():
             source, expected_codes, *compiler_error = fixture
             expect_compiler_error = bool(compiler_error and compiler_error[0])
-            path = root / f"{name}.py"
+            path = root / (name if name.endswith(".pyi") else f"{name}.py")
             path.write_bytes(source.encode("utf-8"))
             ruff_status, reference = _run(
                 [
@@ -728,15 +821,31 @@ def main():
                 )
                 code = "W291" if item["code"] == "PCH001" else item["code"]
                 actual.append((code, row, column))
+            difference = _BINDING_DIFFERENCES.get(name, set())
+            compared = [item for item in expected if item not in difference]
             if (
-                sorted(actual) != expected
-                or peach_status != (1 if expect_compiler_error else ruff_status)
+                sorted(actual) != compared
+                or not difference.issubset(expected)
+                or peach_status != int(expect_compiler_error or bool(compared))
+                or ruff_status != int(bool(expected))
                 or {code for code, _, _ in expected} != expected_codes
             ):
                 raise SystemExit(
                     f"{name}: Ruff {expected} ({ruff_status}), Peaches {actual} ({peach_status})"
                 )
-            print(f"{name}: matched {len(expected)} diagnostics, status {ruff_status}")
+            results[name] = {
+                "ruff": expected, "peaches": sorted(actual),
+                "ruff_exit": ruff_status, "peaches_exit": peach_status,
+            }
+            if evidence is not None:
+                continue
+            if difference:
+                print(f"{name}: documented differences {sorted(difference)}, exits {ruff_status}/{peach_status}")
+            else:
+                print(f"{name}: matched {len(expected)} diagnostics, status {ruff_status}")
+
+    if evidence is not None:
+        print(json.dumps({**evidence, "results": results}, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

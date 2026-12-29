@@ -1,10 +1,12 @@
 """Compare installed Peaches with Evok's root Ruff policy."""
 
 import argparse
+import io
 import json
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -309,17 +311,65 @@ def metadata_controls(ruff):
     return {"reference": RUFF_VERSION, "fixtures": results}
 
 
+def project_inputs(checkout):
+    """Check both Evok projects and inject syntax defects into the committed tree."""
+    projects = ("pyproject.toml", "packages/evok-build/pyproject.toml")
+    python_paths = ("src", "packages/evok-build/src", "tests")
+    checkout = checkout.resolve()
+    revision = run(["git", "rev-parse", "HEAD"], checkout).strip()
+    archive = subprocess.check_output(["git", "archive", revision], cwd=checkout, timeout=30)
+    command = [sys.executable, "-I", "-m", "peaches", "lint", "--rule", "RUF200", "--json"]
+
+    with tempfile.TemporaryDirectory(prefix="peaches-evok-projects-") as directory:
+        root = Path(directory)
+        with tarfile.open(fileobj=io.BytesIO(archive)) as snapshot:
+            snapshot.extractall(root, filter="data")
+
+        def verify(expected=()):
+            report = json.loads(run([
+                *command, "--isolated", *python_paths, *projects,
+            ], root, (int(bool(expected)),)))
+            files = {file["path"]: file["diagnostics"] for file in report["files"]}
+            if set(projects) != {path for path in files if Path(path).name == "pyproject.toml"}:
+                raise ValueError("The Evok gate must include both project files")
+            if any(not any(Path(path).is_relative_to(source) for path in files) for source in python_paths):
+                raise ValueError("The Evok gate must include all Python directories")
+            observed = {path: [item["code"] for item in items] for path, items in files.items() if items}
+            if observed != {path: ["RUF200"] for path in expected}:
+                raise ValueError(f"Unexpected lint findings: {observed}")
+            return len(files)
+
+        count = verify()
+        defects = []
+        for project in projects:
+            path = root / project
+            original = path.read_bytes()
+            path.write_bytes(b"[project")
+            verify((project,))
+            if project == projects[0]:
+                active = subprocess.run([*command, *projects], cwd=root, capture_output=True, timeout=30)
+                if active.returncode != 2 or active.stdout or not active.stderr:
+                    raise ValueError("Invalid active configuration must fail with exit 2 and stderr")
+            path.write_bytes(original)
+            defects.append(project)
+    return {"revision": revision, "files": count, "projects": projects, "injected_defects": defects}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evok", nargs="?", type=Path, help="Evok source checkout")
     parser.add_argument("--ruff", default="ruff")
     options = parser.add_mutually_exclusive_group()
+    options.add_argument("--project-inputs", type=Path, help="Verify the Evok project inputs and failure exits")
     options.add_argument("--metadata", action="store_true", help="Compare static project metadata")
     options.add_argument("--controls", action="store_true", help="Use a disposable comparison fixture")
     options.add_argument("--inventory", type=Path, help="Classify a recorded Ruff policy without executing Ruff")
     args = parser.parse_args()
-    if sum((args.evok is not None, args.controls, args.metadata, args.inventory is not None)) != 1:
-        parser.error("Select an Evok checkout, --controls, --metadata or --inventory")
+    if sum((args.evok is not None, args.controls, args.metadata, args.inventory is not None, args.project_inputs is not None)) != 1:
+        parser.error("Select an Evok checkout, --project-inputs, --controls, --metadata or --inventory")
+    if args.project_inputs is not None:
+        print(json.dumps(project_inputs(args.project_inputs), indent=2))
+        return 0
     if args.metadata:
         print(json.dumps(metadata_controls(args.ruff), indent=2, sort_keys=True))
         return 0
