@@ -166,6 +166,14 @@ _ASYNC = {
         ),
         {"ASYNC220"},
     ),
+    "explicit_nonblocking_wait": (
+        (
+            "from os import waitpid, WNOHANG\nimport os\nasync def wait_for_child(pid):\n"
+            "    waitpid(pid, WNOHANG)\n    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG)\n"
+            "    os.waitpid(pid, 0)\n"
+        ),
+        {"ASYNC222"},
+    ),
     "blocking_async_calls": (
         (
             "import time as clock\nimport io\nfrom pathlib import Path as FilePath\n"
@@ -210,6 +218,7 @@ _ASYNC_DIFFERENCES = {
     "deferred_generator_call": {("ASYNC251", 3, 13)},
     "python_310_timeout": {("ASYNC100", 3, 5)},
     "unknown_call_and_process_mode": {("ASYNC220", 6, 5)},
+    "explicit_nonblocking_wait": {("ASYNC222", 4, 5), ("ASYNC222", 5, 5)},
 }
 _ASYNC_ADDITIONS = {"float_zero_sleep": [("ASYNC115", 3, 11)]}
 _ASYNC_TARGETS = {"python_310_timeout": "3.10"}

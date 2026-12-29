@@ -92,6 +92,19 @@ class AsyncRuleTests(unittest.TestCase):
             "    def sync(): sub.run(command)\n"
         ), [("ASYNC220", 6, ()), ("ASYNC221", 7, ()), ("ASYNC222", 8, ()), ("ASYNC222", 9, ())])
 
+    def test_explicit_nonblocking_wait_flags(self):
+        self.assertEqual(self.findings(
+            "from os import waitpid, WNOHANG as no_wait\n"
+            "import os\n"
+            "async def wait_for_child(pid, flags):\n"
+            "    waitpid(pid, no_wait)\n"
+            "    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG)\n"
+            "    os.waitpid(pid, os.WNOHANG & flags)\n"
+            "    os.wait3(flags)\n"
+            "    os.waitpid(pid, 0)\n"
+            "async def shadowed(pid, no_wait): waitpid(pid, no_wait)\n"
+        ), [("ASYNC222", line, ()) for line in (6, 7, 8, 9)])
+
     def test_sleep_follows_the_call_evaluation_context(self):
         self.assertEqual(self.findings(
             "import time as clock\n"

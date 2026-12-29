@@ -11,10 +11,10 @@ python scripts/qualify_evok_ruff.py --inventory docs/evok-ruff-profile.json
 ```
 
 The first report requires a shared positive fixture for every async code and
-records the locations, exits, and target version for each fixture. Its 13 cases
+records the locations, exits, and target version for each fixture. Its 14 cases
 include explicitly different results for stored coroutines, deferred generator
-bodies, float zero delays, Python 3.10 `asyncio` timeouts, and unresolved
-`os.spawnv` modes. The inventory lists the ten active codes under
+bodies, float zero delays, Python 3.10 `asyncio` timeouts, unresolved
+`os.spawnv` modes, and waits that explicitly use `os.WNOHANG`. The inventory lists the ten active codes under
 `active_bounded_async_rules`. These codes are opt-in and unavailable through
 either versioned Core profile.
 
