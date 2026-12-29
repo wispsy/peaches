@@ -245,7 +245,7 @@ class LintPolicy:
     def from_selection(
         cls, selection: SourceSelection, rules: Iterable[Rule] | None, profile: str | None = None,
     ) -> "LintPolicy":
-        from .builtins import QUALIFIED_CORE_RULES, RULE_CATALOG, WISPSY_CORE_V1
+        from .builtins import LINT_PROFILES, RULE_CATALOG
 
         settings, origins = _lint_settings(selection)
         explicit_rules = rules is not None
@@ -255,11 +255,11 @@ class LintPolicy:
         if profile is None:
             profile = configured_profile
         if profile is not None or "profile" in settings:
-            if profile != WISPSY_CORE_V1:
+            if not isinstance(profile, str) or profile not in LINT_PROFILES:
                 raise ValueError(f"Unsupported lint profile: {profile!r}")
             if rules is not None or "select" in settings:
                 raise ValueError("A versioned lint profile cannot be combined with explicit rule selection")
-            rules = QUALIFIED_CORE_RULES
+            rules = LINT_PROFILES[profile]
         ignored = _ignored_codes(settings.get("ignore", []), "lint.ignore")
         configured, available = _configured_rules(rules, settings)
         per_file = _file_settings(settings, origins, "per-file-ignores", _ignored_codes)
@@ -552,7 +552,7 @@ def rule_inventory(
 ) -> dict:
     """Report the availability and effective activation of known and requested rules."""
     from .advice import BUILTIN_ADVISORIES
-    from .builtins import QUALIFIED_CORE_RULES, RULE_CATALOG
+    from .builtins import LINT_PROFILES, QUALIFIED_CORE_RULES, RULE_CATALOG, WISPSY_CORE_V2
     from .python_versions import PYTHON_ADVISORY_CODES
 
     selection = select_sources(None, config=config, nearest=True)
@@ -563,6 +563,12 @@ def rule_inventory(
         enabled["PCH002"] = policy.unused_suppressions
     implemented = {"PCH002", *(rule.code for rule in RULE_CATALOG)}
     qualified = {rule.code for rule in QUALIFIED_CORE_RULES}
+    if policy.profile == WISPSY_CORE_V2:
+        qualified.update(rule.code for rule in LINT_PROFILES[WISPSY_CORE_V2])
+    ruff_mappings = {code: code for code in qualified}
+    ruff_mappings.update(PCH001="W291 (nonblank lines)")
+    if policy.profile == WISPSY_CORE_V2:
+        ruff_mappings["RUF200"] = "RUF200 (project syntax and metadata)"
     advisory = {item.code for item in BUILTIN_ADVISORIES} | PYTHON_ADVISORY_CODES
     return {
         "schema": 1,
@@ -577,8 +583,7 @@ def rule_inventory(
                 ),
                 "enabled": code in enabled,
                 "severity": enabled.get(code),
-                "ruff_mapping": code if code in qualified and code.startswith("F")
-                else "W291 (nonblank lines)" if code == "PCH001" else None,
+                "ruff_mapping": ruff_mappings.get(code),
                 "aliases": [],
             }
             for code in sorted(implemented | advisory | set(requested))

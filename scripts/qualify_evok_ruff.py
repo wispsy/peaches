@@ -311,21 +311,23 @@ def metadata_controls(ruff):
     return {"reference": RUFF_VERSION, "fixtures": results}
 
 
-def project_inputs(checkout):
+def project_inputs(checkout, *, profile=None):
     """Check both Evok projects and inject syntax defects into the committed tree."""
     projects = ("pyproject.toml", "packages/evok-build/pyproject.toml")
     python_paths = ("src", "packages/evok-build/src", "tests")
     checkout = checkout.resolve()
     revision = run(["git", "rev-parse", "HEAD"], checkout).strip()
     archive = subprocess.check_output(["git", "archive", revision], cwd=checkout, timeout=30)
-    command = [sys.executable, "-I", "-m", "peaches", "lint", "--rule", "RUF200", "--json"]
+    selector = ("--profile", profile) if profile else ("--rule", "RUF200")
+    command = [sys.executable, "-I", "-m", "peaches", "lint", *selector, "--json"]
 
     with tempfile.TemporaryDirectory(prefix="peaches-evok-projects-") as directory:
         root = Path(directory)
         with tarfile.open(fileobj=io.BytesIO(archive)) as snapshot:
             snapshot.extractall(root, filter="data")
 
-        def verify(expected=()):
+        def verify(expected=None):
+            expected = expected or {}
             report = json.loads(run([
                 *command, "--isolated", *python_paths, *projects,
             ], root, (int(bool(expected)),)))
@@ -335,7 +337,7 @@ def project_inputs(checkout):
             if any(not any(Path(path).is_relative_to(source) for path in files) for source in python_paths):
                 raise ValueError("The Evok gate must include all Python directories")
             observed = {path: [item["code"] for item in items] for path, items in files.items() if items}
-            if observed != {path: ["RUF200"] for path in expected}:
+            if observed != expected:
                 raise ValueError(f"Unexpected lint findings: {observed}")
             return len(files)
 
@@ -345,13 +347,18 @@ def project_inputs(checkout):
             path = root / project
             original = path.read_bytes()
             path.write_bytes(b"[project")
-            verify((project,))
+            verify({project: ["RUF200"]})
             if project == projects[0]:
                 active = subprocess.run([*command, *projects], cwd=root, capture_output=True, timeout=30)
                 if active.returncode != 2 or active.stdout or not active.stderr:
                     raise ValueError("Invalid active configuration must fail with exit 2 and stderr")
             path.write_bytes(original)
             defects.append(project)
+        if profile:
+            control = "src/core_v2_control.py"
+            (root / control).write_bytes(b"print(undefined_name)\n")
+            verify({control: ["F821"]})
+            defects.append(control)
     return {"revision": revision, "files": count, "projects": projects, "injected_defects": defects}
 
 
