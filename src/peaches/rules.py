@@ -402,7 +402,27 @@ def _lint_path(path: Path, feature_version: int | None, policy: LintPolicy) -> F
             (),
         )
     file = SourceContext(name, ParseResult(name, text, None))
-    return file_report(file, (finding for rule in rules for finding in _evaluate(file, rule)))
+    findings = tuple(finding for rule in rules for finding in _evaluate(file, rule))
+    if not findings or "# peaches:" not in text:
+        return file_report(file, findings)
+
+    from .toml_keys import toml_comments
+
+    ignored = {
+        line: frozenset(code.strip() for code in match[1].split(","))
+        for line, comment in toml_comments(text)
+        if (match := _INLINE_IGNORE.fullmatch(comment))
+    }
+    visible = []
+    suppressed = []
+    for finding in findings:
+        span = finding.span
+        # Encoding and syntax failures have no suppressible source key.
+        if span.start != span.end and finding.code in ignored.get(span.start.line, ()):
+            suppressed.append(finding)
+        else:
+            visible.append(finding)
+    return file_report(file, visible, suppressed=tuple(suppressed))
 
 
 def lint_file(file: SourceContext, policy: LintPolicy) -> FileReport:
