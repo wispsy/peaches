@@ -129,7 +129,7 @@ _FIXTURES = {
     ),
 }
 _STATEMENT_CODES = (
-    "E402", "E701", "E702", "E703", "E722", "E731", "F501", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
+    "E402", "E701", "E702", "E703", "E722", "E731", "F501", "F521", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
 )
 _STATEMENTS = {
     "module_import_placement": (
@@ -216,6 +216,26 @@ _STATEMENTS = {
         "data = dynamic % operand\n"
         "data %= operand\n"
         "data = '%' % operand  # noqa: F501\n",
+        set(),
+    ),
+    "brace_format_syntax": (
+        "print('café', '{'.format(argument), ('value ' '}').format())\n"
+        "data = '{0[]}'.format(argument)\n"
+        "data = '{0[x]more}'.format(argument)\n"
+        "data = '{0..item}'.format(argument)\n"
+        "data = '{0!extra}'.format(argument)\n"
+        "data = '{0:{1:{2}}}'.format(argument, width, precision)\n",
+        {"F521"},
+    ),
+    "brace_format_syntax_boundaries": (
+        "data = '{{escaped}} {0[clé]}'.format(argument)\n"
+        "data = '{value:{width}.{precision}f}'.format(**arguments)\n"
+        "data = '{0!r}'.format(argument)\n"
+        "data = '{} {0}'.format(argument)\n"
+        "data = '{'.format_map(arguments)\n"
+        "data = b'{'.format(argument)\n"
+        "data = dynamic.format(argument)\n"
+        "data = '{'.format(argument)  # noqa: F521\n",
         set(),
     ),
     "fstrings_without_placeholders": (

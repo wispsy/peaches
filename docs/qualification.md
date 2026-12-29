@@ -174,6 +174,15 @@ selected the repository's configuration explicitly with
 The versioned profile qualifies a bounded policy. Full mandatory-profile
 replacement remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
 
+The opt-in format-string checks cover malformed literal percent specifications
+(`F501`) and invalid literal `str.format` field structure (`F521`). The
+statement differential exercises escapes, nested fields and suppressions.
+Peaches accepts punctuation inside Python-valid bracket keys and escaped
+braces in nested format specifications, which Ruff 0.17.6 can flag.
+Conversion and argument accounting have separate acceptance criteria in
+[PEACH-62](https://github.com/wispsy/peaches/issues/193) and
+[PEACH-63](https://github.com/wispsy/peaches/issues/194).
+
 Run `python scripts/qualify_evok_ruff.py --inventory docs/evok-ruff-profile.json`
 to classify the recorded Evok policy against the installed Peaches rule catalog
 without running Ruff. The inventory distinguishes direct and partial mappings,
