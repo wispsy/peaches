@@ -49,6 +49,16 @@ def main():
                 [
                     str(python),
                     "-I",
+                    "-c",
+                    "from importlib.util import find_spec; "
+                    "assert find_spec('packaging') is None, 'Unexpected runtime Packaging dependency'",
+                ],
+                outside,
+            )
+            run(
+                [
+                    str(python),
+                    "-I",
                     "-m",
                     "unittest",
                     "discover",

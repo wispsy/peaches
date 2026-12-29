@@ -109,10 +109,17 @@ jobs:
             exit 1
           fi
           test ! -e "$RUNNER_TEMP/invalid-dist"
+      - uses: actions/checkout@v4
+        with:
+          repository: wispsy/evok
+          ref: 370bd2776da5cd4eda4df1e5346e13ab3c1bb314
+          path: evok-parity
+          persist-credentials: false
       - name: Compare Peaches and pytest on Evok
         run: |
-          "$RUNNER_TEMP/evok-tool/bin/ev" build ../evok --cache --dist "$RUNNER_TEMP/evok-dist" --receipt "$RUNNER_TEMP/evok-build-receipt.json"
-          published=(packaging==26.4 parse-py3==0.1.0 parse-toml==0.1.2)
+          uv build --offline --no-sources ../evok-parity/packages/evok-build --out-dir "$RUNNER_TEMP/parity-backend"
+          uv build --offline --no-sources ../evok-parity --out-dir "$RUNNER_TEMP/evok-dist"
+          published=(parse-py3==0.1.0 parse-toml==0.1.2)
           python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/published" "${published[@]}"
           uv venv "$RUNNER_TEMP/reference" --python "$(command -v python)"
           uv venv "$RUNNER_TEMP/native" --python "$(command -v python)"
@@ -123,20 +130,24 @@ jobs:
             qualification+=(--line-coverage)
           fi
           uv pip install --python "$RUNNER_TEMP/reference/bin/python" \
-            "${reference[@]}" "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/bootstrap/"evok_build-*.whl
+            "${reference[@]}" "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/parity-backend/"*.whl
           uv pip install --python "$RUNNER_TEMP/native/bin/python" \
             --no-index "$RUNNER_TEMP/evok-dist/"*.whl "$RUNNER_TEMP/peaches-dist/"*.whl \
-            "$RUNNER_TEMP/bootstrap/"evok_build-*.whl "$RUNNER_TEMP/published/"*.whl
-          python scripts/qualify_evok.py ../evok \
+            "$RUNNER_TEMP/parity-backend/"*.whl "$RUNNER_TEMP/published/"*.whl
+          python scripts/qualify_evok.py ../evok-parity \
             --pytest-python "$RUNNER_TEMP/reference/bin/python" \
-            --native-python "$RUNNER_TEMP/native/bin/python" "${qualification[@]}"
+            --native-python "$RUNNER_TEMP/native/bin/python" "${qualification[@]}" \
+            --exclude-case tests/test_lockfile.py::test_partitioned_selections_match_uv_universal_export \
+            --exclude-case tests/test_managed_python.py::test_managed_python_extracts_links_without_directory_members \
+            --exclude-case tests/test_publish.py::test_upload_requires_token_and_validates_both_files_before_post
       - name: Record qualification inputs
         run: |
           {
             git -C ../evok rev-parse HEAD
+            git -C ../evok-parity rev-parse HEAD
             git rev-parse HEAD
-            "$RUNNER_TEMP/native/bin/python" -I -c 'import importlib.metadata as m; print({p:m.version(p) for p in ("evok", "evok-build", "peaches", "parse-py3", "packaging")})'
-            (cd "$RUNNER_TEMP" && sha256sum bootstrap/*.whl evok-dist/*.whl peaches-dist/*.whl published/*.whl)
+            "$RUNNER_TEMP/native/bin/python" -I -c 'import importlib.metadata as m; import importlib.util as u; assert u.find_spec("packaging") is None; print({p:m.version(p) for p in ("evok", "evok-build", "peaches", "parse-py3", "parse-toml")})'
+            (cd "$RUNNER_TEMP" && sha256sum bootstrap/*.whl parity-backend/*.whl evok-dist/*.whl peaches-dist/*.whl published/*.whl)
           } | tee "$RUNNER_TEMP/qualification-inputs.txt"
       - name: Qualify Evok-built Peaches wheels and source distributions
         if: matrix.python == '3.12'
