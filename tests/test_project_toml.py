@@ -114,3 +114,33 @@ class ProjectTomlTests(unittest.TestCase):
             with self.subTest(source=source):
                 messages = [d.message.removeprefix("Invalid pyproject.toml: ") for d in self.lint_metadata(source)]
                 self.assertEqual({message.split(":")[0] for message in messages}, fields)
+
+    def test_build_system_dependencies_and_normalized_group_references(self):
+        self.assertFalse(self.lint_metadata(
+            '[build-system]\nrequires = ["build>=1", "backend @ https://example.invalid/backend.whl"]\n'
+            'build-backend = "backend.impl:build.hooks"\nbackend-path = [".", "source/../backend"]\n'
+            '[project]\nname = "sample"\nversion = "1"\n'
+            'dependencies = ["sample[feature]", "requests>=2; python_version > \'3.12\'"]\n'
+            '[project.optional-dependencies]\nfeature = ["requests"]\n'
+            '[dependency-groups]\nDev_Test = ["pytest"]\n'
+            'dev = [{include-group = "dev-test"}, {include-group = "DEV_TEST"}]\n'
+        ))
+
+    def test_rejects_invalid_build_and_dependency_metadata(self):
+        findings = self.lint_metadata(
+            '[build-system]\nbuild-backend = "too:many:parts"\nbackend-path = ["../outside"]\n'
+            '[project]\nname = "sample"\nversion = "1"\ndependencies = ["requests => 2"]\n'
+            '[project.optional-dependencies]\nCase_Name = []\ncase-name = [1]\n'
+            '[dependency-groups]\nfirst = [{include-group="second"}, {include-group="missing"}]\n'
+            'second = [{include-group="FIRST"}, {include-group="first", extra=true}]\n'
+        )
+        messages = "\n".join(d.message for d in findings)
+        for expected in (
+            "build-system.requires: required", "build-system.build-backend: expected",
+            "build-system.backend-path: expected", "project.dependencies: invalid requirement",
+            "normalize to the same name", "project.optional-dependencies.case-name: expected",
+            "unknown included group 'missing'", "expected a requirement or include-group table",
+            "cyclic includes",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, messages)
