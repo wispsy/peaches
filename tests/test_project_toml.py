@@ -81,7 +81,7 @@ class ProjectTomlTests(unittest.TestCase):
             'dynamic = ["version", "name", "dependencies"]\n'
         )
         self.assertEqual({d.code for d in findings}, {"RUF200"})
-        self.assertEqual({(d.span.start.line, d.span.start.byte_column) for d in findings}, {(1, 0)})
+        self.assertEqual({(d.span.start.line, d.span.start.byte_column) for d in findings}, {(line, 0) for line in range(2, 7)})
         self.assertEqual(
             {d.message.partition("pyproject.toml: ")[2] for d in findings},
             {
@@ -93,6 +93,46 @@ class ProjectTomlTests(unittest.TestCase):
                 "project.dynamic: 'name' is not a dynamic metadata field",
             },
         )
+
+    def test_metadata_key_spans_for_dotted_paths_inline_tables_and_quoted_keys(self):
+        source = (
+            'project.name = "sample"\r\n'
+            'project.version = "1"\r\n'
+            "project.description = '''\r\n"
+            'project.scripts.fake = "ignored"\r\n'
+            "'''''\r\n"
+            'project.scripts = {"café" = "demo:main", "bad.name" = "demo"}\r\n'
+            '[project.entry-points."a.b"]\r\n'
+            '"bad\\u002Eentry" = false\r\n'
+            '[[project.authors]]\r\n'
+            'email = "invalid"\r\n'
+        )
+        path = self.root / "pyproject.toml"
+        data = source.encode()
+        path.write_bytes(data)
+        findings = lint(path, config=self.config).files[0].diagnostics
+        spans = {d.message.split(": ")[1]: d.span for d in findings}
+        expected = {
+            "project.description": (3, b"description"),
+            "project.scripts.bad.name": (6, b'"bad.name"'),
+            "project.entry-points.a.b.bad.entry": (8, b'"bad\\u002Eentry"'),
+            "project.authors": (9, b"authors"),
+        }
+        self.assertEqual(spans.keys(), expected.keys())
+        for field, (line, key) in expected.items():
+            with self.subTest(field=field):
+                span = spans[field]
+                offset = data.index(key)
+                self.assertEqual(span.start.line, line)
+                self.assertEqual(span.start.byte_column, offset - data.rfind(b"\n", 0, offset) - 1)
+                self.assertEqual((span.start.byte_offset, span.end.byte_offset), (offset, offset + len(key)))
+
+    def test_missing_field_uses_containing_table_key(self):
+        findings = self.lint_metadata('# comment\n[build-system]\nbuild-backend = "backend"\n')
+        diagnostic, = findings
+        self.assertEqual(diagnostic.span.start.line, 2)
+        self.assertEqual(diagnostic.span.start.byte_column, 1)
+        self.assertEqual(diagnostic.span.end.byte_column, 13)
 
     def test_project_metadata_accepts_tool_only_and_appendable_dynamic_values(self):
         for source in (

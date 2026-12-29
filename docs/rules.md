@@ -192,7 +192,8 @@ Discovery includes these files only when a project file rule is selected.
 Severity and path-based ignores apply. Peaches checks project identity and
 dynamic fields, build requirements, dependencies and groups, entry points,
 readme and contact declarations, SPDX expressions and license glob syntax.
-Metadata findings point to the file start and name the affected field.
+Metadata findings highlight the affected key in UTF-8 coordinates. Missing
+keys point to their containing table.
 The checker validates declarations from the parsed TOML. Referenced files,
 glob matches, and backend-generated metadata are outside that scope.
 [Pyproject specification](https://packaging.python.org/en/latest/specifications/pyproject-toml/)
