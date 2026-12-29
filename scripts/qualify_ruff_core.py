@@ -472,6 +472,73 @@ _STATEMENTS = {
 }
 
 
+_STATEMENT_BOUNDARY_CODES = ("F621", "F622", "F633", "F701", "F702", "F704", "F706", "F707")
+_STATEMENT_BOUNDARIES = {
+    "multiple_stars_in_assignment": (
+        "café, *before, *after = items\n",
+        {"F622"}, True,
+    ),
+    "multiple_stars_in_nested_loop_target": (
+        "for first, [*before, *after] in items:\n    pass\n",
+        {"F622"}, True,
+    ),
+    "starred_targets_in_separate_containers": (
+        "first, (*middle, last), *rest = values\n"
+        "[*only] = values\n"
+        "items = (*left, *right)\n"
+        "for (first, *rest), *whole in groups:\n    pass\n",
+        set(),
+    ),
+    "suppressed_multiple_stars": (
+        "[*first, *last] = values  # noqa: F622\n",
+        set(), True,
+    ),
+    "control_transfer_scope_boundaries": (
+        "break\ncontinue\n"
+        "class Record:\n    café = (yield 1)\n    return 1\n"
+        "for item in items:\n    def invalid():\n        break\n"
+        "    class Inner:\n        continue\nelse:\n    continue\n"
+        "await job\nreturn value  # noqa: F706\n",
+        {"F701", "F702", "F704", "F706"}, True,
+    ),
+    "valid_control_transfer_scopes": (
+        "def generator(items):\n"
+        "    while ready:\n        for item in items:\n            yield item\n"
+        "        else:\n            continue\n"
+        "        break\n    return\n"
+        "async def consume(items):\n"
+        "    async for item in items:\n        await send(item)\n"
+        "    else:\n        return\n"
+        "pump = lambda: (yield 'ready')\n",
+        set(),
+    ),
+    "bare_except_order": (
+        "try:\n    work()\nexcept:\n    recover()\nexcept ValueError:\n    pass\n",
+        {"F707"}, True,
+    ),
+    "bare_except_is_final": (
+        "try:\n    work()\nexcept ValueError:\n    pass\nexcept:\n    recover()\n",
+        set(),
+    ),
+    "invalid_builtin_print_redirection": (
+        "import builtins as standard\nfrom builtins import print as emit\n"
+        "print >> destination, value\n"
+        "café = (standard.print >> destination)\n"
+        "def report():\n    return emit >> destination\n"
+        "print >> destination  # noqa: F633\n",
+        {"F633"},
+    ),
+    "valid_shift_targets_and_print_calls": (
+        "from custom import print\n"
+        "print >> stream\n"
+        "def formatter(emit):\n    return emit >> stream\n"
+        "def write():\n    import builtins\n    builtins.print(value, file=out)\n"
+        "result = bits >> shift\n",
+        set(),
+    ),
+}
+
+
 _FORMAT_CODES = (*(f"F{code}" for code in range(501, 510)), "F521", "F522", "F523", "F524", "F525")
 _FORMATS = {
     "percent_format_arguments": (
@@ -575,6 +642,7 @@ def main():
     mode.add_argument("--statements", action="store_true", help="Compare opt-in statement rules")
     mode.add_argument("--discovery", action="store_true", help="Compare source selection")
     mode.add_argument("--imports", action="store_true", help="Compare import correctness and recovery")
+    mode.add_argument("--statement-boundaries", action="store_true", help="Compare compiler-invalid statements")
     mode.add_argument("--formats", action="store_true", help="Compare literal format strings")
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
     args = parser.parse_args()
@@ -585,6 +653,8 @@ def main():
         root = Path(directory)
         if args.wildcard:
             codes, fixtures = ("F405",), _WILDCARD
+        elif args.statement_boundaries:
+            codes, fixtures = _STATEMENT_BOUNDARY_CODES, _STATEMENT_BOUNDARIES
         elif args.formats:
             codes, fixtures = _FORMAT_CODES, _FORMATS
         elif args.imports:
@@ -593,7 +663,7 @@ def main():
             codes, fixtures = (_STATEMENT_CODES, _STATEMENTS) if args.statements else (_CODES, _FIXTURES)
         settings = (
             f"select = {json.dumps(codes)}"
-            if args.statements or args.wildcard or args.imports or args.formats else 'profile = "wispsy-core-v1"'
+            if any((args.statements, args.wildcard, args.imports, args.formats, args.statement_boundaries)) else 'profile = "wispsy-core-v1"'
         )
         (root / "pyproject.toml").write_text(f"[tool.peaches.lint]\n{settings}\n", encoding="utf-8")
         for name, fixture in fixtures.items():

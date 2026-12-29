@@ -174,14 +174,14 @@ selected the repository's configuration explicitly with
 The versioned profile qualifies a bounded policy. Full mandatory-profile
 replacement remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
 
-The opt-in format-string checks cover malformed literal percent specifications
-(`F501`) and invalid literal `str.format` field structure (`F521`). The
-statement differential exercises escapes, nested fields and suppressions.
-Peaches accepts punctuation inside Python-valid bracket keys and escaped
-braces in nested format specifications, which Ruff 0.17.6 can flag.
-Conversion and argument accounting have separate acceptance criteria in
-[PEACH-62](https://github.com/wispsy/peaches/issues/193) and
-[PEACH-63](https://github.com/wispsy/peaches/issues/194).
+The opt-in format rules cover F501–F509 and F521–F525. Run
+`python scripts/qualify_ruff_core.py --formats` to compare mapping keys,
+positional counts, conversion characters, nested replacement fields and
+suppressions with Ruff 0.17.6. Peaches accepts punctuation in Python-valid
+bracket keys, escaped braces in nested specifications, and non-consuming
+percent formats supplied with a mapping. Mixed brace numbering reports
+F525 as the primary defect. Positional field indices follow Python's
+recognition of decimal digits, including Unicode digits.
 
 Run `python scripts/qualify_evok_ruff.py --inventory docs/evok-ruff-profile.json`
 to classify the recorded Evok policy against the installed Peaches rule catalog
@@ -207,6 +207,14 @@ scalar conflicts, dependency group references, and SPDX expressions.
 Run `python scripts/qualify_ruff_core.py --imports` for the future import and
 wildcard scope fixtures. Peaches retains its required Python syntax finding
 on compiler-rejected inputs, including when the lint finding is suppressed.
+
+Run `python scripts/qualify_ruff_core.py --statement-boundaries` for
+starred targets, built-in print redirection, loop and function transfers,
+and bare except ordering. The F621 test also uses CPython's compiler as
+the reference. A target with 256 expressions before the star is rejected
+by CPython and accepted by Ruff 0.17.6. F633 uses lexical bindings and
+unconditional builtins imports, and skips class-body or potentially
+shadowed names when the binding index cannot establish their identity.
 
 Run `python scripts/qualify_ruff_core.py --statements` to compare the
 opt-in E402, E701, E702, E703, E722, E731, F541, F631, F632, F634, F842, and F901 rules with the
