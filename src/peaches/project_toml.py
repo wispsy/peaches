@@ -4,11 +4,13 @@ import re
 import sys
 import tomllib
 from collections.abc import Iterator
+from pathlib import Path
 
 from parse_py3 import Position, Span
 
 from .project_metadata import metadata_issues
 from .rules import Finding, Rule, RuleContext
+from .toml_keys import TomlKeys
 
 if sys.version_info >= (3, 14):
     from parse_toml import ParseError, parse
@@ -62,9 +64,11 @@ def _invalid_pyproject(context: RuleContext) -> Iterator[Finding]:
         start = toml_position(context.source, line, column)
         yield Finding(Span(start, start), f"Invalid pyproject.toml: {message}")
         return
-    starting_point = context.position(1, 0)
-    for message in metadata_issues(document):
-        yield Finding(Span(starting_point, starting_point), f"Invalid pyproject.toml: {message}")
+    issues = tuple(metadata_issues(document, Path(context.path).parent.resolve()))
+    if issues:
+        keys = TomlKeys(context.source)
+        for issue in issues:
+            yield Finding(keys.span(issue.path), f"Invalid pyproject.toml: {issue.message}")
 
 
 RUF200 = Rule("RUF200", _invalid_pyproject, category="syntax", project_file=True)

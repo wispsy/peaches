@@ -81,7 +81,7 @@ class ProjectTomlTests(unittest.TestCase):
             'dynamic = ["version", "name", "dependencies"]\n'
         )
         self.assertEqual({d.code for d in findings}, {"RUF200"})
-        self.assertEqual({(d.span.start.line, d.span.start.byte_column) for d in findings}, {(1, 0)})
+        self.assertEqual({(d.span.start.line, d.span.start.byte_column) for d in findings}, {(line, 0) for line in range(2, 7)})
         self.assertEqual(
             {d.message.partition("pyproject.toml: ")[2] for d in findings},
             {
@@ -93,6 +93,46 @@ class ProjectTomlTests(unittest.TestCase):
                 "project.dynamic: 'name' is not a dynamic metadata field",
             },
         )
+
+    def test_metadata_key_spans_for_dotted_paths_inline_tables_and_quoted_keys(self):
+        source = (
+            'project.name = "sample"\r\n'
+            'project.version = "1"\r\n'
+            "project.description = '''\r\n"
+            'project.scripts.fake = "ignored"\r\n'
+            "'''''\r\n"
+            'project.scripts = {"café" = "demo:main", "bad.name" = "demo"}\r\n'
+            '[project.entry-points."a.b"]\r\n'
+            '"bad\\u002Eentry" = false\r\n'
+            '[[project.authors]]\r\n'
+            'email = "invalid"\r\n'
+        )
+        path = self.root / "pyproject.toml"
+        data = source.encode()
+        path.write_bytes(data)
+        findings = lint(path, config=self.config).files[0].diagnostics
+        spans = {d.message.split(": ")[1]: d.span for d in findings}
+        expected = {
+            "project.description": (3, b"description"),
+            "project.scripts.bad.name": (6, b'"bad.name"'),
+            "project.entry-points.a.b.bad.entry": (8, b'"bad\\u002Eentry"'),
+            "project.authors": (9, b"authors"),
+        }
+        self.assertEqual(spans.keys(), expected.keys())
+        for field, (line, key) in expected.items():
+            with self.subTest(field=field):
+                span = spans[field]
+                offset = data.index(key)
+                self.assertEqual(span.start.line, line)
+                self.assertEqual(span.start.byte_column, offset - data.rfind(b"\n", 0, offset) - 1)
+                self.assertEqual((span.start.byte_offset, span.end.byte_offset), (offset, offset + len(key)))
+
+    def test_missing_field_uses_containing_table_key(self):
+        findings = self.lint_metadata('# comment\n[build-system]\nbuild-backend = "backend"\n')
+        diagnostic, = findings
+        self.assertEqual(diagnostic.span.start.line, 2)
+        self.assertEqual(diagnostic.span.start.byte_column, 1)
+        self.assertEqual(diagnostic.span.end.byte_column, 13)
 
     def test_project_metadata_accepts_tool_only_and_appendable_dynamic_values(self):
         for source in (
@@ -116,6 +156,8 @@ class ProjectTomlTests(unittest.TestCase):
                 self.assertEqual({message.split(":")[0] for message in messages}, fields)
 
     def test_build_system_dependencies_and_normalized_group_references(self):
+        (self.root / "source").mkdir()
+        (self.root / "backend").mkdir()
         self.assertFalse(self.lint_metadata(
             '[build-system]\nrequires = ["build>=1", "backend @ https://example.invalid/backend.whl"]\n'
             'build-backend = "backend.impl:build.hooks"\nbackend-path = [".", "source/../backend"]\n'
@@ -146,6 +188,11 @@ class ProjectTomlTests(unittest.TestCase):
                 self.assertIn(expected, messages)
 
     def test_valid_presentation_and_legacy_license_metadata(self):
+        licenses = self.root / "licenses" / "vendor"
+        licenses.mkdir(parents=True)
+        (licenses / "LICENSE-BSD").write_text("license", encoding="utf-8")
+        for name in ("NOTICE", "README.MD", "LICENSE"):
+            (self.root / name).write_text("text", encoding="utf-8")
         self.assertFalse(self.lint_metadata(
             '[project]\nname = "sample"\nversion = "1"\n'
             'readme = {text="Read me", content-type="text/plain; charset=UTF-8"}\n'
@@ -162,6 +209,65 @@ class ProjectTomlTests(unittest.TestCase):
             '[project]\nname = "sample"\nversion = "1"\n'
             'readme = "README.MD"\nlicense = {file="LICENSE"}\nlicense-files = []\n'
         ))
+
+    def test_referenced_files_are_relative_to_each_project(self):
+        workspace = self.root / "pkg"
+        workspace.mkdir()
+        (self.root / "README.md").write_text("unrelated readme", encoding="utf-8")
+        (workspace / "COPYING").mkdir()
+        (workspace / "LICENSE").write_bytes(b"invalid \xff")
+        (workspace / "backend.py").write_text("raise RuntimeError", encoding="utf-8")
+        project = workspace / "pyproject.toml"
+        project.write_text(
+            '[project]\nname = "sample"\nversion = "1"\n'
+            'readme = {file = "README.md", content-type = "text/markdown"}\n'
+            'license = {file = "COPYING"}\nlicense-files = ["LICENSE", "NOTICE*"]\n'
+            '[build-system]\nrequires = []\nbackend-path = ["backend.py"]\n',
+            encoding="utf-8",
+        )
+        file, = (file for file in lint(self.root, config=self.config).files if Path(file.path) == project)
+        self.assertEqual(Path(file.path), project)
+        self.assertEqual(
+            [diagnostic.message.removeprefix("Invalid pyproject.toml: ") for diagnostic in file.diagnostics],
+            [
+                "project.readme.file: 'README.md': file does not exist",
+                "project.license.file: 'COPYING': expected a regular file",
+                "project.license-files: 'LICENSE' matched 'LICENSE': expected utf-8 text",
+                "project.license-files: 'NOTICE*' does not match any files",
+                "build-system.backend-path: 'backend.py': expected a directory",
+            ],
+        )
+
+    def test_declared_readme_charset_and_recursive_license_pattern(self):
+        (self.root / "description").write_bytes("café".encode("latin-1"))
+        (self.root / "licenses").mkdir()
+        (self.root / "licenses" / "NOTICE").write_text("notice", encoding="utf-8")
+        self.assertFalse(self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\n'
+            'readme = {file = "description", content-type = "text/plain; charset=latin-1"}\n'
+            'license-files = ["licenses/**"]\n'
+        ))
+        findings = self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\nlicense-files = ["licenses/notice"]\n'
+        )
+        self.assertIn("does not match any files", findings[0].message)
+
+    def test_file_and_backend_symlinks_cannot_escape_the_project(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        external = Path(outside.name)
+        (external / "README.md").write_text("outside", encoding="utf-8")
+        try:
+            (self.root / "README.md").symlink_to(external / "README.md")
+            (self.root / "backend").symlink_to(external, target_is_directory=True)
+        except OSError:
+            self.skipTest("symlink creation is unavailable")
+        findings = self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\nreadme = "README.md"\n'
+            'license-files = ["backend/*"]\n[build-system]\nrequires = []\nbackend-path = ["backend"]\n'
+        )
+        self.assertEqual(len(findings), 3)
+        self.assertTrue(all("resolves outside the project" in item.message for item in findings))
 
     def test_rejects_malformed_readme_license_entry_points_and_contacts(self):
         findings = self.lint_metadata(

@@ -270,7 +270,7 @@ def metadata_controls(ruff):
         config.write_text('[tool.peaches.lint]\nselect = ["RUF200"]\n', encoding="utf-8")
         for name, (source, ruff_finding, fields) in fixtures.items():
             project = root / "pyproject.toml"
-            project.write_text(source, encoding="utf-8")
+            project.write_bytes(source.encode("utf-8"))
             reference = json.loads(run([
                 ruff, "check", "--isolated", "--no-cache", "--select", "RUF200",
                 "--output-format", "json", project.name,
@@ -285,10 +285,24 @@ def metadata_controls(ruff):
                 item["message"].removeprefix("Invalid pyproject.toml: ").partition(":")[0]
                 for item in diagnostics
             }
+            keys = {}
+            for field in fields:
+                key = field.rsplit(".", 1)[-1]
+                if name in {"missing_name", "invalid_build"}:
+                    key = field.split(".", 1)[0]
+                start = source.index(key)
+                keys[field] = (source.count("\n", 0, start) + 1, start, start + len(key))
+            spans = {
+                item["message"].split(": ")[1]: (
+                    item["span"]["start"]["line"], item["span"]["start"]["byte_offset"],
+                    item["span"]["end"]["byte_offset"],
+                )
+                for item in diagnostics
+            }
             if (
                 bool(reference) != ruff_finding or any(item["code"] != "RUF200" for item in reference)
                 or file["path"] != project.name or observed != fields
-                or any(item["code"] != "RUF200" or item["span"]["start"]["line"] != 1 for item in diagnostics)
+                or spans != keys or any(item["code"] != "RUF200" for item in diagnostics)
             ):
                 raise ValueError(f"{name}: Ruff {reference}, Peaches {diagnostics}")
             results.append({"fixture": name, "ruff_findings": len(reference), "peaches_fields": sorted(observed)})
