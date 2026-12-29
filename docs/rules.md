@@ -167,8 +167,12 @@ as in `# ruff: noqa: F401, F821`, to limit the suppression. Diagnostics
 contain no automatic edits.
 
 Select `F402` to flag loop targets that replace earlier imports in lexical scope.
-It covers explicit loops, including unpacking and async loops. Conditional
-imports are deferred until their reaching definitions can be established.
+It covers explicit loops, including unpacking and async loops. For a
+conditional import it compares bindings in the same structural region,
+including the success path of a try statement. Nested or separate conditional
+regions do not by themselves establish that the import reaches a loop.
+Explicit global or nonlocal bindings can shadow an import made in the same
+scope. Private names follow the surrounding class's mangling context.
 
 Select `F404`, `F406` and `F407` to check the future-import preamble,
 wildcard imports outside module scope, and unknown future features. These
@@ -176,7 +180,8 @@ rules may inspect the parsed tree after CPython rejects the module. A
 suppression applies to its lint finding and leaves the syntax diagnostic
 visible. These lint rules treat relative imports from a package's
 `__future__` module as ordinary imports. Host compiler validation applies
-independently. Rules that request `parsed_tree` may also request `tokens`.
+independently. For a continued wildcard import, the closing physical line
+can carry `noqa: F406`. Rules that request `parsed_tree` may also request `tokens`.
 
 Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
@@ -184,9 +189,13 @@ honors both line and file suppressions.
 
 Select `RUF200` to lint TOML syntax in named `pyproject.toml` files.
 Discovery includes these files only when a project file rule is selected.
-Severity and path-based ignores apply. This slice validates syntax and
-UTF-8 only. Packaging metadata and TOML suppression directives are tracked
-in [PEACH-66](https://github.com/wispsy/peaches/issues/197).
+Severity and path-based ignores apply. Peaches checks project identity and
+dynamic fields, build requirements, dependencies and groups, entry points,
+readme and contact declarations, SPDX expressions and license glob syntax.
+Metadata findings point to the file start and name the affected field.
+The checker validates declarations from the parsed TOML. Referenced files,
+glob matches, and backend-generated metadata are outside that scope.
+[Pyproject specification](https://packaging.python.org/en/latest/specifications/pyproject-toml/)
 
 ```sh
 peaches lint --rule RUF200 .

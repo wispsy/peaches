@@ -37,6 +37,7 @@ jobs:
           python scripts/qualify_ruff_core.py
           python scripts/qualify_ruff_core.py --imports
           python scripts/qualify_evok_ruff.py --controls
+          python scripts/qualify_evok_ruff.py --metadata
           python scripts/qualify_line_coverage.py
   evok:
     name: Reciprocal Evok qualification (Python ${{ matrix.python }})

@@ -1,9 +1,13 @@
 """Static validation of standardized pyproject.toml metadata."""
 
+import re
 from collections.abc import Iterator
+from email.errors import HeaderParseError
+from email.headerregistry import Address
 from graphlib import CycleError, TopologicalSorter
-from pathlib import PureWindowsPath
+from pathlib import PurePosixPath, PureWindowsPath
 
+from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import InvalidName, canonicalize_name
@@ -20,6 +24,11 @@ _DYNAMIC_FIELDS = _EXTENDABLE_FIELDS | {
 }
 _PROJECT_FIELDS = _DYNAMIC_FIELDS | {"name", "dynamic"}
 _UNSET = object()
+_README_SUFFIXES = {".md", ".rst", ".txt"}
+_README_CONTENT_TYPES = {"text/markdown", "text/plain", "text/x-rst"}
+_ENTRY_GROUP = re.compile(r"\w+(?:\.\w+)*")
+_LICENSE_GLOB = re.compile(r"(?:[\w .*/?-]|\[[\w .-]+\])+")
+_GLOB_RANGE = re.compile(r"\[([\w .-]+)\]")
 
 
 def _string_array(value: object) -> bool:
@@ -198,12 +207,158 @@ def _dependency_group_issues(groups: dict) -> Iterator[str]:
         yield f"{field}: cyclic includes ({cycle})"
 
 
+def _valid_readme(readme: object) -> bool:
+    if isinstance(readme, str):
+        return _local_path(readme) and PurePosixPath(readme).suffix.lower() in _README_SUFFIXES
+    if not isinstance(readme, dict):
+        return False
+    content_type = readme.get("content-type")
+    if not isinstance(content_type, str) or content_type.partition(";")[0].strip().lower() not in _README_CONTENT_TYPES:
+        return False
+    return (
+        readme.keys() == {"file", "content-type"}
+        and isinstance(readme["file"], str) and _local_path(readme["file"])
+        or readme.keys() == {"text", "content-type"} and isinstance(readme["text"], str)
+    )
+
+
+def _valid_contact(contact: object) -> bool:
+    if not isinstance(contact, dict) or not contact or contact.keys() - {"name", "email"}:
+        return False
+    if not all(isinstance(value, str) and value.strip() and "\n" not in value and "\r" not in value for value in contact.values()):
+        return False
+    if "," in contact.get("name", ""):
+        return False
+    if "email" in contact:
+        try:
+            Address(addr_spec=contact["email"])
+        except (ValueError, HeaderParseError):
+            return False
+    return True
+
+
+def _entry_points(entries: object, field: str, *, scripts: bool = False) -> Iterator[str]:
+    if not isinstance(entries, dict):
+        yield f"{field}: expected a table of entry points"
+        return
+    for name, reference in entries.items():
+        if not name or name != name.strip() or name.startswith("[") or any(c in name for c in "=\r\n"):
+            yield f"{field}: invalid entry point name {name!r}"
+        if not _object_reference(reference, needs_attribute=scripts):
+            yield f"{field}.{name}: invalid entry point object reference"
+
+
+def _project_entries(project: dict) -> Iterator[str]:
+    for name in ("scripts", "gui-scripts"):
+        if name in project:
+            yield from _entry_points(project[name], f"project.{name}", scripts=True)
+    groups = project.get("entry-points", {})
+    if not isinstance(groups, dict):
+        yield "project.entry-points: expected a table of entry point groups"
+        return
+    for name, entries in groups.items():
+        field = f"project.entry-points.{name}"
+        if name in {"console_scripts", "gui_scripts"}:
+            yield f"{field}: use a dedicated project script table"
+        elif not _ENTRY_GROUP.fullmatch(name):
+            yield f"{field}: invalid entry point group"
+        else:
+            yield from _entry_points(entries, field)
+
+
+def _valid_license(license_value: object) -> bool:
+    if isinstance(license_value, str):
+        try:
+            canonicalize_license_expression(license_value)
+        except InvalidLicenseExpression:
+            return False
+        return True
+    return isinstance(license_value, dict) and (
+        license_value.keys() == {"file"}
+        and isinstance(license_value["file"], str) and _local_path(license_value["file"])
+        or license_value.keys() == {"text"} and isinstance(license_value["text"], str)
+    )
+
+
+def _valid_license_glob(pattern: str) -> bool:
+    if not _LICENSE_GLOB.fullmatch(pattern) or pattern.startswith("/") or ".." in pattern.split("/"):
+        return False
+    for match in _GLOB_RANGE.finditer(pattern):
+        chars = match[1]
+        index = 0
+        while index + 2 < len(chars):
+            if chars[index + 1] != "-":
+                index += 1
+            else:
+                if chars[index] > chars[index + 2]:
+                    return False
+                index += 3
+    return True
+
+
+def _import_name_issues(project: dict) -> Iterator[str]:
+    resolved = {}
+    for key in ("import-names", "import-namespaces"):
+        names = set()
+        resolved[key] = names
+        if key not in project:
+            continue
+        values = project[key]
+        if not _string_array(values) or (not values and key == "import-namespaces"):
+            yield f"project.{key}: expected an array of import names" + (
+                " with at least one item" if key == "import-namespaces" else ""
+            )
+            continue
+        for value in values:
+            name, separator, modifier = value.partition(";")
+            name = name.strip()
+            if not separator and value == "" and key == "import-names":
+                continue
+            if not _dotted_identifier(name) or (separator and modifier.strip() != "private"):
+                yield f"project.{key}: invalid import name {value!r}"
+            else:
+                names.add(name)
+    for name in sorted(resolved["import-names"] & resolved["import-namespaces"]):
+        yield f"project.import-names: {name!r} also appears in project.import-namespaces"
+
+
+def _project_presentation(project: dict) -> Iterator[str]:
+    if "readme" in project and not _valid_readme(project["readme"]):
+        yield "project.readme: expected a supported README path or one file/text key and a content type"
+    if "license" in project and not _valid_license(project["license"]):
+        yield "project.license: expected an SPDX expression or a legacy file/text table"
+    if "license-files" in project:
+        patterns = project["license-files"]
+        if not _string_array(patterns):
+            yield "project.license-files: expected an array of relative glob patterns"
+        else:
+            for pattern in patterns:
+                if not _valid_license_glob(pattern):
+                    yield f"project.license-files: invalid relative glob {pattern!r}"
+    for key in ("authors", "maintainers"):
+        if key not in project:
+            continue
+        entries = project[key]
+        if not isinstance(entries, list):
+            yield f"project.{key}: expected an array of contacts"
+        else:
+            for index, contact in enumerate(entries, 1):
+                if not _valid_contact(contact):
+                    yield f"project.{key}: entry {index} must have a valid name or email"
+    urls = project.get("urls", {})
+    if not isinstance(urls, dict) or not all(label and len(label) <= 32 and isinstance(url, str) and url for label, url in urls.items()):
+        yield "project.urls: expected URLs with nonempty labels up to 32 characters"
+    yield from _project_entries(project)
+    yield from _import_name_issues(project)
+
+
 def metadata_issues(document: dict) -> Iterator[str]:
     if "project" in document:
         project = document["project"]
         if isinstance(project, dict):
             yield from _project_issues(project)
             yield from _project_dependencies(project)
+            yield from _project_presentation(project)
         else:
             yield "project: expected a table"
     if "build-system" in document:
@@ -218,3 +373,11 @@ def metadata_issues(document: dict) -> Iterator[str]:
             yield from _dependency_group_issues(groups)
         else:
             yield "dependency-groups: expected a table"
+    if "tool" in document:
+        tool = document["tool"]
+        if not isinstance(tool, dict):
+            yield "tool: expected a table"
+        else:
+            for name, settings in tool.items():
+                if not isinstance(settings, dict):
+                    yield f"tool.{name}: expected a table"

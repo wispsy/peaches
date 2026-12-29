@@ -226,16 +226,89 @@ def controls(ruff):
     return report
 
 
+def metadata_controls(ruff):
+    """Check shared metadata defects and deliberate specification differences."""
+    base = '[project]\nname = "sample"\nversion = "1"\n'
+    fixtures = {
+        "tool_only": ("[tool.example]\nflag = true\n", False, set()),
+        "dynamic_version": (
+            '[project]\nname = "sample"\ndynamic = ["version"]\n', False, set(),
+        ),
+        "missing_name": ('[project]\nversion = "1"\n', True, {"project.name"}),
+        "invalid_version": (
+            '[project]\nname = "sample"\nversion = "bad"\n', True, {"project.version"},
+        ),
+        "invalid_python_specifier": (
+            base + 'requires-python = "3.12"\n', True, {"project.requires-python"},
+        ),
+        "invalid_requirement": (
+            base + 'dependencies = ["package => 1"]\n', True, {"project.dependencies"},
+        ),
+        "invalid_contact": (base + 'authors = ["person"]\n', True, {"project.authors"}),
+        "invalid_build": (
+            '[build-system]\nbuild-backend = "example"\n', True, {"build-system.requires"},
+        ),
+        "static_dynamic_version": (base + 'dynamic = ["version"]\n', False, {"project.version"}),
+        "static_dynamic_extendable": (
+            base + 'dynamic = ["dependencies"]\ndependencies = ["package>=1"]\n', False, set(),
+        ),
+        "unknown_group_include": (
+            base + '[dependency-groups]\ndev = [{include-group = "unknown"}]\n',
+            False, {"dependency-groups.dev"},
+        ),
+        "invalid_spdx": (base + 'license = "fictitious-license"\n', False, {"project.license"}),
+        "invalid_entry_point": (
+            base + '[project.scripts]\nhello = "module:one:two"\n', False, {"project.scripts.hello"},
+        ),
+    }
+    results = []
+    with tempfile.TemporaryDirectory(prefix="peaches-metadata-controls-") as directory:
+        root = Path(directory)
+        if run([ruff, "--version"], root).strip() != RUFF_VERSION:
+            raise ValueError(f"Expected {RUFF_VERSION}")
+        config = root / "peaches.toml"
+        config.write_text('[tool.peaches.lint]\nselect = ["RUF200"]\n', encoding="utf-8")
+        for name, (source, ruff_finding, fields) in fixtures.items():
+            project = root / "pyproject.toml"
+            project.write_text(source, encoding="utf-8")
+            reference = json.loads(run([
+                ruff, "check", "--isolated", "--no-cache", "--select", "RUF200",
+                "--output-format", "json", project.name,
+            ], root, (int(ruff_finding),)))
+            report = json.loads(run([
+                sys.executable, "-I", "-m", "peaches", "lint", "--config", str(config),
+                "--json", project.name,
+            ], root, (int(bool(fields)),)))
+            file, = report["files"]
+            diagnostics = file["diagnostics"]
+            observed = {
+                item["message"].removeprefix("Invalid pyproject.toml: ").partition(":")[0]
+                for item in diagnostics
+            }
+            if (
+                bool(reference) != ruff_finding or any(item["code"] != "RUF200" for item in reference)
+                or file["path"] != project.name or observed != fields
+                or any(item["code"] != "RUF200" or item["span"]["start"]["line"] != 1 for item in diagnostics)
+            ):
+                raise ValueError(f"{name}: Ruff {reference}, Peaches {diagnostics}")
+            results.append({"fixture": name, "ruff_findings": len(reference), "peaches_fields": sorted(observed)})
+    return {"reference": RUFF_VERSION, "fixtures": results}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evok", nargs="?", type=Path, help="Evok source checkout")
     parser.add_argument("--ruff", default="ruff")
     options = parser.add_mutually_exclusive_group()
+    options.add_argument("--metadata", action="store_true", help="Compare static project metadata")
     options.add_argument("--controls", action="store_true", help="Use a disposable comparison fixture")
     options.add_argument("--inventory", type=Path, help="Classify a recorded Ruff policy without executing Ruff")
     args = parser.parse_args()
-    if sum((args.evok is not None, args.controls, args.inventory is not None)) != 1:
-        parser.error("Select an Evok checkout, --controls or --inventory")
+    if sum((args.evok is not None, args.controls, args.metadata, args.inventory is not None)) != 1:
+        parser.error("Select an Evok checkout, --controls, --metadata or --inventory")
+    if args.metadata:
+        print(json.dumps(metadata_controls(args.ruff), indent=2, sort_keys=True))
+        return 0
     if args.inventory is not None:
         print(json.dumps(snapshot_coverage(args.inventory), indent=2, sort_keys=True))
         return 0
