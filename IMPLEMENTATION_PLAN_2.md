@@ -144,6 +144,15 @@ ease of suppression and whether the behavior already has a required syntax
 diagnostic. Use a family to organize delivery and select individual codes
 for the versioned gate.
 
+`B006` and `B039` are opt-in diagnostics for direct mutable argument and
+`ContextVar` defaults. The selected scope covers mutable literals,
+comprehensions, and known built-in and `collections` constructor identities.
+Dynamic factories, compound expressions, lambda defaults and stub argument
+defaults remain outside this scope. `B006` reports a mutable object even through a read-only type
+annotation because the annotation leaves the shared object intact. Run
+`scripts/qualify_ruff_core.py --bugbear` with Ruff 0.17.6 for the recorded
+locations, exits and annotation difference. Loop captures remain PEACH-68 work.
+
 ## Complete the policy contract
 
 ### Configuration and discovery

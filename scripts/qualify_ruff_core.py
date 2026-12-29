@@ -50,6 +50,44 @@ _BINDINGS = {
 # declines to diagnose an unused import in this case.
 _BINDING_DIFFERENCES = {"dynamic_namespace": {("F401", 1, 8)}}
 
+_BUGBEAR_CODES = ("B006", "B039")
+_BUGBEAR = {
+    "mutable_defaults": (
+        "from collections import deque as queue\n"
+        "async def sample(café=[], /, *, pending=queue(), maybe=None): ...\n"
+        "def mappings(cache={key: key for key in ()}, *, seen=set()): ...\n"
+        "def intentional(cache={}): ...  # noqa: B006\n",
+        {"B006"},
+    ),
+    "mutable_contextvar": (
+        "import contextvars as ctx\nfrom contextvars import ContextVar as Slot\n"
+        "café = ctx.ContextVar('a', default={})\n"
+        "slot = Slot('b', default=list())\n"
+        "def fake(Slot):\n    return Slot('c', default=[])\n",
+        {"B039"},
+    ),
+    "immutable_or_dynamic_defaults": (
+        "from contextvars import ContextVar\ndef list(): ...\n"
+        "def plain(value=None, *, data=(1, 2), factory=list()): ...\n"
+        "plain_slot = ContextVar('a', default=())\n"
+        "unknown_slot = ContextVar('a', **kwargs)\n"
+        "make = lambda data=[]: data\n",
+        set(),
+    ),
+    "mutable_read_only_annotation": (
+        "from typing import Sequence\ndef sample(values: Sequence[int] = []): ...\n",
+        set(),
+    ),
+    "mutable_stub_defaults.pyi": (
+        "from contextvars import ContextVar\n"
+        "slot = ContextVar('slot', default=[])\n"
+        "def example(default=[]): ...\n",
+        {"B039"},
+    ),
+}
+# A read-only interface annotation does not change the shared object.
+_BUGBEAR_DIFFERENCES = {"mutable_read_only_annotation": [("B006", 2, 36)]}
+
 _WILDCARD = {
     "wildcard_reference": (
         "print(before)\nfrom sample import *\nknown = 3\n"
@@ -720,6 +758,7 @@ def main():
     mode.add_argument("--formats", action="store_true", help="Compare literal format strings")
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
     mode.add_argument("--bindings", action="store_true", help="Compare binding boundaries")
+    mode.add_argument("--bugbear", action="store_true", help="Compare selected mutable defaults")
     parser.add_argument("--admit", action="append", metavar="CODE", help="Require bounded binding evidence for a rule")
     parser.add_argument(
         "--ledger", type=Path,
@@ -727,6 +766,8 @@ def main():
     )
     args = parser.parse_args()
     evidence = None
+    if args.bugbear and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
+        parser.error("Expected ruff 0.17.6")
     if args.admit:
         if not args.bindings:
             parser.error("--admit requires --bindings")
@@ -746,6 +787,8 @@ def main():
             codes, fixtures = ("F405",), _WILDCARD
         elif args.bindings:
             codes, fixtures = _BINDING_CODES, _BINDINGS
+        elif args.bugbear:
+            codes, fixtures = _BUGBEAR_CODES, _BUGBEAR
         elif args.statement_boundaries:
             codes, fixtures = _STATEMENT_BOUNDARY_CODES, _STATEMENT_BOUNDARIES
         elif args.formats:
@@ -756,7 +799,7 @@ def main():
             codes, fixtures = (_STATEMENT_CODES, _STATEMENTS) if args.statements else (_CODES, _FIXTURES)
         settings = (
             f"select = {json.dumps(codes)}"
-            if any((args.statements, args.wildcard, args.imports, args.formats, args.statement_boundaries, args.bindings)) else 'profile = "wispsy-core-v1"'
+            if fixtures is not _FIXTURES else 'profile = "wispsy-core-v1"'
         )
         (root / "pyproject.toml").write_text(f"[tool.peaches.lint]\n{settings}\n", encoding="utf-8")
         for name, fixture in fixtures.items():
@@ -822,7 +865,8 @@ def main():
                 code = "W291" if item["code"] == "PCH001" else item["code"]
                 actual.append((code, row, column))
             difference = _BINDING_DIFFERENCES.get(name, set())
-            compared = [item for item in expected if item not in difference]
+            additions = _BUGBEAR_DIFFERENCES.get(name, [])
+            compared = sorted([item for item in expected if item not in difference] + additions)
             if (
                 sorted(actual) != compared
                 or not difference.issubset(expected)
@@ -839,8 +883,8 @@ def main():
             }
             if evidence is not None:
                 continue
-            if difference:
-                print(f"{name}: documented differences {sorted(difference)}, exits {ruff_status}/{peach_status}")
+            if difference or additions:
+                print(f"{name}: Ruff-only {sorted(difference)}, Peaches-only {additions}, exits {ruff_status}/{peach_status}")
             else:
                 print(f"{name}: matched {len(expected)} diagnostics, status {ruff_status}")
 
