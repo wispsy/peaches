@@ -31,6 +31,38 @@ class FormatRuleTests(unittest.TestCase):
         self.assertEqual(diagnostics[0].span.start.byte_column, len("print('café', ".encode()))
         self.assertFalse(report.passed)
 
+    def test_percent_format_lints_known_substitutions_without_evaluating_operands(self):
+        source = (
+            "data = '%(name)s' % (name,)\n"
+            "data = '%s %s' % {'name': value}\n"
+            "data = '%(name)s' % {'extra': value}\n"
+            "data = '%(name)*s' % {'name': value}\n"
+            "data = '%*.*f' % (3, value)\n"
+            "print('café', '%Q' % value)\n"
+            "data = 'escaped %%' % {'ignored': value}\n"
+            "data = '%s' % (*args,)\n"
+            "data = '%(name)s' % {**mapping, other: value}\n"
+            "data = '%s' % ()  # noqa: F507\n"
+            "data = 'concat %' 's' % ()\n"
+            "data = '%s' % function()\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "sample.py"
+            config = root / "pyproject.toml"
+            path.write_text(source, encoding="utf-8")
+            codes = [f"F{code}" for code in range(501, 510)]
+            config.write_text(f"[tool.peaches.lint]\nselect = {codes!r}\n", encoding="utf-8")
+            findings = lint(path, config=config).files[0].diagnostics
+        self.assertEqual(
+            [(item.span.start.line, item.code) for item in findings],
+            [
+                (1, "F502"), (2, "F503"), (2, "F507"), (3, "F504"), (3, "F505"),
+                (4, "F506"), (4, "F508"), (5, "F507"), (6, "F509"), (11, "F507"),
+            ],
+        )
+        self.assertEqual(findings[-2].span.start.byte_column, len("print('café', ".encode()))
+
     def test_brace_format_checks_structure_without_resolving_fields(self):
         source = (
             "# ruff: noqa: F501\n"

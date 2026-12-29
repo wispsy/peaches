@@ -472,6 +472,33 @@ _STATEMENTS = {
 }
 
 
+_FORMAT_CODES = tuple(f"F{code}" for code in range(501, 510))
+_FORMATS = {
+    "percent_format_arguments": (
+        "print('café', '%(name)s' % (name,))\n"
+        "data = '%s %s' % {'name': value}\n"
+        "data = '%(name)s' % {'extra': value}\n"
+        "data = '%(name)*s' % {'name': value}\n"
+        "data = '%*.*f' % (3, value)\n"
+        "data = '%Q' % value\n"
+        "data = '%s' % ()  # noqa: F507\n",
+        {"F502", "F503", "F504", "F505", "F506", "F507", "F508", "F509"},
+    ),
+    "percent_format_arguments_boundaries": (
+        "data = '%s' % [left, right]\n"
+        "data = '%s' % {'name': value}\n"
+        "data = '%(a(b)c)s' % {'a(b)c': value}\n"
+        "data = '%% %*.*f' % (width, precision, value)\n"
+        "data = '%s %s' % (*unknown,)\n"
+        "data = '%(name)s' % {**unknown}\n"
+        "data = '%s' % unknown\n"
+        "data = b'%s' % ()\n"
+        "data = '%Q' % value  # noqa: F509\n",
+        set(),
+    ),
+}
+
+
 def _run(command, cwd):
     result = subprocess.run(
         command, cwd=cwd, capture_output=True, check=False, timeout=30
@@ -528,6 +555,7 @@ def main():
     mode.add_argument("--statements", action="store_true", help="Compare opt-in statement rules")
     mode.add_argument("--discovery", action="store_true", help="Compare source selection")
     mode.add_argument("--imports", action="store_true", help="Compare import correctness and recovery")
+    mode.add_argument("--formats", action="store_true", help="Compare literal format strings")
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
     args = parser.parse_args()
     if args.discovery:
@@ -537,13 +565,15 @@ def main():
         root = Path(directory)
         if args.wildcard:
             codes, fixtures = ("F405",), _WILDCARD
+        elif args.formats:
+            codes, fixtures = _FORMAT_CODES, _FORMATS
         elif args.imports:
             codes, fixtures = _IMPORT_CODES, _IMPORTS
         else:
             codes, fixtures = (_STATEMENT_CODES, _STATEMENTS) if args.statements else (_CODES, _FIXTURES)
         settings = (
             f"select = {json.dumps(codes)}"
-            if args.statements or args.wildcard or args.imports else 'profile = "wispsy-core-v1"'
+            if args.statements or args.wildcard or args.imports or args.formats else 'profile = "wispsy-core-v1"'
         )
         (root / "pyproject.toml").write_text(f"[tool.peaches.lint]\n{settings}\n", encoding="utf-8")
         for name, fixture in fixtures.items():
