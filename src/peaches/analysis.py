@@ -54,14 +54,45 @@ def _compile_span(source: str, error: SyntaxError) -> Span:
     return Span(start, max(start, end))
 
 
+def _recover_future_tree(
+    parsed: ParseResult, feature_version: int | None,
+) -> tuple[ast.Module | None, tuple[Token, ...]]:
+    # A leading statement prevents CPython from applying the future preamble
+    # during AST parsing. Keep the original syntax failure and source positions.
+    prefix = "pass\n"
+    recovered = parse(
+        prefix + parsed.source, filename=parsed.filename, feature_version=feature_version,
+    )
+    tree = recovered.tree
+    if tree is None:
+        return None, ()
+    del tree.body[0]
+    ast.increment_lineno(tree, -1)
+
+    def shift(point: Position) -> Position:
+        return Position(point.line - 1, point.byte_column, point.byte_offset - len(prefix))
+
+    tokens = tuple(
+        replace(token, span=Span(shift(token.span.start), shift(token.span.end)))
+        for token in recovered.tokens
+        if token.span.start.line > 1
+    )
+    return tree, tokens
+
+
 def _analyse(
     source: bytes, path: Path, feature_version: int | None,
 ) -> tuple[ParseResult, ast.Module | None]:
     parsed = parse(source, filename=str(path), feature_version=feature_version)
     if parsed.tree is None:
         diagnostics = []
+        rejected_tree = None
         for item in parsed.diagnostics:
-            if feature_version is not None and item.code == "PY001":
+            if item.code == "PY001" and item.message.startswith("future feature "):
+                rejected_tree, tokens = _recover_future_tree(parsed, feature_version)
+                parsed = replace(parsed, tokens=tokens)
+                diagnostic = Diagnostic(item.code, item.message, item.span)
+            elif feature_version is not None and item.code == "PY001":
                 diagnostic = Diagnostic(
                     "PY003",
                     f"Python 3.{feature_version} grammar: {item.message}",
@@ -72,7 +103,7 @@ def _analyse(
             else:
                 diagnostic = Diagnostic(item.code, item.message, item.span)
             diagnostics.append(diagnostic)
-        return replace(parsed, diagnostics=tuple(diagnostics)), None
+        return replace(parsed, diagnostics=tuple(diagnostics)), rejected_tree
     try:
         compile(parsed.tree, str(path), "exec", dont_inherit=True)
     except SyntaxError as error:

@@ -170,6 +170,13 @@ Select `F402` to flag loop targets that replace earlier imports in lexical scope
 It covers explicit loops, including unpacking and async loops. Conditional
 imports are deferred until their reaching definitions can be established.
 
+Select `F404`, `F406` and `F407` to check the future-import preamble,
+wildcard imports outside module scope, and unknown future features. These
+rules may inspect the parsed tree after CPython rejects the module. A
+suppression applies to its lint finding and leaves the syntax diagnostic
+visible. Relative imports from a package's `__future__` module use ordinary import
+semantics. Rules that request `parsed_tree` may also request `tokens`.
+
 Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
 honors both line and file suppressions.
