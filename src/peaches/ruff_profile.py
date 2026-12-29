@@ -73,7 +73,8 @@ def _import_shadowed_by_loop(context: RuleContext):
             previous = bisect_left(sites, boundary, key=lambda site: site.span.start) - 1
             if previous >= 0:
                 prior = sites[previous]
-                if prior.kind in {"import", "future_import"} and not prior.conditional:
+                visible = not prior.conditional or prior.guard_path == target.guard_path
+                if prior.kind in {"import", "future_import"} and visible:
                     yield Finding(
                         target.span,
                         f"Import {target.name!r} from line {prior.span.start.line} shadowed by loop variable",

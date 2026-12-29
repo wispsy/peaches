@@ -167,8 +167,10 @@ as in `# ruff: noqa: F401, F821`, to limit the suppression. Diagnostics
 contain no automatic edits.
 
 Select `F402` to flag loop targets that replace earlier imports in lexical scope.
-It covers explicit loops, including unpacking and async loops. Conditional
-imports are deferred until their reaching definitions can be established.
+It covers explicit loops, including unpacking and async loops. For a
+conditional import it compares bindings in the same structural region,
+including the success path of a try statement. Nested or separate conditional
+regions do not by themselves establish that the import reaches a loop.
 
 Select `F404`, `F406` and `F407` to check the future-import preamble,
 wildcard imports outside module scope, and unknown future features. These

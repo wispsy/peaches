@@ -85,3 +85,13 @@ class ImportRuleTests(unittest.TestCase):
         else:
             expected = []
         self.assertEqual([item.code for item in file.diagnostics], expected)
+
+    def test_guarded_loop_imports_require_the_same_region(self):
+        file = lint_source(
+            "if flag:\n    import thing\n    for thing in items:\n        pass\n"
+            "if flag:\n    import optional\n    if inner:\n        for optional in items:\n            pass\n"
+            "try:\n    import resource\nexcept ImportError:\n    for unrelated in items:\n        pass\n"
+            "else:\n    for resource in items:\n        pass\n",
+            "F402",
+        )
+        self.assertEqual([d.span.start.line for d in file.diagnostics], [3, 16])

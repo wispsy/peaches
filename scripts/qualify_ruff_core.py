@@ -128,8 +128,26 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
-_IMPORT_CODES = ("F404", "F406", "F407")
+_IMPORT_CODES = ("F402", "F404", "F406", "F407")
 _IMPORTS = {
+    "guarded_loop_imports": (
+        "if enabled:\n    import example as café\n    for café in values:\n        pass\n"
+        "else:\n    import other\n    for other in values:\n        pass\n"
+        "try:\n    import resource\nexcept ImportError:\n    import fallback\n"
+        "    for fallback in values:\n        pass\n"
+        "else:\n    for resource in values:\n        pass\n"
+        "with context():\n    import local\n    for local in values:\n        pass\n"
+        "match value:\n    case 1:\n        import matched\n        for matched in values:\n            pass\n",
+        {"F402"}, False,
+    ),
+    "separate_loop_import_regions": (
+        "if enabled:\n    import first\nelse:\n    for first in values:\n        pass\n"
+        "if enabled:\n    import nested\n    if other:\n        for nested in values:\n            pass\n"
+        "if enabled:\n    import later\nfor later in values:\n    pass\n"
+        "try:\n    import resource\nfinally:\n    for resource in values:\n        pass\n"
+        "for resource in values:\n    pass\n",
+        set(), False,
+    ),
     "future_preamble": (
         '"""Docstring."""\nfrom __future__ import annotations\n'
         'from __future__ import division as divide\n',
