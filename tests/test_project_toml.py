@@ -110,6 +110,16 @@ class ProjectTomlTests(unittest.TestCase):
         path.write_text(source, encoding="utf-8")
         return lint(path, config=self.config).files[0].diagnostics
 
+    def test_shared_primitives_validate_requirement_syntax_without_runtime_markers(self):
+        prefix = '[project]\nname = "example"\nversion = "v1.0RC2"\n'
+        self.assertFalse(self.lint_metadata(
+            prefix + """dependencies = ["Demo===vendor-build; extras == 'custom'"]\n""",
+        ))
+        (finding,) = self.lint_metadata(prefix + """dependencies = ["Demo; unknown == 'custom'"]\n""")
+        self.assertEqual(finding.code, "RUF200")
+        self.assertEqual(finding.span.start.line, 4)
+        self.assertIn("invalid requirement", finding.message)
+
     def test_spdx_expression_validation_preserves_license_key_span(self):
         prefix = '[project]\nname = "demo"\nversion = "1"\n'
         self.assertFalse(self.lint_metadata(prefix + 'license = "mit or LicenseRef-Private"\n'))

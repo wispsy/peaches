@@ -9,9 +9,8 @@ from functools import cached_property
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
-from packaging.requirements import InvalidRequirement, Requirement
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
+from evok.pep440 import BitPackedVersion, SpecifierSet
+from evok.requirements import Requirement
 from parse_py3 import Position, Span
 
 from .analysis import SourceContext
@@ -60,21 +59,21 @@ _GENERIC_ALIASES = {
 }
 
 
-def _declared_floor(declaration: str) -> Version | None:
+def _declared_floor(declaration: str) -> BitPackedVersion | None:
     try:
         specifiers = SpecifierSet(declaration)
-    except InvalidSpecifier:
+    except ValueError:
         return None
     candidates = []
-    for specifier in specifiers:
-        match = re.fullmatch(r"3\.(\d+)(?:\.(\d+))?(\.\*)?", specifier.version)
-        if not match or specifier.operator not in {">=", ">", "~=", "=="}:
+    for specifier in specifiers.clauses:
+        match = re.fullmatch(r"3\.(\d+)(?:\.(\d+))?(\.\*)?", specifier.target_str)
+        if not match or specifier.op not in {">=", ">", "~=", "=="}:
             continue
         minor, patch, wildcard = match.groups()
-        if wildcard and specifier.operator != "==":
+        if wildcard and specifier.op != "==":
             continue
-        patch_number = int(patch or 0) + (specifier.operator == ">")
-        candidates.append(Version(f"3.{minor}.{patch_number}"))
+        patch_number = int(patch or 0) + (specifier.op == ">")
+        candidates.append(BitPackedVersion(f"3.{minor}.{patch_number}"))
     if not candidates:
         return None
     floor = max(candidates)
@@ -85,7 +84,7 @@ def _declared_floor(declaration: str) -> Version | None:
 class PythonVersionAdvice:
     config: Path
     roots: tuple[Path, ...]
-    floor: Version
+    floor: BitPackedVersion
     declaration: str
     dependencies: tuple[str, ...]
     target: int | None
@@ -124,7 +123,7 @@ class PythonVersionAdvice:
         tree = file._session_tree
         if tree is None or not self.applies_to(file.path):
             return
-        floor = self.floor.minor
+        floor = self.floor.release[1]
         if 7 <= floor < sys.version_info.minor and (self.target is None or self.target > floor):
             try:
                 ast.parse(file.source, filename=file.path, feature_version=floor)
@@ -194,7 +193,7 @@ class PythonVersionAdvice:
         span = Span(start, start)
         for declaration in self.dependencies:
             try:
-                requirement = Requirement(declaration)
+                requirement = Requirement.parse(declaration)
                 if requirement.marker is not None or requirement.url is not None:
                     continue
                 installed = distribution(requirement.name)
@@ -204,7 +203,7 @@ class PythonVersionAdvice:
                 required = installed.metadata.get("Requires-Python")
                 if not required or SpecifierSet(required).contains(self.floor):
                     continue
-            except (InvalidRequirement, InvalidSpecifier, InvalidVersion, PackageNotFoundError):
+            except (ValueError, PackageNotFoundError):
                 continue
             candidate = f"{requirement.name} {version}"
             yield Assessment(

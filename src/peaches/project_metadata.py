@@ -10,10 +10,8 @@ from email.message import Message
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from packaging.requirements import InvalidRequirement, Requirement
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.utils import InvalidName, canonicalize_name
-from packaging.version import InvalidVersion, Version
+from evok.pep440 import BitPackedVersion, SpecifierSet
+from evok.requirements import Requirement, canonical_name
 
 from .spdx import InvalidLicenseExpression, canonicalize_license_expression
 from .toml_keys import KeyPath
@@ -58,9 +56,9 @@ def _project_issues(project: dict) -> Iterator[MetadataIssue]:
     name = project.get("name")
     try:
         if not isinstance(name, str):
-            raise InvalidName
-        canonicalize_name(name, validate=True)
-    except InvalidName:
+            raise ValueError
+        canonical_name(name, validate=True)
+    except ValueError:
         yield MetadataIssue(("project", "name"), "expected a valid distribution name")
 
     dynamic_value = project.get("dynamic", [])
@@ -81,18 +79,18 @@ def _project_issues(project: dict) -> Iterator[MetadataIssue]:
     else:
         try:
             if not isinstance(version, str):
-                raise InvalidVersion
-            Version(version)
-        except InvalidVersion:
+                raise ValueError
+            BitPackedVersion(version)
+        except ValueError:
             yield MetadataIssue(("project", "version"), "expected a PEP 440 version string")
 
     requires_python = project.get("requires-python", _UNSET)
     if requires_python is not _UNSET:
         try:
             if not isinstance(requires_python, str):
-                raise InvalidSpecifier
+                raise ValueError
             SpecifierSet(requires_python)
-        except InvalidSpecifier:
+        except ValueError:
             yield MetadataIssue(("project", "requires-python"), "expected a Python version specifier string")
 
     if "description" in project and (
@@ -106,8 +104,8 @@ def _project_issues(project: dict) -> Iterator[MetadataIssue]:
 
 def _requirement_issue(value: str, field: KeyPath) -> Iterator[MetadataIssue]:
     try:
-        Requirement(value)
-    except InvalidRequirement:
+        Requirement.parse(value)
+    except ValueError:
         yield MetadataIssue(field, f"invalid requirement {value!r}")
 
 
@@ -125,8 +123,8 @@ def _normalized_names(
     spellings = {}
     for name in table:
         try:
-            normalized = canonicalize_name(name, validate=True)
-        except InvalidName:
+            normalized = canonical_name(name, validate=True)
+        except ValueError:
             yield name, None, MetadataIssue((*field, name), f"invalid name {name!r}")
             continue
         if normalized in spellings:
@@ -263,7 +261,7 @@ def _dependency_group_issues(groups: dict) -> Iterator[MetadataIssue]:
             if isinstance(item, str):
                 yield from _requirement_issue(item, (*field, name))
             elif isinstance(item, dict) and item.keys() == {"include-group"} and isinstance(item["include-group"], str):
-                target = canonicalize_name(item["include-group"])
+                target = canonical_name(item["include-group"])
                 if target not in names:
                     yield MetadataIssue((*field, name), f"unknown included group {item['include-group']!r}")
                 else:

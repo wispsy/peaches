@@ -9,7 +9,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{name = "ellainng"}]
 dependencies = [
-    "packaging>=24.2",
+    "evok>=0.18.0,<0.19",
     "parse-py3>=0.1.0,<0.2",
     "parse-toml>=0.1.2,<0.2",
 ]
