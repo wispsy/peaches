@@ -21,7 +21,7 @@ from .analysis import (
 from .checker import FileReport, ProjectReport, file_report
 from .diagnostics import Category, Diagnostic, RelatedLocation, Severity, SourceEdit
 from .discovery import (
-    PYPROJECT_NAME, SourceSelection, configured_strings, select_sources, source_paths,
+    PYPROJECT_NAME, SourceSelection, configured_strings, read_settings, select_sources, source_paths,
 )
 
 _SEVERITIES = frozenset(("error", "warning", "info"))
@@ -143,6 +143,50 @@ def _ignored_codes(value: object, name: str) -> frozenset[str]:
     return frozenset(codes)
 
 
+def _lint_settings(selection: SourceSelection) -> tuple[dict, Path]:
+    """Resolve explicit lint-only inheritance from oldest parent to child."""
+    path, document = selection.config_path, selection.settings
+    layers = []
+    seen = set()
+    while True:
+        identity = path.resolve()
+        if identity in seen:
+            raise ValueError(f"Lint configuration inheritance cycle at {path}")
+        seen.add(identity)
+        settings = document.get("lint", {})
+        if not isinstance(settings, dict):
+            raise ValueError("Expected a [tool.peaches.lint] table")
+        if unknown := sorted(
+            settings.keys() - {"extend", "profile", "select", "severity", "ignore", "per-file-ignores"}
+        ):
+            raise ValueError(f"Unknown lint setting: {', '.join(unknown)}")
+        if "profile" in settings and "select" in settings:
+            raise ValueError("A versioned lint profile cannot be combined with explicit rule selection")
+        layer = settings.copy()
+        layers.append((path, layer))
+        if "extend" not in layer:
+            break
+        parent = layer.pop("extend")
+        if not isinstance(parent, str) or not parent.strip():
+            raise ValueError(f"Expected lint.extend to be a nonempty TOML path in {path}")
+        parent_path = path.parent / parent
+        try:
+            path, document, _ = read_settings(parent_path)
+        except ValueError as error:
+            raise ValueError(f"{parent_path}: {error}") from error
+
+    effective = {}
+    per_file_dir = selection.config_path.parent.resolve()
+    for path, layer in reversed(layers):
+        if "profile" in layer or "select" in layer:
+            effective.pop("profile", None)
+            effective.pop("select", None)
+        if "per-file-ignores" in layer:
+            per_file_dir = path.parent.resolve()
+        effective.update(layer)
+    return effective, per_file_dir
+
+
 @dataclass(frozen=True)
 class LintPolicy:
     rules: tuple[Rule, ...]
@@ -156,13 +200,7 @@ class LintPolicy:
     ) -> "LintPolicy":
         from .builtins import QUALIFIED_CORE_RULES, WISPSY_CORE_V1
 
-        settings = selection.settings.get("lint", {})
-        if not isinstance(settings, dict):
-            raise ValueError("Expected a [tool.peaches.lint] table")
-        if unknown := sorted(
-            settings.keys() - {"profile", "select", "severity", "ignore", "per-file-ignores"}
-        ):
-            raise ValueError(f"Unknown lint setting: {', '.join(unknown)}")
+        settings, per_file_dir = _lint_settings(selection)
         configured_profile = settings.get("profile")
         if profile is not None and "profile" in settings and profile != configured_profile:
             raise ValueError("Requested lint profile differs from the configured profile")
@@ -189,7 +227,7 @@ class LintPolicy:
                 raise ValueError(f"Rule outside {profile}: {', '.join(unsupported)}")
         return cls(
             tuple(rule for rule in configured if rule.code not in ignored),
-            selection.config_path.parent.resolve(),
+            per_file_dir,
             per_file,
             profile,
         )
@@ -319,6 +357,7 @@ def lint(
     exclude: Iterable[str] | None = None,
     config: str | Path | None = None,
     profile: str | None = None,
+    isolated: bool = False,
 ) -> ProjectReport:
     """Evaluate selected lint rules on Python and eligible project files."""
     selection = select_sources(
@@ -327,6 +366,7 @@ def lint(
         exclude=exclude,
         feature_version=feature_version,
         config=config,
+        isolated=isolated,
     )
     policy = LintPolicy.from_selection(selection, rules, profile)
     paths = source_paths(selection, include_pyproject=any(rule.project_file for rule in policy.rules))
