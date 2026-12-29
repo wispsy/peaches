@@ -152,6 +152,15 @@ path resolution for globs and relative roots, extension versus replacement
 semantics, unknown/conflicting settings and cyclic inheritance. Expose the
 effective configuration and rule inventory without loading project Python.
 
+An active config may set `extend` under `[tool.peaches.lint]` to inherit
+another TOML file's lint settings. Relative paths resolve from the declaring
+config. Each child key replaces the inherited key, including ignore arrays
+and severity or per-file tables. A child profile or selection replaces either
+kind of inherited selection. Per-file globs resolve from the config that
+declared the effective table. Cycles and missing parent files are invocation
+errors. Source discovery and target settings come from the active config
+and CLI, and `lint --isolated` bypasses the configuration chain.
+
 Support rule selectors and exact code precedence, severity, ignores,
 per-file selections and ignores, per-file target versions and the project
 Python declaration. Exercise nested directories, explicit overrides,
@@ -260,6 +269,8 @@ Evok uses `ruff check .`, so its first lint migration has no formatter prerequis
 | [PEACH-75](https://github.com/wispsy/peaches/issues/206) | Design and independently qualify Python formatting | PEACH-73 and PEACH-74. |
 | [PEACH-76](https://github.com/wispsy/peaches/issues/207) | Freeze and qualify Wispsy Core v2 | PEACH-60, PEACH-61–PEACH-73 for selected scope. Broad audit coverage is tracked separately. |
 | [PEACH-77](https://github.com/wispsy/peaches/issues/208) | Adopt the qualified Wispsy Core v2 gate and retain the Ruff audit | PEACH-76 and #80. Formatting and package publication are independent. |
+| [PEACH-78](https://github.com/wispsy/peaches/issues/230) | Unify project TOML parsing and adopt shared packaging primitives | [parse-toml Python 3.12](https://github.com/wispsy/parse-toml/issues/9), [shared primitives](https://github.com/wispsy/evok/issues/198), and PEACH-79 for full dependency removal. |
+| [PEACH-79](https://github.com/wispsy/peaches/issues/234) | Qualify SPDX license expression validation | Inventory first-party support and qualify against the SPDX data and `packaging`. |
 
 The first batch lands this plan, makes the pinned coverage inventory
 reproducible, and starts the opt-in percent and brace format-string checks.
