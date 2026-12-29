@@ -83,8 +83,9 @@ Promote the malformed nested `pyproject.toml` control from
 `scripts/qualify_evok_ruff.py --controls` into positive Peaches coverage for
 `RUF200`. Deliver TOML syntax detection and project schema validation as
 independently reviewable slices. The opt-in syntax slice uses released
-parse-toml on Python 3.14+ and `tomllib` on 3.12 and 3.13. Schema validation
-and a common parser release for all supported hosts remain follow-up work.
+parse-toml on Python 3.14+ and `tomllib` on 3.12 and 3.13. The metadata
+slice validates standardized declarations and qualifies the differences from
+Ruff. Source-key locations and a common parser release remain follow-up work.
 
 - Evaluate Wispsy [parse-toml](https://github.com/wispsy/parse-toml) as the
   parsing owner. Its current `0.1.1` contract wraps `tomllib` and provides
