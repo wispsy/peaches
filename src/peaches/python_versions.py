@@ -1,5 +1,7 @@
 """Evidence about a project's declared minimum Python version."""
 
+from __future__ import annotations
+
 import ast
 import re
 import sys
@@ -8,9 +10,8 @@ from dataclasses import dataclass
 from functools import cached_property
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from evok.pep440 import BitPackedVersion, SpecifierSet
-from evok.requirements import Requirement
 from parse_py3 import Position, Span
 
 from .analysis import SourceContext
@@ -24,6 +25,9 @@ from .assessment import (
     Observation,
 )
 from .discovery import SourceSelection
+
+if TYPE_CHECKING:
+    from evok.pep440 import BitPackedVersion
 
 PYTHON_ADVISORY_CODES = frozenset({"PCH202", "PCH203", "PCH204", "PCH205"})
 
@@ -60,6 +64,8 @@ _GENERIC_ALIASES = {
 
 
 def _declared_floor(declaration: str) -> BitPackedVersion | None:
+    from evok.pep440 import BitPackedVersion, SpecifierSet
+
     try:
         specifiers = SpecifierSet(declaration)
     except ValueError:
@@ -189,6 +195,9 @@ class PythonVersionAdvice:
         )
 
     def for_project(self) -> Iterator[Assessment]:
+        from evok.pep440 import SpecifierSet
+        from evok.requirements import Requirement
+
         start = Position(1, 0, 0)
         span = Span(start, start)
         for declaration in self.dependencies:

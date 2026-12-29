@@ -50,8 +50,9 @@ def main():
                     str(python),
                     "-I",
                     "-c",
-                    "from importlib.util import find_spec; "
-                    "assert find_spec('packaging') is None, 'Unexpected runtime Packaging dependency'",
+                    "import sys; from importlib.util import find_spec; from peaches import cli; "
+                    "assert find_spec('packaging') is None, 'Unexpected runtime Packaging dependency'; "
+                    "assert 'evok' not in sys.modules, 'Peaches CLI preloaded Evok before test coverage'",
                 ],
                 outside,
             )
