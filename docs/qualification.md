@@ -174,6 +174,13 @@ selected the repository's configuration explicitly with
 The versioned profile qualifies a bounded policy. Full mandatory-profile
 replacement remains open in [PEACH-49](https://github.com/wispsy/peaches/issues/80).
 
+Run `python scripts/qualify_evok_ruff.py --inventory docs/evok-ruff-profile.json`
+to classify the recorded Evok policy against the installed Peaches rule catalog
+without running Ruff. The inventory distinguishes direct and partial mappings,
+missing active codes, out-of-policy implementations and reference inputs.
+A direct mapping identifies an implemented diagnostic. The comparison reports
+supply the separate evidence of matching behavior.
+
 With Peaches installed, run `python scripts/qualify_evok_ruff.py /path/to/evok`
 to compare the active root policy with Ruff 0.17.6. The JSON report records
 the Evok revision and working-tree state, independent Python file selections,

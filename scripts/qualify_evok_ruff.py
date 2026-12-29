@@ -8,11 +8,53 @@ import sys
 import tempfile
 from pathlib import Path
 
+from peaches.builtins import RULE_CATALOG
+
 RUFF_VERSION = "ruff 0.17.6"
 PYTHON_SUFFIXES = {".py", ".pyi"}
-SUPPORTED = {"E402", "E701", "E702", "E703", "E722", "E731", "F401", "F403", "F405", "F541",
-             "F601", "F602", "F631", "F632", "F634", "F811", "F821", "F822", "F823", "F841", "F842", "F901", "W291"}
-RUFF_CODES = {"PCH001": "W291"}
+RULE_CODE = re.compile(r"[A-Z]+[0-9]+")
+PARTIAL_MAPPINGS = {"W291": "PCH001"}
+RUFF_CODES = {native: reference for reference, native in PARTIAL_MAPPINGS.items()}
+
+
+def coverage(enabled, files, include=()):
+    """Classify support from the installed catalog, independently of observed parity."""
+    codes = {rule.code for rule in RULE_CATALOG}
+    if missing := set(PARTIAL_MAPPINGS.values()) - codes:
+        raise ValueError(f"Partial mappings missing from Peaches: {sorted(missing)}")
+    implemented = {code for code in codes if not code.startswith("PCH")}
+    direct = sorted(enabled & implemented)
+    partial = sorted(enabled & PARTIAL_MAPPINGS.keys())
+    missing = sorted(enabled - implemented - PARTIAL_MAPPINGS.keys())
+    return {
+        "implemented_rules": sorted(implemented),
+        "active_implemented_rules": direct,
+        "active_partial_rules": {code: PARTIAL_MAPPINGS[code] for code in partial},
+        "active_missing_rules": missing,
+        "active_pyflakes_rules": sorted(code for code in enabled if re.fullmatch(r"F[0-9]+", code)),
+        "outside_active_policy": sorted(implemented - enabled),
+        "reference_include": sorted(include),
+        "python_files": sorted(path for path in files if Path(path).suffix in PYTHON_SUFFIXES),
+        "other_reference_files": sorted(path for path in files if Path(path).suffix not in PYTHON_SUFFIXES),
+    }
+
+
+def snapshot_coverage(path):
+    snapshot = json.loads(path.read_bytes())
+    if snapshot["reference"] != RUFF_VERSION:
+        raise ValueError(f"Expected snapshot reference {RUFF_VERSION}")
+    enabled = snapshot["enabled_rules"]
+    if (
+        not isinstance(enabled, list) or not enabled
+        or any(not isinstance(code, str) or not RULE_CODE.fullmatch(code) for code in enabled)
+        or len(set(enabled)) != len(enabled)
+    ):
+        raise ValueError("Expected distinct enabled Ruff rule codes")
+    return {
+        "reference": snapshot["reference"],
+        "revision": snapshot["evok_revision"],
+        **coverage(set(enabled), snapshot["discovered_files"], snapshot["settings"]["file_resolver.include"]),
+    }
 
 
 def run(command, root, statuses=(0,)):
@@ -54,13 +96,14 @@ def audit(root, ruff):
         "per_file_ignores", "per_file_target_version",
     )):
         raise ValueError("The Evok comparison requires a single effective rule set")
-    overlap = enabled & SUPPORTED
-    if not overlap:
-        raise ValueError("The Evok policy has no selected Peaches rules to compare")
     reference_files = {
         relative(root, path) for path in run([*command, "--show-files", "."], root).splitlines()
     }
-    python_files = {path for path in reference_files if Path(path).suffix in PYTHON_SUFFIXES}
+    inventory = coverage(enabled, reference_files)
+    overlap = set(inventory["active_implemented_rules"]) | inventory["active_partial_rules"].keys()
+    if not overlap:
+        raise ValueError("The Evok policy has no selected Peaches rules to compare")
+    python_files = set(inventory["python_files"])
     reference = json.loads(run([*command, "--output-format", "json", "."], root, (0, 1)))
     expected = sorted(
         (relative(root, item["filename"]), item["code"], item["location"]["row"], item["location"]["column"])
@@ -70,7 +113,7 @@ def audit(root, ruff):
     # Keep the comparison configuration scoped to this invocation.
     with tempfile.TemporaryDirectory(dir=root, prefix=".peaches-ruff-") as directory:
         config = Path(directory) / "peaches.toml"
-        select = [("PCH001" if code == "W291" else code) for code in sorted(overlap)]
+        select = [PARTIAL_MAPPINGS.get(code, code) for code in sorted(overlap)]
         respect = setting(settings, "file_resolver.respect_gitignore")
         force = setting(settings, "file_resolver.force_exclude")
         config.write_text(
@@ -105,7 +148,8 @@ def audit(root, ruff):
         "compared_rules": sorted(overlap),
         "uncompared_rules": sorted(enabled - overlap),
         "python_files": sorted(python_files),
-        "other_ruff_files": sorted(reference_files - python_files),
+        "other_ruff_files": inventory["other_reference_files"],
+        "coverage": inventory,
         "missing_python_files": sorted(python_files - files.keys()),
         "extra_python_files": sorted(files.keys() - python_files),
         "ruff_overlap_findings": expected,
@@ -169,10 +213,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evok", nargs="?", type=Path, help="Evok source checkout")
     parser.add_argument("--ruff", default="ruff")
-    parser.add_argument("--controls", action="store_true", help="Use a disposable comparison fixture")
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--controls", action="store_true", help="Use a disposable comparison fixture")
+    options.add_argument("--inventory", type=Path, help="Classify a recorded Ruff policy without executing Ruff")
     args = parser.parse_args()
-    if (args.evok is None) == (not args.controls):
-        parser.error("Select an Evok checkout or --controls")
+    if sum((args.evok is not None, args.controls, args.inventory is not None)) != 1:
+        parser.error("Select an Evok checkout, --controls or --inventory")
+    if args.inventory is not None:
+        print(json.dumps(snapshot_coverage(args.inventory), indent=2, sort_keys=True))
+        return 0
     report = controls(args.ruff) if args.controls else audit(args.evok, args.ruff)
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if matches(report) else 1
