@@ -264,6 +264,10 @@ Evok uses `ruff check .`, so its first lint migration has no formatter prerequis
 
 ## Evidence and adoption
 
+The [Core v2 candidate roster](docs/core-v2.md) records the exact selected
+rules, inputs and default severities. Its installed CLI comparison is
+`scripts/qualify_core_v2.py`.
+
 1. Record the pinned consumer revision, reference executable/version,
    effective settings, enabled codes and input inventory. Report implemented
    mappings, partial mappings and gaps independently of comparison results.
