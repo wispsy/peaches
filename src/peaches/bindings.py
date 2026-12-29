@@ -4,6 +4,7 @@ import ast
 import re
 from collections import defaultdict
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cached_property
 
@@ -43,6 +44,7 @@ class Declaration:
     decorated: bool = False
     binding_after: Position | None = None
     loop_target: bool = False
+    guard_path: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,8 @@ class _BindingVisitor(ast.NodeVisitor):
         self.annotation_names: set[str] = set()
         self.exported_names: set[str] = set()
         self.in_control_flow = False
+        self.guard_path: tuple[int, ...] = ()
+        self.next_guard = 0
 
     def _mangles(self, name):
         return (
@@ -126,6 +130,7 @@ class _BindingVisitor(ast.NodeVisitor):
                 self.scope,
                 owner,
                 conditional=self.in_control_flow,
+                guard_path=self.guard_path,
                 **facts,
             )
         )
@@ -139,25 +144,70 @@ class _BindingVisitor(ast.NodeVisitor):
             elif isinstance(item, ast.Constant) and isinstance(item.value, str):
                 self.annotation_names.update(re.findall(r"[^\W\d]\w*", item.value))
 
-    def _guarded(self, node):
+    @contextmanager
+    def _control_flow(self):
         enclosing = self.in_control_flow
         self.in_control_flow = True
-        self.generic_visit(node)
-        self.in_control_flow = enclosing
+        try:
+            yield
+        finally:
+            self.in_control_flow = enclosing
 
-    visit_If = visit_While = _guarded
-    visit_Try = visit_TryStar = visit_Match = visit_With = visit_AsyncWith = _guarded
+    def _region(self, nodes, guard=None):
+        if guard is None:
+            guard = self.next_guard
+            self.next_guard += 1
+        enclosing = self.guard_path
+        self.guard_path += (guard,)
+        try:
+            for node in nodes:
+                self.visit(node)
+        finally:
+            self.guard_path = enclosing
+        return guard
+
+    def visit_If(self, node):
+        with self._control_flow():
+            self.visit(node.test)
+            self._region(node.body)
+            self._region(node.orelse)
+
+    def visit_While(self, node):
+        with self._control_flow():
+            self.visit(node.test)
+            self._region((*node.body, *node.orelse))
 
     def visit_For(self, node):
-        enclosing = self.in_control_flow
-        self.in_control_flow = True
-        self._loop_target(node.target)
-        self.visit(node.iter)
-        for statement in (*node.body, *node.orelse):
-            self.visit(statement)
-        self.in_control_flow = enclosing
+        with self._control_flow():
+            self._loop_target(node.target)
+            self.visit(node.iter)
+            self._region((*node.body, *node.orelse))
 
     visit_AsyncFor = visit_For
+
+    def visit_Try(self, node):
+        with self._control_flow():
+            guarded = self._region(node.body)
+            for handler in node.handlers:
+                self._region((handler,))
+            self._region(node.orelse, guarded)
+            self._region(node.finalbody)
+
+    visit_TryStar = visit_Try
+
+    def visit_With(self, node):
+        with self._control_flow():
+            for item in node.items:
+                self.visit(item)
+            self._region(node.body)
+
+    visit_AsyncWith = visit_With
+
+    def visit_Match(self, node):
+        with self._control_flow():
+            self.visit(node.subject)
+            for case in node.cases:
+                self._region((case,))
 
     def _loop_target(self, target):
         if isinstance(target, (ast.Tuple, ast.List)):

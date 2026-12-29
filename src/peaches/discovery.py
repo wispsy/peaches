@@ -32,7 +32,10 @@ def read_settings(config: str | Path | None) -> tuple[Path, dict, object]:
     if config is not None or config_path.exists():
         with config_path.open("rb") as stream:
             document = tomllib.load(stream)
-    settings = document.get("tool", {}).get("peaches", {})
+    tool = document.get("tool", {})
+    if not isinstance(tool, dict):
+        raise ValueError("Expected a [tool] table")
+    settings = tool.get("peaches", {})
     if not isinstance(settings, dict):
         raise ValueError("Expected a [tool.peaches] table")
     return config_path, settings, document.get("project")

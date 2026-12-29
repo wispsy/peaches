@@ -199,7 +199,10 @@ Ruff's TOML inputs and diagnostics appear separately in the report. Run
 inline suppression, Git ignores, and a malformed project TOML file diagnosed
 by both tools. The project control matches file, code, line and failing exit.
 TOML parser messages and intra-line positions can differ. The inventory
-marks RUF200 as partial until project metadata validation qualifies.
+marks RUF200 as partial for broader Ruff compatibility. Run
+`python scripts/qualify_evok_ruff.py --metadata` to check shared schema
+defects and specification-backed differences, including static and dynamic
+scalar conflicts, dependency group references, and SPDX expressions.
 
 Run `python scripts/qualify_ruff_core.py --imports` for the future import and
 wildcard scope fixtures. Peaches retains its required Python syntax finding

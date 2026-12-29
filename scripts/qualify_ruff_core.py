@@ -128,8 +128,52 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
-_IMPORT_CODES = ("F404", "F406", "F407")
+_IMPORT_CODES = ("F402", "F404", "F406", "F407")
 _IMPORTS = {
+    "guarded_loop_imports": (
+        "if enabled:\n    import example as café\n    for café in values:\n        pass\n"
+        "else:\n    import other\n    for other in values:\n        pass\n"
+        "try:\n    import resource\nexcept ImportError:\n    import fallback\n"
+        "    for fallback in values:\n        pass\n"
+        "else:\n    for resource in values:\n        pass\n"
+        "with context():\n    import local\n    for local in values:\n        pass\n"
+        "match value:\n    case 1:\n        import matched\n        for matched in values:\n            pass\n",
+        {"F402"}, False,
+    ),
+    "separate_loop_import_regions": (
+        "if enabled:\n    import first\nelse:\n    for first in values:\n        pass\n"
+        "if enabled:\n    import nested\n    if other:\n        for nested in values:\n            pass\n"
+        "if enabled:\n    import later\nfor later in values:\n    pass\n"
+        "try:\n    import resource\nfinally:\n    for resource in values:\n        pass\n"
+        "for resource in values:\n    pass\n",
+        set(), False,
+    ),
+    "directed_and_private_import_bindings": (
+        "def global_import():\n    global shared\n    import a as shared\n"
+        "    for shared in items:\n        pass\n"
+        "def enclosing():\n    name = None\n    def nonlocal_import():\n        nonlocal name\n"
+        "        from b import name\n        for name in items:\n            pass\n"
+        "class Owner:\n    import module as __private\n    for __private in items:\n        pass\n"
+        "    def method(self):\n        import __item\n        def inner():\n"
+        "            for __item in items:\n                pass\n",
+        {"F402"}, False,
+    ),
+    "directives_and_private_scope_boundaries": (
+        "import module as shared\ndef global_target():\n    global shared\n"
+        "    for shared in items:\n        pass\n"
+        "class Owner:\n    import module as __private\n"
+        "    def method(self):\n        for __private in items:\n            pass\n",
+        set(), False,
+    ),
+    "continued_wildcard_suppression": (
+        "def sample():\n"
+        "    from package \\\n        import *  # noqa: F406\n",
+        set(), True,
+    ),
+    "future_alias_suppression": (
+        "from __future__ import (\n    unknown,  # noqa: F407\n    other,\n)\n",
+        {"F407"}, True,
+    ),
     "future_preamble": (
         '"""Docstring."""\nfrom __future__ import annotations\n'
         'from __future__ import division as divide\n',

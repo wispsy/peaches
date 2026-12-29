@@ -85,3 +85,30 @@ class ImportRuleTests(unittest.TestCase):
         else:
             expected = []
         self.assertEqual([item.code for item in file.diagnostics], expected)
+
+    def test_guarded_loop_imports_require_the_same_region(self):
+        file = lint_source(
+            "if flag:\n    import thing\n    for thing in items:\n        pass\n"
+            "if flag:\n    import optional\n    if inner:\n        for optional in items:\n            pass\n"
+            "try:\n    import resource\nexcept ImportError:\n    for unrelated in items:\n        pass\n"
+            "else:\n    for resource in items:\n        pass\n",
+            "F402",
+        )
+        self.assertEqual([d.span.start.line for d in file.diagnostics], [3, 16])
+
+    def test_import_shadowing_covers_directives_and_private_name_context(self):
+        file = lint_source(
+            "def f():\n    global name\n    from pkg import name\n"
+            "    for name in items:\n        pass\n"
+            "class C:\n    import pkg as __name\n    for __name in items:\n        pass\n"
+            "    def method(self):\n        for __name in items:\n            pass\n",
+            "F402",
+        )
+        self.assertEqual([item.span.start.line for item in file.diagnostics], [4, 8])
+
+    def test_continued_wildcard_noqa_keeps_required_syntax_finding(self):
+        file = lint_source(
+            "def f():\n    from library import \\\n        *  # noqa: F406\n",
+            "F406",
+        )
+        self.assertEqual([item.code for item in file.diagnostics], ["PY001"])
