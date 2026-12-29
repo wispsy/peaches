@@ -135,6 +135,10 @@ _ASYNC = {
         "import anyio\nasync def work():\n    await anyio.sleep(0.0)\n",
         set(),
     ),
+    "python_310_timeout": (
+        "import asyncio\nasync def work():\n    async with asyncio.timeout(1): pass\n",
+        {"ASYNC100"},
+    ),
     "blocking_http_and_process_calls": (
         (
             "import urllib.request\nfrom urllib.request import urlopen as fetch\n"
@@ -153,6 +157,22 @@ _ASYNC = {
             "    async with AsyncClient() as client:\n        await client.get('resource')\n"
         ),
         set(),
+    ),
+    "unknown_call_and_process_mode": (
+        (
+            "import os\nfrom subprocess import run\n"
+            "async def work(run, http, mode):\n    run('command')\n"
+            "    http.get('resource')\n    os.spawnv(mode, 'command', [])\n"
+        ),
+        {"ASYNC220"},
+    ),
+    "explicit_nonblocking_wait": (
+        (
+            "from os import waitpid, WNOHANG\nimport os\nasync def wait_for_child(pid):\n"
+            "    waitpid(pid, WNOHANG)\n    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG)\n"
+            "    os.waitpid(pid, 0)\n"
+        ),
+        {"ASYNC222"},
     ),
     "blocking_async_calls": (
         (
@@ -196,8 +216,12 @@ _ASYNC = {
 _ASYNC_DIFFERENCES = {
     "consumed_trio_coroutine": {("ASYNC105", 3, 14)},
     "deferred_generator_call": {("ASYNC251", 3, 13)},
+    "python_310_timeout": {("ASYNC100", 3, 5)},
+    "unknown_call_and_process_mode": {("ASYNC220", 6, 5)},
+    "explicit_nonblocking_wait": {("ASYNC222", 4, 5), ("ASYNC222", 5, 5)},
 }
 _ASYNC_ADDITIONS = {"float_zero_sleep": [("ASYNC115", 3, 11)]}
+_ASYNC_TARGETS = {"python_310_timeout": "3.10"}
 
 _WILDCARD = {
     "wildcard_reference": (
@@ -872,6 +896,7 @@ def main():
     mode.add_argument("--bugbear", action="store_true", help="Compare selected mutable defaults")
     mode.add_argument("--security", action="store_true", help="Compare broad exception handling")
     mode.add_argument("--async-calls", action="store_true", help="Compare selected async call diagnostics")
+    mode.add_argument("--async-evidence", action="store_true", help="Emit the measured async rule evidence as JSON")
     parser.add_argument("--admit", action="append", metavar="CODE", help="Require bounded binding evidence for a rule")
     parser.add_argument(
         "--ledger", type=Path,
@@ -879,7 +904,8 @@ def main():
     )
     args = parser.parse_args()
     evidence = None
-    if (args.bugbear or args.security or args.async_calls) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
+    async_checks = args.async_calls or args.async_evidence
+    if (args.bugbear or args.security or async_checks) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
         parser.error("Expected ruff 0.17.6")
     if args.admit:
         if not args.bindings:
@@ -904,7 +930,7 @@ def main():
             codes, fixtures = _BUGBEAR_CODES, _BUGBEAR
         elif args.security:
             codes, fixtures = _SECURITY_CODES, _SECURITY
-        elif args.async_calls:
+        elif async_checks:
             codes, fixtures = _ASYNC_CODES, _ASYNC
         elif args.statement_boundaries:
             codes, fixtures = _STATEMENT_BOUNDARY_CODES, _STATEMENT_BOUNDARIES
@@ -924,6 +950,7 @@ def main():
             expect_compiler_error = bool(compiler_error and compiler_error[0])
             path = root / (name if name.endswith(".pyi") else f"{name}.py")
             path.write_bytes(source.encode("utf-8"))
+            target = _ASYNC_TARGETS.get(name, "3.12") if async_checks else "3.12"
             ruff_status, reference = _run(
                 [
                     args.ruff,
@@ -933,7 +960,7 @@ def main():
                     "--select",
                     ",".join(codes),
                     "--target-version",
-                    "py312",
+                    "py" + target.replace(".", ""),
                     "--output-format",
                     "json",
                     path.name,
@@ -950,7 +977,7 @@ def main():
                     path.name,
                     "--json",
                     "--target-version",
-                    "3.12",
+                    target,
                 ],
                 root,
             )
@@ -981,9 +1008,9 @@ def main():
                 )
                 code = "W291" if item["code"] == "PCH001" else item["code"]
                 actual.append((code, row, column))
-            differences = _ASYNC_DIFFERENCES if args.async_calls else _BINDING_DIFFERENCES
+            differences = _ASYNC_DIFFERENCES if async_checks else _BINDING_DIFFERENCES
             difference = differences.get(name, set())
-            additions = (_ASYNC_ADDITIONS if args.async_calls else _BUGBEAR_DIFFERENCES).get(name, [])
+            additions = (_ASYNC_ADDITIONS if async_checks else _BUGBEAR_DIFFERENCES).get(name, [])
             compared = sorted([item for item in expected if item not in difference] + additions)
             if (
                 sorted(actual) != compared
@@ -999,7 +1026,9 @@ def main():
                 "ruff": expected, "peaches": sorted(actual),
                 "ruff_exit": ruff_status, "peaches_exit": peach_status,
             }
-            if evidence is not None:
+            if args.async_evidence:
+                results[name]["target_version"] = target
+            if evidence is not None or args.async_evidence:
                 continue
             if difference or additions:
                 print(f"{name}: Ruff-only {sorted(difference)}, Peaches-only {additions}, exits {ruff_status}/{peach_status}")
@@ -1008,6 +1037,15 @@ def main():
 
     if evidence is not None:
         print(json.dumps({**evidence, "results": results}, indent=2, sort_keys=True))
+    if args.async_evidence:
+        matched = {
+            code for result in results.values()
+            for code, _, _ in set(result["ruff"]) & set(result["peaches"])
+        }
+        if matched != set(codes):
+            raise SystemExit(f"Async rules without a shared positive fixture: {sorted(set(codes) - matched)}")
+        print(json.dumps({"schema": 1, "reference": "ruff 0.17.6", "rules": sorted(matched),
+                          "results": results}, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

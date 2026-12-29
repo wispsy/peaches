@@ -22,7 +22,7 @@ _PROCESS_RUN = frozenset({
     "subprocess.check_call", "subprocess.check_output", "subprocess.getoutput",
     "subprocess.getstatusoutput", "subprocess.run",
 })
-_PROCESS_WAIT = frozenset({"os.wait", "os.wait3", "os.wait4", "os.waitid", "os.waitpid"})
+_WAIT_OPTIONS = {"os.wait3": 0, "os.wait4": 1, "os.waitid": 2, "os.waitpid": 1}
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _TIMEOUT_SCOPES = {"asyncio.timeout", "asyncio.timeout_at"}
 _CANCEL_SCOPES = {
@@ -131,6 +131,31 @@ def _blocking_calls(code: str, calls: frozenset[str], message: str) -> Rule:
     return Rule(code, evaluate, requires={"tree", "bindings"})
 
 
+def _nonblocking_wait_flags(flags: ast.expr, names: QualifiedNames) -> bool:
+    if isinstance(flags, ast.BinOp) and isinstance(flags.op, ast.BitOr):
+        return _nonblocking_wait_flags(flags.left, names) or _nonblocking_wait_flags(flags.right, names)
+    return names.resolve(flags) == "os.WNOHANG"
+
+
+def _blocking_wait(context: RuleContext) -> Iterator[Finding]:
+    names = QualifiedNames(context.bindings, context.span)
+    for node in _async_nodes(context.tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = names.resolve(node.func)
+        if name != "os.wait":
+            if name not in _WAIT_OPTIONS:
+                continue
+            index = _WAIT_OPTIONS[name]
+            args = node.args[:index + 1]
+            if (
+                len(args) == index + 1 and not any(isinstance(arg, ast.Starred) for arg in args)
+                and _nonblocking_wait_flags(args[index], names)
+            ):
+                continue
+        yield Finding(context.span(node.func), "Process wait may block in an async function")
+
+
 def _literal_sleep_checks(code: str, *, long_delay: bool) -> Rule:
     def evaluate(context: RuleContext) -> Iterator[Finding]:
         names = QualifiedNames(context.bindings, context.span)
@@ -164,7 +189,7 @@ ASYNC_RULES = (
     _blocking_calls("ASYNC210", _BLOCKING_HTTP, "Blocking HTTP call in an async function"),
     _blocking_calls("ASYNC220", _PROCESS_START, "Blocking subprocess creation in an async function"),
     _blocking_calls("ASYNC221", _PROCESS_RUN, "Blocking process call in an async function"),
-    _blocking_calls("ASYNC222", _PROCESS_WAIT, "Blocking process wait in an async function"),
+    Rule("ASYNC222", _blocking_wait, requires={"tree", "bindings"}),
     Rule("ASYNC230", _blocking_open, requires={"tree", "bindings"}),
     Rule("ASYNC251", _blocking_sleep, requires={"tree", "bindings"}),
 )
