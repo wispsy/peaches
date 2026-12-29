@@ -129,7 +129,7 @@ _FIXTURES = {
     ),
 }
 _STATEMENT_CODES = (
-    "E402", "E701", "E702", "E703", "E722", "E731", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
+    "E402", "E701", "E702", "E703", "E722", "E731", "F501", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
 )
 _STATEMENTS = {
     "module_import_placement": (
@@ -194,6 +194,28 @@ _STATEMENTS = {
     "lambda_expressions": (
         "pairs = [lambda: 1]\na = b = lambda: 2\nbox.callback = lambda: 3\n"
         "left, right = (lambda: 4), (lambda: 5)\n",
+        set(),
+    ),
+    "percent_format_syntax": (
+        "print('café', '%' % value, ('%' '10') % operand)\n"
+        "data = '%(a(b)c)' % operand\n"
+        "data = '%(unclosed' % calculate()\n"
+        "data = '%.*' % operand\n"
+        "data = '%2147483648s' % operand\n"
+        "data = '%.2147483648s' % operand\n",
+        {"F501"},
+    ),
+    "percent_format_syntax_boundaries": (
+        "data = '%% %*.*f %(a(b)c)s' % operand\n"
+        "data = '%Q' % operand\n"
+        "data = '%2147483647s' % operand\n"
+        "data = '%000000000000000000000000001s' % operand\n"
+        "data = '%' 's' % operand\n"
+        "data = b'%' % operand\n"
+        "data = f'%{value}' % operand\n"
+        "data = dynamic % operand\n"
+        "data %= operand\n"
+        "data = '%' % operand  # noqa: F501\n",
         set(),
     ),
     "fstrings_without_placeholders": (
