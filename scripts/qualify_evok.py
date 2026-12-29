@@ -59,6 +59,31 @@ def test_remaining_case():
 _CONTROL_MARKERS = ("cleaned", "setup-dependency-cleaned", "teardown-reached", "remaining-case")
 
 
+def _exclude_case(project: Path, selection: str) -> None:
+    filename, separator, name = selection.partition("::")
+    relative = PurePosixPath(filename)
+    if (
+        not separator or not name.isidentifier() or not name.startswith("test_")
+        or relative.parts[:1] != ("tests",) or ".." in relative.parts
+        or relative.suffix != ".py" or "\\" in filename or ":" in filename
+    ):
+        raise ValueError(f"Expected tests/path.py::test_name, got {selection!r}")
+    path = project.joinpath(*relative.parts)
+    original = path.read_bytes()
+    tree = ast.parse(original, filename=str(path))
+    cases = [
+        node for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
+    ]
+    if len(cases) != 1:
+        raise ValueError(f"Expected exactly one case for {selection!r}")
+    case = cases[0]
+    first = min((decorator.lineno for decorator in case.decorator_list), default=case.lineno)
+    lines = original.splitlines(keepends=True)
+    del lines[first - 1:case.end_lineno]
+    path.write_bytes(b"".join(lines))
+
+
 def _convert(path: Path) -> None:
     source = path.read_bytes()
     tree = ast.parse(source.decode("utf-8"), filename=str(path))
@@ -303,6 +328,10 @@ def main() -> None:
     parser.add_argument(
         "--line-coverage", action="store_true", help="Also compare with pytest-cov"
     )
+    parser.add_argument(
+        "--exclude-case", action="append", default=[], metavar="PATH::TEST",
+        help="Omit a named test using unsupported pytest features from both disposable copies",
+    )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="peaches-evok-") as directory:
         root = Path(directory)
@@ -319,6 +348,10 @@ def main() -> None:
             (project / "control" / "test_control.py").write_text(
                 _CONTROL, encoding="utf-8"
             )
+            for selection in args.exclude_case:
+                _exclude_case(project, selection)
+        for selection in args.exclude_case:
+            print(f"Excluded from both runners: {selection}", flush=True)
         for directory_name in ("tests", "control"):
             for path in (root / "native" / directory_name).rglob("*.py"):
                 _convert(path)
