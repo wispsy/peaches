@@ -10,6 +10,11 @@ _TRIO_COROUTINES = {
     "trio.sleep", "trio.sleep_forever", "trio.lowlevel.checkpoint",
     "trio.lowlevel.checkpoint_if_cancelled", "trio.lowlevel.cancel_shielded_checkpoint",
 }
+_BLOCKING_HTTP = {
+    "urllib.request.urlopen", "urllib3.request",
+    *(f"{library}.{method}" for library in ("requests", "httpx")
+      for method in ("request", "get", "options", "head", "post", "put", "patch", "delete")),
+}
 
 
 def _async_nodes(node: ast.AST, active: bool = False) -> Iterator[ast.AST]:
@@ -69,8 +74,16 @@ def _blocking_open(context: RuleContext) -> Iterator[Finding]:
             yield Finding(context.span(callee), "Blocking file open in an async function")
 
 
+def _blocking_http(context: RuleContext) -> Iterator[Finding]:
+    names = QualifiedNames(context.bindings, context.span)
+    for node in _async_nodes(context.tree):
+        if isinstance(node, ast.Call) and names.resolve(node.func) in _BLOCKING_HTTP:
+            yield Finding(context.span(node.func), "Blocking HTTP call in an async function")
+
+
 ASYNC_RULES = (
     Rule("ASYNC105", _discarded_trio_call, requires={"tree", "bindings"}),
+    Rule("ASYNC210", _blocking_http, requires={"tree", "bindings"}),
     Rule("ASYNC230", _blocking_open, requires={"tree", "bindings"}),
     Rule("ASYNC251", _blocking_sleep, requires={"tree", "bindings"}),
 )

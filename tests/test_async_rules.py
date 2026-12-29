@@ -14,6 +14,26 @@ class AsyncRuleTests(unittest.TestCase):
             file, = lint(path, isolated=True, rules=ASYNC_RULES).files
         return [(item.code, item.span.start.line, item.edits) for item in file.diagnostics]
 
+    def test_blocking_http_requires_known_calls_inside_async_execution(self):
+        self.assertEqual(self.findings(
+            "import asyncio\n"
+            "import urllib.request\n"
+            "from urllib.request import urlopen as fetch\n"
+            "import httpx as client\n"
+            "async def load(url, connection):\n"
+            "    urllib.request.urlopen(url)\n"
+            "    fetch(url)\n"
+            "    client.get(url)\n"
+            "    connection.get(url)\n"
+            "    await asyncio.to_thread(fetch, url)\n"
+            "    def sync(): fetch(url)\n"
+            "async def other(fetch): fetch('resource')\n"
+            "async def aliased(url):\n"
+            "    import urllib.request as urllib\n"
+            "    urllib.urlopen(url)\n"
+            "    urllib.request.urlopen(url)\n"
+        ), [("ASYNC210", line, ()) for line in (6, 7, 8, 15)])
+
     def test_sleep_follows_the_call_evaluation_context(self):
         self.assertEqual(self.findings(
             "import time as clock\n"
