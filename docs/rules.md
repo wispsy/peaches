@@ -187,6 +187,18 @@ Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
 honors both line and file suppressions.
 
+Select `F501`–`F509` to check literal percent formats and statically known
+substitutions. The rules track mapping keys, tuple arity, star width and
+precision, and conversion characters. Dynamic operands and starred tuple
+expansions can leave substitution counts unknown. Bytes formats are outside
+this rule set. A mapping supplied to a format with no conversions is allowed.
+
+Select `F521`–`F525` to check literal `str.format` calls. The rules inspect
+nested replacement fields, follow automatic numbering, and compare the root
+of each placeholder with the positional and keyword arguments. Positional
+indices before a starred argument remain known. Unknown expansions leave
+some checks inconclusive. Mixed numbering reports F525 before argument counts.
+
 Select `RUF200` to lint TOML syntax in named `pyproject.toml` files.
 Discovery includes these files only when a project file rule is selected.
 Severity and path-based ignores apply. Peaches checks project identity and
@@ -194,8 +206,10 @@ dynamic fields, build requirements, dependencies and groups, entry points,
 readme and contact declarations, SPDX expressions and license glob syntax.
 Metadata findings highlight the affected key in UTF-8 coordinates. Missing
 keys point to their containing table.
-The checker validates declarations from the parsed TOML. Referenced files,
-glob matches, and backend-generated metadata are outside that scope.
+Readme and legacy license files, license glob matches, and backend directories
+are checked relative to the project that declares them. References must resolve
+inside that project. License text uses UTF-8 and README text uses UTF-8 or its
+declared charset. Backend-generated metadata remains outside the check.
 [Pyproject specification](https://packaging.python.org/en/latest/specifications/pyproject-toml/)
 
 ```sh

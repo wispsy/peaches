@@ -1,12 +1,14 @@
 """Static validation of standardized pyproject.toml metadata."""
 
 import re
+import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
 from email.errors import HeaderParseError
 from email.headerregistry import Address
+from email.message import Message
 from graphlib import CycleError, TopologicalSorter
-from pathlib import PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 from packaging.requirements import InvalidRequirement, Requirement
@@ -178,7 +180,53 @@ def _local_path(path: str) -> bool:
     return True
 
 
-def _build_issues(build: dict) -> Iterator[MetadataIssue]:
+def _resolve_reference(root: Path, path: Path) -> Path:
+    resolved = path.resolve(strict=True)
+    if not resolved.is_relative_to(root):
+        raise ValueError("resolves outside the project")
+    return resolved
+
+
+def _file_problem(root: Path, path: Path, encoding: str = "utf-8") -> str | None:
+    try:
+        resolved = _resolve_reference(root, path)
+        if not stat.S_ISREG(resolved.stat().st_mode):
+            return "expected a regular file"
+        with resolved.open(encoding=encoding) as source:
+            while source.read(65536):
+                pass
+    except UnicodeError:
+        return f"expected {encoding} text"
+    except LookupError:
+        return f"unsupported text encoding {encoding!r}"
+    except FileNotFoundError:
+        return "file does not exist"
+    except OSError:
+        return "could not read file"
+    except RuntimeError:
+        return "symbolic link loop"
+    except ValueError as error:
+        return str(error)
+    return None
+
+
+def _directory_problem(root: Path, path: Path) -> str | None:
+    try:
+        resolved = _resolve_reference(root, path)
+        if not stat.S_ISDIR(resolved.stat().st_mode):
+            return "expected a directory"
+    except FileNotFoundError:
+        return "directory does not exist"
+    except OSError:
+        return "could not access directory"
+    except RuntimeError:
+        return "symbolic link loop"
+    except ValueError as error:
+        return str(error)
+    return None
+
+
+def _build_issues(build: dict, root: Path) -> Iterator[MetadataIssue]:
     if "requires" not in build:
         yield MetadataIssue(("build-system", "requires"), "required when the build-system table is present")
     else:
@@ -189,6 +237,10 @@ def _build_issues(build: dict) -> Iterator[MetadataIssue]:
         paths = build["backend-path"]
         if not _string_array(paths) or not all(_local_path(path) for path in paths):
             yield MetadataIssue(("build-system", "backend-path"), "expected paths within the project")
+        else:
+            for path in paths:
+                if problem := _directory_problem(root, root / path):
+                    yield MetadataIssue(("build-system", "backend-path"), f"{path!r}: {problem}")
 
 
 def _dependency_group_issues(groups: dict) -> Iterator[MetadataIssue]:
@@ -341,19 +393,65 @@ def _import_name_issues(project: dict) -> Iterator[MetadataIssue]:
         yield MetadataIssue(("project", "import-names"), f"{name!r} also appears in project.import-namespaces")
 
 
-def _project_presentation(project: dict) -> Iterator[MetadataIssue]:
-    if "readme" in project and not _valid_readme(project["readme"]):
-        yield MetadataIssue(("project", "readme"), "expected a supported README path or one file/text key and a content type")
-    if "license" in project and not _valid_license(project["license"]):
-        yield MetadataIssue(("project", "license"), "expected an SPDX expression or a legacy file/text table")
+def _license_matches(root: Path, pattern: str) -> Iterator[MetadataIssue]:
+    field = ("project", "license-files")
+    parts = pattern.split("/")
+    normalized = "/".join(part if part == "**" else re.sub(r"\*+", "*", part) for part in parts)
+    if parts[-1] == "**":
+        normalized += "/*"  # Python 3.12 interprets a terminal ** as directories only.
+    found = False
+    for path in sorted(root.glob(normalized, case_sensitive=True)):
+        problem = _file_problem(root, path)
+        if problem == "expected a regular file":
+            continue
+        found = True
+        if problem:
+            relative = path.relative_to(root).as_posix()
+            yield MetadataIssue(field, f"{pattern!r} matched {relative!r}: {problem}")
+    if not found:
+        yield MetadataIssue(field, f"{pattern!r} does not match any files")
+
+
+def _presentation_files(project: dict, root: Path) -> Iterator[MetadataIssue]:
+    if "readme" in project:
+        readme = project["readme"]
+        field = ("project", "readme")
+        if not _valid_readme(readme):
+            yield MetadataIssue(field, "expected a supported README path or one file/text key and a content type")
+        elif isinstance(readme, str):
+            if problem := _file_problem(root, root / readme):
+                yield MetadataIssue(field, f"{readme!r}: {problem}")
+        elif "file" in readme:
+            value = readme["file"]
+            content = Message()
+            content["Content-Type"] = readme["content-type"]
+            encoding = content.get_content_charset() or "utf-8"
+            if problem := _file_problem(root, root / value, encoding):
+                yield MetadataIssue((*field, "file"), f"{value!r}: {problem}")
+    if "license" in project:
+        license_value = project["license"]
+        field = ("project", "license")
+        if not _valid_license(license_value):
+            yield MetadataIssue(field, "expected an SPDX expression or a legacy file/text table")
+        elif isinstance(license_value, dict) and "file" in license_value:
+            value = license_value["file"]
+            if problem := _file_problem(root, root / value):
+                yield MetadataIssue((*field, "file"), f"{value!r}: {problem}")
+
     if "license-files" in project:
         patterns = project["license-files"]
         if not _string_array(patterns):
             yield MetadataIssue(("project", "license-files"), "expected an array of relative glob patterns")
         else:
-            for pattern in patterns:
-                if not _valid_license_glob(pattern):
+            for pattern in dict.fromkeys(patterns):
+                if _valid_license_glob(pattern):
+                    yield from _license_matches(root, pattern)
+                else:
                     yield MetadataIssue(("project", "license-files"), f"invalid relative glob {pattern!r}")
+
+
+def _project_presentation(project: dict, root: Path) -> Iterator[MetadataIssue]:
+    yield from _presentation_files(project, root)
     for key in ("authors", "maintainers"):
         if key not in project:
             continue
@@ -371,19 +469,19 @@ def _project_presentation(project: dict) -> Iterator[MetadataIssue]:
     yield from _import_name_issues(project)
 
 
-def metadata_issues(document: dict) -> Iterator[MetadataIssue]:
+def metadata_issues(document: dict, root: Path) -> Iterator[MetadataIssue]:
     if "project" in document:
         project = document["project"]
         if isinstance(project, dict):
             yield from _project_issues(project)
             yield from _project_dependencies(project)
-            yield from _project_presentation(project)
+            yield from _project_presentation(project, root)
         else:
             yield MetadataIssue(("project",), "expected a table")
     if "build-system" in document:
         build = document["build-system"]
         if isinstance(build, dict):
-            yield from _build_issues(build)
+            yield from _build_issues(build, root)
         else:
             yield MetadataIssue(("build-system",), "expected a table")
     if "dependency-groups" in document:
