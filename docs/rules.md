@@ -184,9 +184,13 @@ honors both line and file suppressions.
 
 Select `RUF200` to lint TOML syntax in named `pyproject.toml` files.
 Discovery includes these files only when a project file rule is selected.
-Severity and path-based ignores apply. This slice validates syntax and
-UTF-8 only. Packaging metadata and TOML suppression directives are tracked
-in [PEACH-66](https://github.com/wispsy/peaches/issues/197).
+Severity and path-based ignores apply. Peaches checks project identity and
+dynamic fields, build requirements, dependencies and groups, entry points,
+readme and contact declarations, SPDX expressions and license glob syntax.
+Metadata findings point to the file start and name the affected field.
+The checker validates declarations from the parsed TOML. Referenced files,
+glob matches, and backend-generated metadata are outside that scope.
+[Pyproject specification](https://packaging.python.org/en/latest/specifications/pyproject-toml/)
 
 ```sh
 peaches lint --rule RUF200 .

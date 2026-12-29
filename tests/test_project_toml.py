@@ -144,3 +144,45 @@ class ProjectTomlTests(unittest.TestCase):
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, messages)
+
+    def test_valid_presentation_and_legacy_license_metadata(self):
+        self.assertFalse(self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\n'
+            'readme = {text="Read me", content-type="text/plain; charset=UTF-8"}\n'
+            'license = "mit OR Apache-2.0"\nlicense-files = ["licenses/**/LICEN[CS]E*", "NOTICE"]\n'
+            'authors = [{name="Author", email="author@example.invalid"}]\n'
+            'maintainers = [{email="maintainer@example.invalid"}]\n'
+            'import-names = ["example.sample", "_internal ; private"]\nimport-namespaces = ["example"]\n'
+            '[project.scripts]\nhello = "example.sample:main"\n'
+            '[project.entry-points."example.plugins"]\nplugin = "example.sample"\n'
+            '[project.urls]\nSource = "https://example.invalid/project"\n'
+            '[tool.example]\narbitrary = 1\n'
+        ))
+        self.assertFalse(self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\n'
+            'readme = "README.MD"\nlicense = {file="LICENSE"}\nlicense-files = []\n'
+        ))
+
+    def test_rejects_malformed_readme_license_entry_points_and_contacts(self):
+        findings = self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\n'
+            'readme = {text="Read me", file="README.md"}\nlicense = "not-spdx"\n'
+            'license-files = ["/LICENSE", "../LICENSE", "bad[z-a]", "bad["]\n'
+            'authors = [{name="Author, Jr."}, {email="not-an-address"}]\n'
+            'maintainers = ["maintainer"]\n'
+            'import-names = ["namespace", "bad; unknown"]\nimport-namespaces = ["namespace"]\n'
+            'urls = {Source=3}\n'
+            '[project.scripts]\nhello = "example"\n'
+            '[project.entry-points.console_scripts]\nhello = "example:main"\n'
+            '[project.entry-points.hook.nested]\nother = "example:other"\n'
+            '[tool]\ninvalid = true\n'
+        )
+        messages = "\n".join(d.message for d in findings)
+        for field in (
+            "project.readme", "project.license", "project.license-files", "project.authors",
+            "project.maintainers", "project.import-names", "project.urls", "project.scripts.hello",
+            "project.entry-points.console_scripts", "project.entry-points.hook.nested", "tool.invalid",
+        ):
+            with self.subTest(field=field):
+                self.assertIn(f"{field}:", messages)
+        self.assertEqual(messages.count("invalid relative glob"), 4)
