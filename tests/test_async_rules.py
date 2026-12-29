@@ -35,6 +35,25 @@ class AsyncRuleTests(unittest.TestCase):
         self.assertEqual(self.findings(source, feature_version=11), [("ASYNC100", 4, ()), ("ASYNC100", 6, ())])
         self.assertEqual(self.findings(source, feature_version=10), [("ASYNC100", 6, ())])
 
+    def test_literal_sleep_checks_only_handle_resolved_trio_and_anyio_delays(self):
+        self.assertEqual(self.findings(
+            "import asyncio\n"
+            "from anyio import sleep as pause\n"
+            "import trio\n"
+            "async def task(delay):\n"
+            "    await pause(delay=0)\n"
+            "    await trio.sleep(0.0)\n"
+            "    await trio.sleep(86_400.01)\n"
+            "    await pause(delay=86_401)\n"
+            "    await pause(86_400)\n"
+            "    await pause(1e999)\n"
+            "    await pause(False)\n"
+            "    await pause(delay)\n"
+            "    await pause(**options)\n"
+            "    await asyncio.sleep(0)\n"
+            "async def shadowed(pause): await pause(0)\n"
+        ), [("ASYNC115", 5, ()), ("ASYNC115", 6, ()), ("ASYNC116", 7, ()), ("ASYNC116", 8, ())])
+
     def test_blocking_http_requires_known_calls_inside_async_execution(self):
         self.assertEqual(self.findings(
             "import asyncio\n"
