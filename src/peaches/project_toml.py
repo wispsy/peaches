@@ -4,6 +4,7 @@ import re
 import sys
 import tomllib
 from collections.abc import Iterator
+from pathlib import Path
 
 from parse_py3 import Position, Span
 
@@ -63,7 +64,7 @@ def _invalid_pyproject(context: RuleContext) -> Iterator[Finding]:
         start = toml_position(context.source, line, column)
         yield Finding(Span(start, start), f"Invalid pyproject.toml: {message}")
         return
-    issues = tuple(metadata_issues(document))
+    issues = tuple(metadata_issues(document, Path(context.path).parent.resolve()))
     if issues:
         keys = TomlKeys(context.source)
         for issue in issues:

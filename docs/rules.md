@@ -194,8 +194,10 @@ dynamic fields, build requirements, dependencies and groups, entry points,
 readme and contact declarations, SPDX expressions and license glob syntax.
 Metadata findings highlight the affected key in UTF-8 coordinates. Missing
 keys point to their containing table.
-The checker validates declarations from the parsed TOML. Referenced files,
-glob matches, and backend-generated metadata are outside that scope.
+Readme and legacy license files, license glob matches, and backend directories
+are checked relative to the project that declares them. References must resolve
+inside that project. License text uses UTF-8 and README text uses UTF-8 or its
+declared charset. Backend-generated metadata remains outside the check.
 [Pyproject specification](https://packaging.python.org/en/latest/specifications/pyproject-toml/)
 
 ```sh

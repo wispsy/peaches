@@ -156,6 +156,8 @@ class ProjectTomlTests(unittest.TestCase):
                 self.assertEqual({message.split(":")[0] for message in messages}, fields)
 
     def test_build_system_dependencies_and_normalized_group_references(self):
+        (self.root / "source").mkdir()
+        (self.root / "backend").mkdir()
         self.assertFalse(self.lint_metadata(
             '[build-system]\nrequires = ["build>=1", "backend @ https://example.invalid/backend.whl"]\n'
             'build-backend = "backend.impl:build.hooks"\nbackend-path = [".", "source/../backend"]\n'
@@ -186,6 +188,11 @@ class ProjectTomlTests(unittest.TestCase):
                 self.assertIn(expected, messages)
 
     def test_valid_presentation_and_legacy_license_metadata(self):
+        licenses = self.root / "licenses" / "vendor"
+        licenses.mkdir(parents=True)
+        (licenses / "LICENSE-BSD").write_text("license", encoding="utf-8")
+        for name in ("NOTICE", "README.MD", "LICENSE"):
+            (self.root / name).write_text("text", encoding="utf-8")
         self.assertFalse(self.lint_metadata(
             '[project]\nname = "sample"\nversion = "1"\n'
             'readme = {text="Read me", content-type="text/plain; charset=UTF-8"}\n'
@@ -202,6 +209,65 @@ class ProjectTomlTests(unittest.TestCase):
             '[project]\nname = "sample"\nversion = "1"\n'
             'readme = "README.MD"\nlicense = {file="LICENSE"}\nlicense-files = []\n'
         ))
+
+    def test_referenced_files_are_relative_to_each_project(self):
+        workspace = self.root / "pkg"
+        workspace.mkdir()
+        (self.root / "README.md").write_text("unrelated readme", encoding="utf-8")
+        (workspace / "COPYING").mkdir()
+        (workspace / "LICENSE").write_bytes(b"invalid \xff")
+        (workspace / "backend.py").write_text("raise RuntimeError", encoding="utf-8")
+        project = workspace / "pyproject.toml"
+        project.write_text(
+            '[project]\nname = "sample"\nversion = "1"\n'
+            'readme = {file = "README.md", content-type = "text/markdown"}\n'
+            'license = {file = "COPYING"}\nlicense-files = ["LICENSE", "NOTICE*"]\n'
+            '[build-system]\nrequires = []\nbackend-path = ["backend.py"]\n',
+            encoding="utf-8",
+        )
+        file, = (file for file in lint(self.root, config=self.config).files if Path(file.path) == project)
+        self.assertEqual(Path(file.path), project)
+        self.assertEqual(
+            [diagnostic.message.removeprefix("Invalid pyproject.toml: ") for diagnostic in file.diagnostics],
+            [
+                "project.readme.file: 'README.md': file does not exist",
+                "project.license.file: 'COPYING': expected a regular file",
+                "project.license-files: 'LICENSE' matched 'LICENSE': expected utf-8 text",
+                "project.license-files: 'NOTICE*' does not match any files",
+                "build-system.backend-path: 'backend.py': expected a directory",
+            ],
+        )
+
+    def test_declared_readme_charset_and_recursive_license_pattern(self):
+        (self.root / "description").write_bytes("café".encode("latin-1"))
+        (self.root / "licenses").mkdir()
+        (self.root / "licenses" / "NOTICE").write_text("notice", encoding="utf-8")
+        self.assertFalse(self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\n'
+            'readme = {file = "description", content-type = "text/plain; charset=latin-1"}\n'
+            'license-files = ["licenses/**"]\n'
+        ))
+        findings = self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\nlicense-files = ["licenses/notice"]\n'
+        )
+        self.assertIn("does not match any files", findings[0].message)
+
+    def test_file_and_backend_symlinks_cannot_escape_the_project(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        external = Path(outside.name)
+        (external / "README.md").write_text("outside", encoding="utf-8")
+        try:
+            (self.root / "README.md").symlink_to(external / "README.md")
+            (self.root / "backend").symlink_to(external, target_is_directory=True)
+        except OSError:
+            self.skipTest("symlink creation is unavailable")
+        findings = self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\nreadme = "README.md"\n'
+            'license-files = ["backend/*"]\n[build-system]\nrequires = []\nbackend-path = ["backend"]\n'
+        )
+        self.assertEqual(len(findings), 3)
+        self.assertTrue(all("resolves outside the project" in item.message for item in findings))
 
     def test_rejects_malformed_readme_license_entry_points_and_contacts(self):
         findings = self.lint_metadata(
