@@ -181,6 +181,23 @@ Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
 honors both line and file suppressions.
 
+Select `RUF200` to lint TOML syntax in named `pyproject.toml` files.
+Discovery includes these files only when a project file rule is selected.
+Severity and path-based ignores apply. This slice validates syntax and
+UTF-8 only. Packaging metadata and TOML suppression directives are tracked
+in [PEACH-66](https://github.com/wispsy/peaches/issues/197).
+
+```sh
+peaches lint --rule RUF200 .
+```
+
+Peaches uses [parse-toml](https://github.com/wispsy/parse-toml) on
+Python 3.14 and newer and the standard-library parser on 3.12 and 3.13.
+Lint findings use normal Peaches reports and preserve the active config
+error exit. To lint a broken `pyproject.toml` that would otherwise be
+the active configuration, select another valid TOML config with
+`--config`. Python-only commands retain Python file discovery.
+
 Select `F842` to flag unused function-local annotations without values. A
 name that also has a value binding, a resolved read, or a possible use from
 an unresolved reference is outside this rule's scope.

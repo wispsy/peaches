@@ -35,6 +35,8 @@ jobs:
           python -m pip install ruff==0.17.6 coverage==7.17.2
           uv pip install --system dist/*.whl
           python scripts/qualify_ruff_core.py
+          python scripts/qualify_ruff_core.py --imports
+          python scripts/qualify_evok_ruff.py --controls
           python scripts/qualify_line_coverage.py
   evok:
     name: Reciprocal Evok qualification (Python ${{ matrix.python }})
@@ -109,7 +111,11 @@ jobs:
       - name: Compare Peaches and pytest on Evok
         run: |
           "$RUNNER_TEMP/evok-tool/bin/ev" build ../evok --cache --dist "$RUNNER_TEMP/evok-dist" --receipt "$RUNNER_TEMP/evok-build-receipt.json"
-          python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/published" packaging==26.4 parse-py3==0.1.0
+          published=(packaging==26.4 parse-py3==0.1.0)
+          if [ "${{ matrix.python }}" = "3.14" ]; then
+            published+=(parse-toml==0.1.1)
+          fi
+          python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/published" "${published[@]}"
           uv venv "$RUNNER_TEMP/reference" --python "$(command -v python)"
           uv venv "$RUNNER_TEMP/native" --python "$(command -v python)"
           reference=(pytest==9.2.0)
