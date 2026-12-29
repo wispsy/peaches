@@ -3,11 +3,14 @@
 import ast
 import re
 from collections.abc import Iterator
+from string import Formatter
 
 from .rules import Finding, RuleContext
 
 _PERCENT_SPEC = re.compile(r"[-+#0 ]*([0-9]+|\*)?(?:\.([0-9]+|\*)?)?[hlL]?")
 _MAX_PERCENT_SIZE = "2147483647"
+_FORMATTER = Formatter()
+_FIELD_NAME = re.compile(r"[^.\[]*(?:\.[^.\[]+|\[[^\]]+\])*")
 
 
 def _mapping_key_end(format_string: str, start: int) -> int | None:
@@ -60,3 +63,30 @@ def invalid_percent_format(context: RuleContext) -> Iterator[Finding]:
             and (error := _percent_error(node.left.value))
         ):
             yield Finding(context.span(node), f"Invalid percent-format string: {error}")
+
+
+def _brace_error(format_string: str, depth: int = 0) -> str | None:
+    try:
+        for _, field, spec, _ in _FORMATTER.parse(format_string):
+            if field is None:
+                continue
+            if depth > 1:
+                return "replacement fields are nested too deeply"
+            if not _FIELD_NAME.fullmatch(field):
+                return "invalid attribute or index in a replacement field"
+            if spec and (error := _brace_error(spec, depth + 1)):
+                return error
+    except ValueError as error:
+        return str(error)
+    return None
+
+
+def invalid_brace_format(context: RuleContext) -> Iterator[Finding]:
+    for node in ast.walk(context.tree):
+        if (
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "format"
+            and isinstance(node.func.value, ast.Constant) and isinstance(node.func.value.value, str)
+            and (error := _brace_error(node.func.value.value))
+        ):
+            yield Finding(context.span(node), f"Invalid brace-format string: {error}")
