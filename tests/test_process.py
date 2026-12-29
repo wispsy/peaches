@@ -1,3 +1,5 @@
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -35,6 +37,16 @@ class ProcessTests(unittest.TestCase):
         self.assertFalse(result.timed_out)
         self.assertEqual(stdout.splitlines(), [b"out"])
         self.assertEqual(stderr.splitlines(), [b"err"])
+
+    def test_worker_is_direct_child_and_preserves_virtual_environment(self):
+        result, stdout, stderr = self.run_child(
+            "import json, os, sys; print(json.dumps([os.getppid(), sys.prefix, sys.executable]))"
+        )
+        self.assertEqual(result.returncode, 0, stderr)
+        parent_pid, prefix, executable = json.loads(stdout)
+        self.assertEqual(parent_pid, os.getpid())
+        self.assertEqual(Path(prefix), Path(sys.prefix))
+        self.assertEqual(Path(executable), Path(sys.executable))
 
     def test_timeout_keeps_flushed_output_and_reaps_child(self):
         polls = []

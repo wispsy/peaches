@@ -144,6 +144,23 @@ ease of suppression and whether the behavior already has a required syntax
 diagnostic. Use a family to organize delivery and select individual codes
 for the versioned gate.
 
+`B006` and `B039` are opt-in diagnostics for direct mutable argument and
+`ContextVar` defaults. The selected scope covers mutable literals,
+comprehensions, and known built-in and `collections` constructor identities.
+Dynamic factories, compound expressions, lambda defaults and stub argument
+defaults remain outside this scope. `B006` reports a mutable object even through a read-only type
+annotation because the annotation leaves the shared object intact. Run
+`scripts/qualify_ruff_core.py --bugbear` with Ruff 0.17.6 for the recorded
+locations, exits and annotation difference. Loop captures remain PEACH-68 work.
+
+`S110` and `S112` are opt-in diagnostics for broad exception handlers whose
+only statement is `pass` or `continue`. The checks recognize bare handlers,
+built-in `Exception` and `BaseException`, and resolved aliases in exception
+tuples. Narrow handlers and handlers that log, raise or otherwise act stay
+outside the check. Run `scripts/qualify_ruff_core.py --security` with Ruff
+0.17.6 for the diagnostic and passing controls. The wider S family remains
+tracked by PEACH-69.
+
 ## Complete the policy contract
 
 ### Configuration and discovery
