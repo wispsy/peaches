@@ -72,7 +72,13 @@ The format, starred assignment, print redirection, and control transfer
 rules are available by explicit selection. Use the format and statement
 boundary differential suites alongside the compiler controls before
 admitting these rules to a versioned policy. Binding and declaration
-hardening remains tracked by PEACH-65.
+hardening remains tracked by PEACH-65. The [binding evidence ledger](docs/core-v2-binding-evidence.json)
+records the tested scope, passing controls and differences for the nine
+binding rules. Run `python scripts/qualify_ruff_core.py --bindings --admit F811`
+with Ruff 0.17.6. Repeat `--admit` for a candidate roster. The command requires
+a defect and passing control for every requested code, runs the fixture
+comparison, and emits both tools' locations and exits. These are bounded
+admission records for profile selection.
 
 Separate AST recovery from valid executable syntax. Some programs compile to an
 AST before CPython rejects them. Preserve required Peaches syntax checks and

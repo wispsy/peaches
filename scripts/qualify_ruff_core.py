@@ -33,6 +33,17 @@ _BINDINGS = {
     ),
     "suppressed_replacement": ("import json\nimport json  # noqa: F811\nprint(json)\n", set()),
     "dynamic_namespace": ("import os\nprint(globals())\n", {"F401"}),
+    "unused_import": ("import json\n", {"F401"}),
+    "defined_names": ("from sample import present\nprint(present)\n", set()),
+    "undefined_name": ("print(missing)\n", {"F821"}),
+    "undefined_export": ("__all__ = ['missing']\n", {"F822"}),
+    "defined_export": ("name = 1\n__all__ = ['name']\n", set()),
+    "local_read_before_binding": (
+        "name = 1\ndef sample():\n    print(name)\n    name = 2\n    return name\n", {"F823"},
+    ),
+    "local_read_after_binding": ("def sample():\n    name = 2\n    return name\n", set()),
+    "unused_local": ("def sample():\n    unused = 1\n    return 2\n", {"F841"}),
+    "used_annotation": ("def sample():\n    name: int\n    name = 2\n    return name\n", set()),
     "wildcard_scope": ("from sample import *\nprint(maybe)\n", {"F403", "F405"}),
 }
 # Dynamic namespace inspection could use any import. Peaches deliberately
@@ -666,6 +677,38 @@ def qualify_discovery(ruff):
         print("Ruff discovery matched recursive, explicit, and forced selections")
 
 
+def binding_evidence(path: Path, codes: list[str]) -> dict:
+    """Validate that admission requests cite measured binding behavior."""
+    ledger = json.loads(path.read_bytes())
+    if ledger.get("schema") != 1 or ledger.get("reference") != "ruff 0.17.6":
+        raise ValueError("Expected the schema-1 evidence ledger with Ruff 0.17.6")
+    records = ledger["rules"]
+    if not codes or len(set(codes)) != len(codes):
+        raise ValueError("Expected at least one distinct rule for admission")
+    for code in codes:
+        if code not in _BINDING_CODES or code not in records:
+            raise ValueError(f"No binding evidence for {code}")
+        record = records[code]
+        for field, defective in (("defects", True), ("passing", False)):
+            fixtures = record.get(field)
+            if not isinstance(fixtures, list) or not fixtures:
+                raise ValueError(f"{code}: missing {field} fixtures")
+            for fixture in fixtures:
+                if fixture not in _BINDINGS or (code in _BINDINGS[fixture][1]) != defective:
+                    raise ValueError(f"{code}: invalid {field} fixture {fixture!r}")
+                if any(item[0] == code for item in _BINDING_DIFFERENCES.get(fixture, ())):
+                    raise ValueError(f"{code}: intentional difference cannot serve as a parity fixture")
+        observed_differences = {
+            fixture for fixture, items in _BINDING_DIFFERENCES.items() if any(item[0] == code for item in items)
+        }
+        if set(record["differences"]) != observed_differences:
+            raise ValueError(f"{code}: undocumented measured differences")
+        for field in ("scope", "boundary"):
+            if not isinstance(record.get(field), str) or not record[field].strip():
+                raise ValueError(f"{code}: missing {field}")
+    return {**ledger, "rules": {code: records[code] for code in sorted(codes)}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ruff", default="ruff")
@@ -677,10 +720,26 @@ def main():
     mode.add_argument("--formats", action="store_true", help="Compare literal format strings")
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
     mode.add_argument("--bindings", action="store_true", help="Compare binding boundaries")
+    parser.add_argument("--admit", action="append", metavar="CODE", help="Require bounded binding evidence for a rule")
+    parser.add_argument(
+        "--ledger", type=Path,
+        default=Path(__file__).resolve().parents[1] / "docs" / "core-v2-binding-evidence.json",
+    )
     args = parser.parse_args()
+    evidence = None
+    if args.admit:
+        if not args.bindings:
+            parser.error("--admit requires --bindings")
+        try:
+            evidence = binding_evidence(args.ledger, args.admit)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            parser.error(str(error))
+        if subprocess.check_output([args.ruff, "--version"], text=True).strip() != evidence["reference"]:
+            parser.error(f"Expected {evidence['reference']}")
     if args.discovery:
         qualify_discovery(args.ruff)
         return
+    results = {}
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         if args.wildcard:
@@ -774,10 +833,19 @@ def main():
                 raise SystemExit(
                     f"{name}: Ruff {expected} ({ruff_status}), Peaches {actual} ({peach_status})"
                 )
+            results[name] = {
+                "ruff": expected, "peaches": sorted(actual),
+                "ruff_exit": ruff_status, "peaches_exit": peach_status,
+            }
+            if evidence is not None:
+                continue
             if difference:
                 print(f"{name}: documented differences {sorted(difference)}, exits {ruff_status}/{peach_status}")
             else:
                 print(f"{name}: matched {len(expected)} diagnostics, status {ruff_status}")
+
+    if evidence is not None:
+        print(json.dumps({**evidence, "results": results}, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":
