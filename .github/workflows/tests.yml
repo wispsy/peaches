@@ -112,7 +112,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: wispsy/evok
-          ref: 370bd2776da5cd4eda4df1e5346e13ab3c1bb314
+          ref: 704287333af95900157823d96c10de7a6ad458f2
           path: evok-parity
           persist-credentials: false
       - name: Compare Peaches and pytest on Evok
