@@ -14,6 +14,44 @@ class AsyncRuleTests(unittest.TestCase):
             file, = lint(path, isolated=True, rules=ASYNC_RULES).files
         return [(item.code, item.span.start.line, item.edits) for item in file.diagnostics]
 
+    def test_blocking_http_requires_known_calls_inside_async_execution(self):
+        self.assertEqual(self.findings(
+            "import asyncio\n"
+            "import urllib.request\n"
+            "from urllib.request import urlopen as fetch\n"
+            "import httpx as client\n"
+            "async def load(url, connection):\n"
+            "    urllib.request.urlopen(url)\n"
+            "    fetch(url)\n"
+            "    client.get(url)\n"
+            "    connection.get(url)\n"
+            "    await asyncio.to_thread(fetch, url)\n"
+            "    def sync(): fetch(url)\n"
+            "async def other(fetch): fetch('resource')\n"
+            "async def aliased(url):\n"
+            "    import urllib.request as urllib\n"
+            "    urllib.urlopen(url)\n"
+            "    urllib.request.urlopen(url)\n"
+        ), [("ASYNC210", line, ()) for line in (6, 7, 8, 15)])
+
+    def test_process_calls_distinguish_async_or_unknown_apis(self):
+        self.assertEqual(self.findings(
+            "import asyncio\n"
+            "import os as process\n"
+            "import subprocess as sub\n"
+            "from os import waitpid as wait_for_child\n"
+            "async def build(command, child, unknown):\n"
+            "    sub.Popen(command)\n"
+            "    sub.run(command)\n"
+            "    wait_for_child(child, 0)\n"
+            "    process.wait()\n"
+            "    await asyncio.to_thread(sub.run, command)\n"
+            "    await asyncio.create_subprocess_exec(command)\n"
+            "    unknown.wait()\n"
+            "    process.spawnv(mode, command, [])\n"
+            "    def sync(): sub.run(command)\n"
+        ), [("ASYNC220", 6, ()), ("ASYNC221", 7, ()), ("ASYNC222", 8, ()), ("ASYNC222", 9, ())])
+
     def test_sleep_follows_the_call_evaluation_context(self):
         self.assertEqual(self.findings(
             "import time as clock\n"
