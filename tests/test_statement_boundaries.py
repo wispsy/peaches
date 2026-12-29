@@ -72,3 +72,28 @@ class StatementBoundaryTests(unittest.TestCase):
         self.assertEqual((span.start.line, span.start.byte_column, span.end.byte_column), (3, 0, 6))
         suppressed = self.lint_source(source.replace("except:", "except:  # noqa: F707"), ["F707"])
         self.assertEqual([item.code for item in suppressed], ["PY001"])
+
+    def test_print_redirection_requires_a_resolved_builtin(self):
+        source = (
+            "import builtins as base\n"
+            "from builtins import print as emit\n"
+            "print >> stream, value\n"
+            "café = (base.print >> stream)\n"
+            "def writer():\n"
+            "    emit >> stream\n"
+            "    print(value, file=stream)\n"
+            "def parameter(print):\n"
+            "    return print >> stream\n"
+            "def later_local():\n"
+            "    print >> stream\n"
+            "    print = formatter\n"
+            "bits >> stream\n"
+            "print >> stream  # noqa: F633\n"
+        )
+        diagnostics = self.lint_source(source, ["F633"])
+        self.assertEqual([(item.span.start.line, item.code) for item in diagnostics], [(3, "F633"), (4, "F633"), (6, "F633")])
+        self.assertEqual(diagnostics[1].span.start.byte_column, len("café = (".encode()))
+
+    def test_print_redirection_refuses_maybe_shadowed_module_name(self):
+        source = "if enabled:\n    print = writer\nprint >> stream\n"
+        self.assertFalse(self.lint_source(source, ["F633"]))
