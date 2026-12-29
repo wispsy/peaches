@@ -159,6 +159,9 @@ class RuleTests(unittest.TestCase):
                     parent.write_text(f"[tool.peaches.lint]\n{contents}\n", encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, message):
                         lint(config=config)
+            parent.write_text("[bad", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "parent.toml"):
+                lint(config=config)
 
     def test_invalid_configuration_is_rejected_without_loading_rules(self):
         with tempfile.TemporaryDirectory() as temporary:

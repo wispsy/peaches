@@ -169,7 +169,11 @@ def _lint_settings(selection: SourceSelection) -> tuple[dict, Path]:
         parent = layer.pop("extend")
         if not isinstance(parent, str) or not parent.strip():
             raise ValueError(f"Expected lint.extend to be a nonempty TOML path in {path}")
-        path, document, _ = read_settings(path.parent / parent)
+        parent_path = path.parent / parent
+        try:
+            path, document, _ = read_settings(parent_path)
+        except ValueError as error:
+            raise ValueError(f"{parent_path}: {error}") from error
 
     effective = {}
     per_file_dir = selection.config_path.parent.resolve()

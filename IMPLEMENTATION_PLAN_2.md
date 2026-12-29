@@ -269,6 +269,8 @@ Evok uses `ruff check .`, so its first lint migration has no formatter prerequis
 | [PEACH-75](https://github.com/wispsy/peaches/issues/206) | Design and independently qualify Python formatting | PEACH-73 and PEACH-74. |
 | [PEACH-76](https://github.com/wispsy/peaches/issues/207) | Freeze and qualify Wispsy Core v2 | PEACH-60, PEACH-61–PEACH-73 for selected scope. Broad audit coverage is tracked separately. |
 | [PEACH-77](https://github.com/wispsy/peaches/issues/208) | Adopt the qualified Wispsy Core v2 gate and retain the Ruff audit | PEACH-76 and #80. Formatting and package publication are independent. |
+| [PEACH-78](https://github.com/wispsy/peaches/issues/230) | Unify project TOML parsing and adopt shared packaging primitives | [parse-toml Python 3.12](https://github.com/wispsy/parse-toml/issues/9), [shared primitives](https://github.com/wispsy/evok/issues/198), and PEACH-79 for full dependency removal. |
+| [PEACH-79](https://github.com/wispsy/peaches/issues/234) | Qualify SPDX license expression validation | Inventory first-party support and qualify against the SPDX data and `packaging`. |
 
 The first batch lands this plan, makes the pinned coverage inventory
 reproducible, and starts the opt-in percent and brace format-string checks.
