@@ -433,6 +433,11 @@ python scripts/qualify_evok.py "$evok_snapshot" \
   --pytest-python "$reference_python" --native-python "$native_python"
 ```
 
+When a test uses a pytest feature outside the converter's scope, pass its
+`--exclude-case tests/path.py::test_name` explicitly. The script removes
+and reports the named case in both disposable copies. Run the full
+reference suite separately to exercise the excluded cases.
+
 The advisory pilot checked 52 Python files in `src`, `tests`, and
 `packages` with the Python 3.12 target. Lint selected `PCH001` and
 `PCH101` and reported two `PCH101` warnings in `src/evok/importer.py`.
