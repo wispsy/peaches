@@ -41,6 +41,10 @@ Select these diagnostics with
 | Rule | Scope |
 | --- | --- |
 | ASYNC105 | Discarded calls to Trio `sleep`, `sleep_forever`, and the three `trio.lowlevel` checkpoint functions |
+| ASYNC210 | Direct blocking HTTP calls to `urllib.request.urlopen`, `urllib3.request`, and module-level `requests` and `httpx` request functions |
+| ASYNC220 | Direct `subprocess.Popen` or `os.popen` calls |
+| ASYNC221 | Direct synchronous process calls such as `subprocess.run` and `os.system` |
+| ASYNC222 | Direct `os.wait`, `wait3`, `wait4`, `waitid`, and `waitpid` calls |
 | ASYNC230 | Direct `open`, `io.open`, and `pathlib.Path(...).open` calls |
 | ASYNC251 | Direct `time.sleep` calls |
 
@@ -51,6 +55,8 @@ calls in annotations. Import aliases can resolve to supported APIs. Conditional
 bindings, shadowed names, and unknown receivers stay outside the checks.
 ASYNC105 leaves assigned, returned, passed, and awaited coroutines to the
 caller. These rules emit diagnostics without edits.
+Process methods on instance receivers and mode-dependent `os.spawn*` calls
+remain outside the process rules.
 
 ## Custom rules
 

@@ -45,6 +45,7 @@ class Declaration:
     binding_after: Position | None = None
     loop_target: bool = False
     guard_path: tuple[int, ...] = ()
+    import_alias: bool = False
 
 
 @dataclass(frozen=True)
@@ -116,8 +117,10 @@ class QualifiedNames:
             site = declarations[0]
             if site.imported_name and not site.conditional and site.span.end < read.span.start:
                 source = site.imported_name
-                if not source.startswith(".") and (":" in source or "." not in source):
-                    return source.replace(":", ".")
+                if not source.startswith("."):
+                    if ":" in source:
+                        return source.replace(":", ".")
+                    return source if site.import_alias else source.partition(".")[0]
         return None
 
 
@@ -433,6 +436,7 @@ class _BindingVisitor(ast.NodeVisitor):
                 "import",
                 alias,
                 imported_name=alias.name,
+                import_alias=alias.asname is not None,
                 explicit_export=alias.asname == alias.name,
             )
 
