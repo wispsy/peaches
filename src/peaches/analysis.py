@@ -138,6 +138,7 @@ class SourceContext:
     path: str
     _parsed: ParseResult
     _rejected_tree: ast.Module | None = None
+    feature_version: int | None = None
 
     @property
     def parsed_tree(self) -> ast.Module | None:
@@ -262,6 +263,11 @@ class _AnalysisContext:
     _requires: frozenset[Analysis]
     _consumer: ClassVar[str]
     _error_type: ClassVar[type[RuntimeError]]
+
+    @property
+    def feature_version(self) -> int | None:
+        """The requested Python minor version, if the caller specified one."""
+        return self._source.feature_version
 
     @property
     def source(self) -> str:
@@ -403,7 +409,7 @@ def analyse_source(
     path: Path, source: bytes, feature_version: int | None
 ) -> SourceContext:
     parsed, rejected_tree = _analyse(source, path, feature_version)
-    return SourceContext(path.as_posix(), parsed, rejected_tree)
+    return SourceContext(path.as_posix(), parsed, rejected_tree, feature_version)
 
 
 class AnalysisSession:
