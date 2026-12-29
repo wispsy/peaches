@@ -1,0 +1,83 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from peaches import lint
+from peaches.async_rules import ASYNC_RULES
+
+
+class AsyncRuleTests(unittest.TestCase):
+    def findings(self, source):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "sample.py"
+            path.write_bytes(source.encode("utf-8"))
+            file, = lint(path, isolated=True, rules=ASYNC_RULES).files
+        return [(item.code, item.span.start.line, item.edits) for item in file.diagnostics]
+
+    def test_sleep_follows_the_call_evaluation_context(self):
+        self.assertEqual(self.findings(
+            "import time as clock\n"
+            "from time import sleep as pause\n"
+            "def outside(): clock.sleep(0)\n"
+            "async def run(ignored=clock.sleep(0)):\n"
+            "    clock.sleep(1)\n"
+            "    def sync(value=clock.sleep(2)): pause(3)\n"
+            "    fn = lambda value=pause(4): clock.sleep(5)\n"
+            "    eager = [pause(6) for x in ()]\n"
+            "    later = (pause(7) for x in iter(clock.sleep(8)))\n"
+            "    class ClassBody:\n"
+            "        pause(9)\n"
+            "        def method(self): pause(10)\n"
+            "    async def nested():\n"
+            "        pause(11)\n"
+            "    pause(12)  # noqa: ASYNC251\n"
+        ), [("ASYNC251", line, ()) for line in (5, 6, 7, 8, 9, 14)])
+
+    def test_does_not_guess_conditional_imports_or_rebound_callables(self):
+        self.assertEqual(self.findings(
+            "from time import sleep as pause\n"
+            "import asyncio\n"
+            "if enabled:\n"
+            "    import time as clock\n"
+            "async def run(pause):\n"
+            "    pause(1)\n"
+            "    clock.sleep(2)\n"
+            "    await asyncio.to_thread(pause, 3)\n"
+            "    await asyncio.sleep(4)\n"
+        ), [])
+
+    def test_open_requires_a_resolved_file_api(self):
+        self.assertEqual(self.findings(
+            "import asyncio\n"
+            "import io as file_api\n"
+            "from builtins import open as raw_open\n"
+            "from pathlib import Path as FilePath\n"
+            "async def read(path, opener, connection):\n"
+            "    with open(path): pass\n"
+            "    file_api.open(path)\n"
+            "    raw_open(path)\n"
+            "    FilePath(path).open()\n"
+            "    connection.open()\n"
+            "    opener(path)\n"
+            "    await asyncio.to_thread(open, path)\n"
+            "    def sync(): return open(path)\n"
+            "async def shadowed(open): return open('file')\n"
+        ), [("ASYNC230", line, ()) for line in (6, 7, 8, 9)])
+
+    def test_trio_calls_only_report_discarded_results(self):
+        self.assertEqual(self.findings(
+            "import trio as tasks\n"
+            "from trio.lowlevel import checkpoint as point, checkpoint_if_cancelled\n"
+            "from trio.lowlevel import cancel_shielded_checkpoint\n"
+            "async def run():\n"
+            "    tasks.sleep(1)\n"
+            "    tasks.sleep_forever()\n"
+            "    point()\n"
+            "    checkpoint_if_cancelled()\n"
+            "    cancel_shielded_checkpoint()\n"
+            "    await point()\n"
+            "    later = tasks.sleep(2)\n"
+            "    await later\n"
+            "    return tasks.sleep(3)\n"
+            "async def shadowed(point): point()\n"
+        ), [("ASYNC105", line, ()) for line in (5, 6, 7, 8, 9)])

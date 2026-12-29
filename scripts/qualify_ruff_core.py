@@ -107,6 +107,52 @@ _SECURITY = {
     ),
 }
 
+_ASYNC_CODES = ("ASYNC105", "ASYNC230", "ASYNC251")
+_ASYNC = {
+    "blocking_async_calls": (
+        (
+            "import time as clock\nimport io\nfrom pathlib import Path as FilePath\n"
+            "from time import sleep as pause\n"
+            "async def work():\n    café = open('data')\n    io.open('data')\n"
+            "    FilePath('data').open()\n    clock.sleep(1)\n"
+            "    def sync(default=pause(2)): pause(3)\n"
+            "    return [clock.sleep(4) for _ in ()]\n"
+        ),
+        {"ASYNC230", "ASYNC251"},
+    ),
+    "async_call_controls": (
+        (
+            "import asyncio\nfrom time import sleep as pause\n"
+            "def sync(): pause(1)\n"
+            "async def work(open, unknown):\n    open('file')\n    unknown.open()\n"
+            "    await asyncio.to_thread(pause, 2)\n    await asyncio.sleep(3)\n"
+            "    pause(4)  # noqa: ASYNC251\n"
+        ),
+        set(),
+    ),
+    "discarded_trio_coroutines": (
+        (
+            "import trio\nfrom trio.lowlevel import checkpoint as point, checkpoint_if_cancelled\n"
+            "async def work():\n    point()\n    checkpoint_if_cancelled()\n"
+            "    trio.sleep(1)\n    await point()\n    await trio.sleep(2)\n"
+        ),
+        {"ASYNC105"},
+    ),
+    "consumed_trio_coroutine": (
+        "import trio\nasync def work():\n    result = trio.sleep(1)\n    await result\n",
+        {"ASYNC105"},
+    ),
+    "deferred_generator_call": (
+        "import time\nasync def work():\n    return (time.sleep(1) for _ in ())\n",
+        {"ASYNC251"},
+    ),
+    "async_stub.pyi": ("async def work() -> None: ...\n", set()),
+}
+_ASYNC_DIFFERENCES = {
+    "consumed_trio_coroutine": {("ASYNC105", 3, 14)},
+    "deferred_generator_call": {("ASYNC251", 3, 13)},
+}
+
 _WILDCARD = {
     "wildcard_reference": (
         "print(before)\nfrom sample import *\nknown = 3\n"
@@ -779,6 +825,7 @@ def main():
     mode.add_argument("--bindings", action="store_true", help="Compare binding boundaries")
     mode.add_argument("--bugbear", action="store_true", help="Compare selected mutable defaults")
     mode.add_argument("--security", action="store_true", help="Compare broad exception handling")
+    mode.add_argument("--async-calls", action="store_true", help="Compare selected async call diagnostics")
     parser.add_argument("--admit", action="append", metavar="CODE", help="Require bounded binding evidence for a rule")
     parser.add_argument(
         "--ledger", type=Path,
@@ -786,7 +833,7 @@ def main():
     )
     args = parser.parse_args()
     evidence = None
-    if (args.bugbear or args.security) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
+    if (args.bugbear or args.security or args.async_calls) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
         parser.error("Expected ruff 0.17.6")
     if args.admit:
         if not args.bindings:
@@ -811,6 +858,8 @@ def main():
             codes, fixtures = _BUGBEAR_CODES, _BUGBEAR
         elif args.security:
             codes, fixtures = _SECURITY_CODES, _SECURITY
+        elif args.async_calls:
+            codes, fixtures = _ASYNC_CODES, _ASYNC
         elif args.statement_boundaries:
             codes, fixtures = _STATEMENT_BOUNDARY_CODES, _STATEMENT_BOUNDARIES
         elif args.formats:
@@ -886,7 +935,8 @@ def main():
                 )
                 code = "W291" if item["code"] == "PCH001" else item["code"]
                 actual.append((code, row, column))
-            difference = _BINDING_DIFFERENCES.get(name, set())
+            differences = _ASYNC_DIFFERENCES if args.async_calls else _BINDING_DIFFERENCES
+            difference = differences.get(name, set())
             additions = _BUGBEAR_DIFFERENCES.get(name, [])
             compared = sorted([item for item in expected if item not in difference] + additions)
             if (
