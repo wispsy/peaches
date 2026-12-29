@@ -106,9 +106,11 @@ this suppression.
 - [parse-toml](https://github.com/wispsy/parse-toml) owns project syntax parsing
   and provides structured source locations, error codes and resource limits.
   The 0.1.2 release supports Python 3.12 and newer.
-- Keep source discovery and packaging schema validation in Peaches. Use the
-  existing `packaging` dependency for versions, specifiers and requirement
-  strings where applicable. Check syntax and table types first, then
+- Peaches owns source discovery, project schema validation and SPDX
+  expressions. Use Evok’s packaging primitives for versions, specifiers,
+  requirements and normalized names in project lint and Python-version
+  advice. Use Packaging as the reference for differential qualification.
+  Check syntax and table types first, then
   `[build-system]`, `[project]` names, versions, dynamic metadata,
   dependencies, entry points, readme, authors and licensing. Pin the
   applicable packaging specification and compare the reference’s actual

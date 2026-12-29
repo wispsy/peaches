@@ -7,7 +7,6 @@ from pathlib import Path
 from parse_py3 import Position, Span
 from parse_toml import ParseError, parse
 
-from .project_metadata import metadata_issues
 from .rules import Finding, Rule, RuleContext
 from .toml_keys import TomlKeys
 
@@ -22,6 +21,8 @@ def toml_position(source: str, line: int, column: int) -> Position:
 
 
 def _invalid_pyproject(context: RuleContext) -> Iterator[Finding]:
+    from .project_metadata import metadata_issues
+
     try:
         document = parse(context.source).value
     except ParseError as error:
