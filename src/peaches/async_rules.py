@@ -41,4 +41,20 @@ def _blocking_sleep(context: RuleContext) -> Iterator[Finding]:
             yield Finding(context.span(node.func), "Blocking time.sleep call in an async function")
 
 
-ASYNC_RULES = (Rule("ASYNC251", _blocking_sleep, requires={"tree", "bindings"}),)
+def _blocking_open(context: RuleContext) -> Iterator[Finding]:
+    names = QualifiedNames(context.bindings, context.span)
+    for node in _async_nodes(context.tree):
+        if not isinstance(node, ast.Call):
+            continue
+        callee = node.func
+        if names.resolve(callee) in {"builtins.open", "io.open"} or (
+            isinstance(callee, ast.Attribute) and callee.attr == "open"
+            and isinstance(callee.value, ast.Call) and names.resolve(callee.value.func) == "pathlib.Path"
+        ):
+            yield Finding(context.span(callee), "Blocking file open in an async function")
+
+
+ASYNC_RULES = (
+    Rule("ASYNC230", _blocking_open, requires={"tree", "bindings"}),
+    Rule("ASYNC251", _blocking_sleep, requires={"tree", "bindings"}),
+)

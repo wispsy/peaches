@@ -45,3 +45,21 @@ class AsyncRuleTests(unittest.TestCase):
             "    await asyncio.to_thread(pause, 3)\n"
             "    await asyncio.sleep(4)\n"
         ), [])
+
+    def test_open_requires_a_resolved_file_api(self):
+        self.assertEqual(self.findings(
+            "import asyncio\n"
+            "import io as file_api\n"
+            "from builtins import open as raw_open\n"
+            "from pathlib import Path as FilePath\n"
+            "async def read(path, opener, connection):\n"
+            "    with open(path): pass\n"
+            "    file_api.open(path)\n"
+            "    raw_open(path)\n"
+            "    FilePath(path).open()\n"
+            "    connection.open()\n"
+            "    opener(path)\n"
+            "    await asyncio.to_thread(open, path)\n"
+            "    def sync(): return open(path)\n"
+            "async def shadowed(open): return open('file')\n"
+        ), [("ASYNC230", line, ()) for line in (6, 7, 8, 9)])
