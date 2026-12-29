@@ -270,7 +270,7 @@ def metadata_controls(ruff):
         config.write_text('[tool.peaches.lint]\nselect = ["RUF200"]\n', encoding="utf-8")
         for name, (source, ruff_finding, fields) in fixtures.items():
             project = root / "pyproject.toml"
-            project.write_text(source, encoding="utf-8")
+            project.write_bytes(source.encode("utf-8"))
             reference = json.loads(run([
                 ruff, "check", "--isolated", "--no-cache", "--select", "RUF200",
                 "--output-format", "json", project.name,
