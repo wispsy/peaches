@@ -177,6 +177,18 @@ findings, and invocation/configuration failures, including warnings and
 empty selection. Record intentional differences from the independent
 reference with fixtures that demonstrate both outcomes.
 
+For Evok's gate, explicitly pass both `pyproject.toml` and
+`packages/evok-build/pyproject.toml` alongside the Python directories. A
+Python-directory-only invocation cannot exercise either project file. The
+project-file acceptance command is
+`python scripts/qualify_evok_ruff.py --project-inputs /path/to/evok`. It reads
+the committed Evok tree, verifies both report entries and injects defects in a
+temporary copy. With `lint --isolated`, the root project is an ordinary lint
+input, and malformed TOML produces an `RUF200` finding and exit 1. An invalid
+active configuration produces exit 2 and a diagnostic on stderr. Explicit
+notebook, Markdown and Ruff configuration files are currently rejected as
+unsupported lint inputs and stay in the independent audit.
+
 ### Fixes and formatting
 
 Qualify read-only findings first. Classify edits by their effects and verify

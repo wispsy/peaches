@@ -319,6 +319,7 @@ def lint(
     exclude: Iterable[str] | None = None,
     config: str | Path | None = None,
     profile: str | None = None,
+    isolated: bool = False,
 ) -> ProjectReport:
     """Evaluate selected lint rules on Python and eligible project files."""
     selection = select_sources(
@@ -327,6 +328,7 @@ def lint(
         exclude=exclude,
         feature_version=feature_version,
         config=config,
+        isolated=isolated,
     )
     policy = LintPolicy.from_selection(selection, rules, profile)
     paths = source_paths(selection, include_pyproject=any(rule.project_file for rule in policy.rules))

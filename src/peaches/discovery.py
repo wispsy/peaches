@@ -26,7 +26,13 @@ class SourceSelection:
     project: object = None
 
 
-def read_settings(config: str | Path | None) -> tuple[Path, dict, object]:
+def read_settings(
+    config: str | Path | None, *, isolated: bool = False,
+) -> tuple[Path, dict, object]:
+    if isolated:
+        if config is not None:
+            raise ValueError("An explicit config cannot be used in isolation")
+        return Path(PYPROJECT_NAME), {}, None
     document = {}
     config_path = Path(PYPROJECT_NAME) if config is None else Path(config)
     if config is not None or config_path.exists():
@@ -48,8 +54,9 @@ def select_sources(
     exclude: Iterable[str] | None = None,
     feature_version: int | None = None,
     config: str | Path | None = None,
+    isolated: bool = False,
 ) -> SourceSelection:
-    config_path, settings, project = read_settings(config)
+    config_path, settings, project = read_settings(config, isolated=isolated)
     if source_roots is None:
         configured_roots = configured_strings(
             settings.get("source-roots", ["."]), "source-roots"
