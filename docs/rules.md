@@ -248,8 +248,9 @@ the pinned version. [SPDX upstream data](https://github.com/spdx/license-list-da
 peaches lint --rule RUF200 .
 ```
 
-Peaches uses [parse-toml](https://github.com/wispsy/parse-toml) on
-Python 3.14 and newer and the standard-library parser on 3.12 and 3.13.
+Project lint uses [parse-toml](https://github.com/wispsy/parse-toml) on every
+supported Python host. The parser preserves original locations and enforces
+the same resource limits across hosts.
 Lint findings use normal Peaches reports and preserve the active config
 error exit. To lint a broken `pyproject.toml` that would otherwise be
 the active configuration, select another valid TOML config with
