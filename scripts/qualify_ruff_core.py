@@ -129,7 +129,7 @@ _FIXTURES = {
     ),
 }
 _STATEMENT_CODES = (
-    "E402", "E701", "E702", "E703", "E722", "E731", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
+    "E402", "E701", "E702", "E703", "E722", "E731", "F501", "F521", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
 )
 _STATEMENTS = {
     "module_import_placement": (
@@ -194,6 +194,48 @@ _STATEMENTS = {
     "lambda_expressions": (
         "pairs = [lambda: 1]\na = b = lambda: 2\nbox.callback = lambda: 3\n"
         "left, right = (lambda: 4), (lambda: 5)\n",
+        set(),
+    ),
+    "percent_format_syntax": (
+        "print('café', '%' % value, ('%' '10') % operand)\n"
+        "data = '%(a(b)c)' % operand\n"
+        "data = '%(unclosed' % calculate()\n"
+        "data = '%.*' % operand\n"
+        "data = '%2147483648s' % operand\n"
+        "data = '%.2147483648s' % operand\n",
+        {"F501"},
+    ),
+    "percent_format_syntax_boundaries": (
+        "data = '%% %*.*f %(a(b)c)s' % operand\n"
+        "data = '%Q' % operand\n"
+        "data = '%2147483647s' % operand\n"
+        "data = '%000000000000000000000000001s' % operand\n"
+        "data = '%' 's' % operand\n"
+        "data = b'%' % operand\n"
+        "data = f'%{value}' % operand\n"
+        "data = dynamic % operand\n"
+        "data %= operand\n"
+        "data = '%' % operand  # noqa: F501\n",
+        set(),
+    ),
+    "brace_format_syntax": (
+        "print('café', '{'.format(argument), ('value ' '}').format())\n"
+        "data = '{0[]}'.format(argument)\n"
+        "data = '{0[x]more}'.format(argument)\n"
+        "data = '{0..item}'.format(argument)\n"
+        "data = '{0!extra}'.format(argument)\n"
+        "data = '{0:{1:{2}}}'.format(argument, width, precision)\n",
+        {"F521"},
+    ),
+    "brace_format_syntax_boundaries": (
+        "data = '{{escaped}} {0[clé]}'.format(argument)\n"
+        "data = '{value:{width}.{precision}f}'.format(**arguments)\n"
+        "data = '{0!r}'.format(argument)\n"
+        "data = '{} {0}'.format(argument)\n"
+        "data = '{'.format_map(arguments)\n"
+        "data = b'{'.format(argument)\n"
+        "data = dynamic.format(argument)\n"
+        "data = '{'.format(argument)  # noqa: F521\n",
         set(),
     ),
     "fstrings_without_placeholders": (
