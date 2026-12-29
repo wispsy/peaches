@@ -35,12 +35,15 @@ policy.
 
 ## Opt-in async checks
 
-Select these diagnostics with
-`peaches lint --rule ASYNC105 --rule ASYNC230 --rule ASYNC251`.
+Select the async family with `select = ["ASYNC"]` in `[tool.peaches.lint]`.
+To enable an individual diagnostic on the CLI, use `peaches lint --rule ASYNC251`.
 
 | Rule | Scope |
 | --- | --- |
+| ASYNC100 | Resolved Trio and AnyIO cancellation scopes with no checkpoint, plus `asyncio.timeout` and `timeout_at` for Python 3.11 and newer |
 | ASYNC105 | Discarded calls to Trio `sleep`, `sleep_forever`, and the three `trio.lowlevel` checkpoint functions |
+| ASYNC115 | Trio and AnyIO sleeps with a literal zero delay |
+| ASYNC116 | Trio and AnyIO sleeps with a finite literal delay greater than 24 hours |
 | ASYNC210 | Direct blocking HTTP calls to `urllib.request.urlopen`, `urllib3.request`, and module-level `requests` and `httpx` request functions |
 | ASYNC220 | Direct `subprocess.Popen` or `os.popen` calls |
 | ASYNC221 | Direct synchronous process calls such as `subprocess.run` and `os.system` |
@@ -57,6 +60,14 @@ ASYNC105 leaves assigned, returned, passed, and awaited coroutines to the
 caller. These rules emit diagnostics without edits.
 Process methods on instance receivers and mode-dependent `os.spawn*` calls
 remain outside the process rules.
+
+ASYNC100 treats an `await`, `yield`, async iteration, or a nested async
+context manager as a possible checkpoint. Defaults and other eager expressions
+are checked in their enclosing frame. A checkpoint in a deferred function
+body does not count toward its enclosing scope. Use `--target-version 3.10`
+to exclude the Python 3.11 `asyncio` timeout APIs. ASYNC115 and ASYNC116
+analyze a single positional delay or `delay=` and leave dynamic values
+and argument unpacking alone.
 
 ## Custom rules
 

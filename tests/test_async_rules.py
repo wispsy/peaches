@@ -7,12 +7,52 @@ from peaches.async_rules import ASYNC_RULES
 
 
 class AsyncRuleTests(unittest.TestCase):
-    def findings(self, source):
+    def findings(self, source, *, feature_version=None):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "sample.py"
             path.write_bytes(source.encode("utf-8"))
-            file, = lint(path, isolated=True, rules=ASYNC_RULES).files
+            file, = lint(path, isolated=True, rules=ASYNC_RULES, feature_version=feature_version).files
         return [(item.code, item.span.start.line, item.edits) for item in file.diagnostics]
+
+    def test_timeout_requires_a_checkpoint_in_the_same_execution_context(self):
+        source = (
+            "from asyncio import timeout as deadline\n"
+            "from trio import move_on_after as limited\n"
+            "async def task():\n"
+            "    async with deadline(1):\n"
+            "        pass\n"
+            "    with limited(1):\n"
+            "        async def later(): await checkpoint()\n"
+            "    with limited(1):\n"
+            "        [item async for item in source()]\n"
+            "    with limited(1), await manager(): pass\n"
+            "    async with deadline(1), other_manager(): pass\n"
+            "    with limited(1):\n"
+            "        yield 1\n"
+            "async def unknown(limited):\n"
+            "    with limited(1): pass\n"
+        )
+        self.assertEqual(self.findings(source, feature_version=11), [("ASYNC100", 4, ()), ("ASYNC100", 6, ())])
+        self.assertEqual(self.findings(source, feature_version=10), [("ASYNC100", 6, ())])
+
+    def test_literal_sleep_checks_only_handle_resolved_trio_and_anyio_delays(self):
+        self.assertEqual(self.findings(
+            "import asyncio\n"
+            "from anyio import sleep as pause\n"
+            "import trio\n"
+            "async def task(delay):\n"
+            "    await pause(delay=0)\n"
+            "    await trio.sleep(0.0)\n"
+            "    await trio.sleep(86_400.01)\n"
+            "    await pause(delay=86_401)\n"
+            "    await pause(86_400)\n"
+            "    await pause(1e999)\n"
+            "    await pause(False)\n"
+            "    await pause(delay)\n"
+            "    await pause(**options)\n"
+            "    await asyncio.sleep(0)\n"
+            "async def shadowed(pause): await pause(0)\n"
+        ), [("ASYNC115", 5, ()), ("ASYNC115", 6, ()), ("ASYNC116", 7, ()), ("ASYNC116", 8, ())])
 
     def test_blocking_http_requires_known_calls_inside_async_execution(self):
         self.assertEqual(self.findings(

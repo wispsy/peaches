@@ -107,8 +107,34 @@ _SECURITY = {
     ),
 }
 
-_ASYNC_CODES = ("ASYNC105", "ASYNC210", "ASYNC220", "ASYNC221", "ASYNC222", "ASYNC230", "ASYNC251")
+_ASYNC_CODES = (
+    "ASYNC100", "ASYNC105", "ASYNC115", "ASYNC116", "ASYNC210", "ASYNC220", "ASYNC221", "ASYNC222",
+    "ASYNC230", "ASYNC251",
+)
 _ASYNC = {
+    "checkpoint_free_scopes_and_literal_sleeps": (
+        (
+            "from asyncio import timeout as deadline\nimport trio\nfrom anyio import sleep as pause\n"
+            "async def work():\n    async with deadline(1):\n        pass\n"
+            "    with trio.move_on_after(5):\n        async def deferred(): await pause(1)\n"
+            "    await pause(delay=0)\n    await trio.sleep(86_401)\n"
+        ),
+        {"ASYNC100", "ASYNC115", "ASYNC116"},
+    ),
+    "checkpoint_and_sleep_controls": (
+        (
+            "import asyncio, anyio, trio\nasync def work(delay, manager):\n"
+            "    async with asyncio.timeout(1):\n        await anyio.sleep(delay)\n"
+            "    with trio.move_on_after(1):\n        yield 1\n"
+            "    await anyio.sleep(86_400)\n    await trio.sleep(float('inf'))\n"
+            "    await asyncio.sleep(0)\n    with manager(1): pass\n"
+        ),
+        set(),
+    ),
+    "float_zero_sleep": (
+        "import anyio\nasync def work():\n    await anyio.sleep(0.0)\n",
+        set(),
+    ),
     "blocking_http_and_process_calls": (
         (
             "import urllib.request\nfrom urllib.request import urlopen as fetch\n"
@@ -171,6 +197,7 @@ _ASYNC_DIFFERENCES = {
     "consumed_trio_coroutine": {("ASYNC105", 3, 14)},
     "deferred_generator_call": {("ASYNC251", 3, 13)},
 }
+_ASYNC_ADDITIONS = {"float_zero_sleep": [("ASYNC115", 3, 11)]}
 
 _WILDCARD = {
     "wildcard_reference": (
@@ -956,7 +983,7 @@ def main():
                 actual.append((code, row, column))
             differences = _ASYNC_DIFFERENCES if args.async_calls else _BINDING_DIFFERENCES
             difference = differences.get(name, set())
-            additions = _BUGBEAR_DIFFERENCES.get(name, [])
+            additions = (_ASYNC_ADDITIONS if args.async_calls else _BUGBEAR_DIFFERENCES).get(name, [])
             compared = sorted([item for item in expected if item not in difference] + additions)
             if (
                 sorted(actual) != compared
