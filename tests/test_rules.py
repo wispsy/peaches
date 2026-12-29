@@ -163,6 +163,72 @@ class RuleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "parent.toml"):
                 lint(config=config)
 
+    def test_nearest_config_and_specific_file_policy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            sub = root / "nested"
+            sub.mkdir()
+            config = root / "pyproject.toml"
+            config.write_text(
+                '[tool.peaches.lint]\nselect = ["F"]\nseverity = {F = "info", F821 = "warning"}\n'
+                '[tool.peaches.lint.per-file-select]\n"nested/*" = ["F401"]\n'
+                '"nested/new.py" = ["F821"]\n'
+                '[tool.peaches.lint.per-file-target-version]\n"nested/*" = "3.9"\n'
+                '"nested/new.py" = "3.12"\n', encoding="utf-8",
+            )
+            ordinary = root / "ordinary.py"
+            old, new = sub / "old.py", sub / "new.py"
+            ordinary.write_text("import os\nprint(missing)\n", encoding="utf-8")
+            for path in (old, new):
+                path.write_text("import os\nmatch missing:\n    case _:\n        pass\n", encoding="utf-8")
+
+            def diagnostics(report):
+                return [(d.code, d.severity) for d in report.files[0].diagnostics]
+
+            self.assertEqual(diagnostics(lint(ordinary, config=config)), [("F401", "info"), ("F821", "warning")])
+            self.assertEqual(diagnostics(lint(old, config=config)), [("PY003", "error")])
+            self.assertEqual(diagnostics(lint(old, config=config, feature_version=12)), [("F401", "info")])
+            self.assertEqual(diagnostics(lint(new, config=config)), [("F821", "warning")])
+
+            command = [sys.executable, "-m", "peaches", "lint", "--json", "new.py"]
+            nearest = subprocess.run(command, cwd=sub, capture_output=True, timeout=10)
+            self.assertEqual(nearest.returncode, 0, nearest.stderr)
+            self.assertEqual(json.loads(nearest.stdout)["files"][0]["diagnostics"][0]["code"], "F821")
+            isolated = subprocess.run([*command, "--isolated"], cwd=sub, capture_output=True, timeout=10)
+            self.assertEqual(isolated.returncode, 0, isolated.stderr)
+            self.assertFalse(json.loads(isolated.stdout)["files"][0]["diagnostics"])
+            explicit = subprocess.run([*command, "--rule", "F401"], cwd=sub, capture_output=True, timeout=10)
+            self.assertEqual(explicit.returncode, 0, explicit.stderr)
+            self.assertEqual(json.loads(explicit.stdout)["files"][0]["diagnostics"][0]["code"], "F401")
+
+    def test_unused_suppressions_account_for_only_enabled_rules(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "pyproject.toml"
+            config.write_text(
+                '[tool.peaches.lint]\nselect = ["F401", "F821"]\nunused-suppressions = "warning"\n', encoding="utf-8",
+            )
+            source = root / "audit.py"
+            source.write_text(
+                '# ruff: noqa: F401\n'
+                'import os  # noqa: F401, F821, F841\n'
+                'value = 1  # noqa\n'
+                'value = 2  # noqa: F841\n'
+                'value = 3  # noqa: UNSUPPORTED\n'
+                'value = 4  # peaches: ignore[F821]\n', encoding="utf-8",
+            )
+            report = lint(source, config=config)
+            self.assertTrue(report.passed)
+            file, = report.files
+            self.assertEqual([item.code for item in file.suppressed], ["F401"])
+            self.assertEqual(
+                [(item.code, item.span.start.line, item.message) for item in file.diagnostics],
+                [("PCH002", 1, "Unused suppression for F401"), ("PCH002", 2, "Unused suppression for F821"),
+                 ("PCH002", 3, "Unused blanket suppression"), ("PCH002", 6, "Unused suppression for F821")],
+            )
+            source.write_text("return 1  # noqa: F821\n", encoding="utf-8")
+            self.assertEqual([item.code for item in lint(source, config=config).files[0].diagnostics], ["PY001"])
+
     def test_invalid_configuration_is_rejected_without_loading_rules(self):
         with tempfile.TemporaryDirectory() as temporary:
             config = Path(temporary) / "pyproject.toml"

@@ -27,7 +27,7 @@ class SourceSelection:
 
 
 def read_settings(
-    config: str | Path | None, *, isolated: bool = False,
+    config: str | Path | None, *, isolated: bool = False, nearest: bool = False,
 ) -> tuple[Path, dict, object]:
     if isolated:
         if config is not None:
@@ -35,6 +35,12 @@ def read_settings(
         return Path(PYPROJECT_NAME), {}, None
     document = {}
     config_path = Path(PYPROJECT_NAME) if config is None else Path(config)
+    if config is None and nearest and not config_path.exists():
+        config_path = next(
+            (parent / PYPROJECT_NAME for parent in Path.cwd().parents
+             if (parent / PYPROJECT_NAME).exists()),
+            config_path,
+        )
     if config is not None or config_path.exists():
         with config_path.open("rb") as stream:
             document = tomllib.load(stream)
@@ -55,8 +61,9 @@ def select_sources(
     feature_version: int | None = None,
     config: str | Path | None = None,
     isolated: bool = False,
+    nearest: bool = False,
 ) -> SourceSelection:
-    config_path, settings, project = read_settings(config, isolated=isolated)
+    config_path, settings, project = read_settings(config, isolated=isolated, nearest=nearest)
     if source_roots is None:
         configured_roots = configured_strings(
             settings.get("source-roots", ["."]), "source-roots"
@@ -86,13 +93,7 @@ def select_sources(
             raise ValueError(f"Expected {key} to be a boolean")
     if feature_version is None and "target-version" in settings:
         feature_version = target_minor(settings["target-version"])
-    if feature_version is not None and (
-        type(feature_version) is not int
-        or not 7 <= feature_version <= sys.version_info.minor
-    ):
-        raise ValueError(
-            f"Expected a Python target between 3.7 and {sys.version_info.major}.{sys.version_info.minor}"
-        )
+    validate_target(feature_version)
 
     selected = tuple(Path(path) for path in paths)
     if not selected:
@@ -114,6 +115,15 @@ def target_minor(value: object) -> int:
     if not isinstance(value, str) or not re.fullmatch(r"3\.[0-9]{1,2}", value):
         raise ValueError("Expected a target version such as 3.12")
     return int(value[2:])
+
+
+def validate_target(feature_version: int | None) -> None:
+    if feature_version is not None and (
+        type(feature_version) is not int or not 7 <= feature_version <= sys.version_info.minor
+    ):
+        raise ValueError(
+            f"Expected a Python target between 3.7 and {sys.version_info.major}.{sys.version_info.minor}"
+        )
 
 
 def _raise_walk_error(error: OSError) -> None:

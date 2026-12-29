@@ -163,6 +163,18 @@ declared the effective table. Cycles and missing parent files are invocation
 errors. Source discovery and target settings come from the active config
 and CLI, and `lint --isolated` bypasses the configuration chain.
 
+Lint and rule inventory choose one configuration for the invocation, using
+`--config` or the nearest `pyproject.toml` from the working directory upward.
+Other `pyproject.toml` files encountered in a walk are lint inputs. An
+explicit rule selection overrides `select` and `per-file-select`. Rule codes
+and whole family names can select or ignore rules. Exact code severities
+take precedence over family severities. All matching per-file ignores apply.
+For per-file selection and grammar targets, an exact path wins, followed by
+the glob with most literal characters and then descending lexical order.
+Patterns use `/` and are relative to their declaring config. An explicit
+target wins over per-file and global targets. `project.requires-python`
+provides advisory evidence and does not select the lint grammar.
+
 Support rule selectors and exact code precedence, severity, ignores,
 per-file selections and ignores, per-file target versions and the project
 Python declaration. Exercise nested directories, explicit overrides,
@@ -174,6 +186,13 @@ Qualify inline and file-wide directives, multiline anchoring, code lists,
 invalid and unknown codes, blanket ignores and unused suppressions. Define
 which absent rules can make a suppression unused and how overlapping
 directives are attributed before enabling enforcement.
+
+Set `unused-suppressions = "warning"` in the lint table to report `PCH002`
+for unused Python directives. Use `info` or `error` to change its severity.
+Inline directives take precedence over file-wide directives, in source order
+within each scope. The audit considers enabled rules only and skips files
+with syntax errors. Blanket directives count as used if they suppress any
+finding. Schema 2 retains suppressed findings when auditing is active.
 
 ### Inputs and diagnostics
 

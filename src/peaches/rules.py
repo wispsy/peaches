@@ -22,6 +22,7 @@ from .checker import FileReport, ProjectReport, file_report
 from .diagnostics import Category, Diagnostic, RelatedLocation, Severity, SourceEdit
 from .discovery import (
     PYPROJECT_NAME, SourceSelection, configured_strings, read_settings, select_sources, source_paths,
+    target_minor, validate_target,
 )
 
 _SEVERITIES = frozenset(("error", "warning", "info"))
@@ -38,6 +39,8 @@ _FILE_NOQA = re.compile(
     r"#[ \t]*(?:ruff|flake8):[ \t]*noqa\b"
     r"(?:[ \t]*:[ \t]*([A-Z]+[0-9]+(?:[ ,\t]+[A-Z]+[0-9]+)*))?"
 )
+_FAMILY = re.compile(r"[A-Z]+")
+_FILE_TABLES = {"per-file-select", "per-file-ignores", "per-file-target-version"}
 
 
 class RuleError(RuntimeError):
@@ -107,20 +110,16 @@ def selected_rules(rules: Iterable[Rule]) -> tuple[Rule, ...]:
     return ordered
 
 
-def _configured_rules(rules: Iterable[Rule] | None, settings: dict) -> tuple[Rule, ...]:
+def _configured_rules(
+    rules: Iterable[Rule] | None, settings: dict,
+) -> tuple[tuple[Rule, ...], tuple[Rule, ...]]:
     from .builtins import BUILTIN_RULES, RULE_CATALOG
 
     builtins = {rule.code: rule for rule in RULE_CATALOG}
-    codes = configured_strings(
-        settings.get("select", [rule.code for rule in BUILTIN_RULES]), "lint.select"
-    )
-    if unknown := sorted(set(codes) - builtins.keys()):
-        raise ValueError(f"Unknown built-in rule in lint.select: {', '.join(unknown)}")
-    if len(codes) != len(set(codes)):
-        raise ValueError("Duplicate rule identifiers in lint.select")
+    codes = _select_codes(settings.get("select", [rule.code for rule in BUILTIN_RULES]), "lint.select", builtins)
     severity = settings.get("severity", {})
     if not isinstance(severity, dict) or any(
-        not _ANALYSIS_CODE.fullmatch(code)
+        not _valid_selector(code)
         or not isinstance(value, str)
         or value not in _SEVERITIES
         for code, value in severity.items()
@@ -128,22 +127,39 @@ def _configured_rules(rules: Iterable[Rule] | None, settings: dict) -> tuple[Rul
         raise ValueError(
             "Expected lint.severity to map rule identifiers to error, warning or info"
         )
-    if rules is None:
-        rules = (builtins[code] for code in codes)
-    return tuple(
-        replace(rule, severity=severity[rule.code]) if rule.code in severity else rule
-        for rule in selected_rules(rules)
+    available = tuple(
+        replace(rule, severity=severity.get(rule.code, severity.get(_family(rule.code), rule.severity)))
+        for rule in selected_rules(builtins.values() if rules is None else rules)
     )
+    return tuple(rule for rule in available if rules is not None or rule.code in codes), available
+
+
+def _family(code: str) -> str:
+    return code.rstrip("0123456789")
+
+
+def _valid_selector(code: str) -> bool:
+    return bool(_ANALYSIS_CODE.fullmatch(code) or _FAMILY.fullmatch(code))
+
+
+def _select_codes(value: object, name: str, available: Iterable[str]) -> frozenset[str]:
+    codes = configured_strings(value, name)
+    if len(codes) != len(set(codes)):
+        raise ValueError(f"Duplicate rule identifiers in {name}")
+    options = frozenset(available)
+    if unknown := sorted(set(codes) - options - {_family(code) for code in options}):
+        raise ValueError(f"Unknown built-in rule or family in {name}: {', '.join(unknown)}")
+    return frozenset(code for code in options if code in codes or _family(code) in codes)
 
 
 def _ignored_codes(value: object, name: str) -> frozenset[str]:
     codes = configured_strings(value, name)
-    if any(not _ANALYSIS_CODE.fullmatch(code) for code in codes):
+    if any(not _valid_selector(code) for code in codes):
         raise ValueError(f"Expected {name} to contain valid rule identifiers")
     return frozenset(codes)
 
 
-def _lint_settings(selection: SourceSelection) -> tuple[dict, Path]:
+def _lint_settings(selection: SourceSelection) -> tuple[dict, dict[str, Path]]:
     """Resolve explicit lint-only inheritance from oldest parent to child."""
     path, document = selection.config_path, selection.settings
     layers = []
@@ -157,7 +173,7 @@ def _lint_settings(selection: SourceSelection) -> tuple[dict, Path]:
         if not isinstance(settings, dict):
             raise ValueError("Expected a [tool.peaches.lint] table")
         if unknown := sorted(
-            settings.keys() - {"extend", "profile", "select", "severity", "ignore", "per-file-ignores"}
+            settings.keys() - (_FILE_TABLES | {"extend", "profile", "select", "severity", "ignore", "unused-suppressions"})
         ):
             raise ValueError(f"Unknown lint setting: {', '.join(unknown)}")
         if "profile" in settings and "select" in settings:
@@ -176,31 +192,63 @@ def _lint_settings(selection: SourceSelection) -> tuple[dict, Path]:
             raise ValueError(f"{parent_path}: {error}") from error
 
     effective = {}
-    per_file_dir = selection.config_path.parent.resolve()
+    origins = dict.fromkeys(_FILE_TABLES, selection.config_path.parent.resolve())
     for path, layer in reversed(layers):
         if "profile" in layer or "select" in layer:
             effective.pop("profile", None)
             effective.pop("select", None)
-        if "per-file-ignores" in layer:
-            per_file_dir = path.parent.resolve()
+        for key in _FILE_TABLES & layer.keys():
+            origins[key] = path.parent.resolve()
         effective.update(layer)
-    return effective, per_file_dir
+    return effective, origins
+
+
+@dataclass(frozen=True)
+class _FileSettings[T]:
+    root: Path
+    values: tuple[tuple[str, T], ...]
+
+    def matches(self, path: Path) -> tuple[T, ...]:
+        if not self.values or not path.is_relative_to(self.root):
+            return ()
+        relative = path.relative_to(self.root).as_posix()
+        return tuple(value for pattern, value in self.values if fnmatchcase(relative, pattern))
+
+
+def _file_settings[T](settings: dict, origins: dict[str, Path], key: str, convert: Callable[[object, str], T]) -> _FileSettings[T]:
+    table = settings.get(key, {})
+    if not isinstance(table, dict) or any(not pattern or "\\" in pattern for pattern in table):
+        raise ValueError(f"Expected lint.{key} to map slash-separated globs to values")
+
+    def specificity(pattern: str) -> tuple[bool, int, str]:
+        literal = re.sub(r"\[[^\]]*\]|[?*]", "", pattern)
+        return pattern == literal, len(literal), pattern
+
+    return _FileSettings(origins[key], tuple(
+        (pattern, convert(table[pattern], f"lint.{key}[{pattern!r}]"))
+        for pattern in sorted(table, key=specificity, reverse=True)
+    ))
 
 
 @dataclass(frozen=True)
 class LintPolicy:
     rules: tuple[Rule, ...]
-    config_dir: Path
-    per_file: tuple[tuple[str, frozenset[str]], ...]
+    available: tuple[Rule, ...]
+    ignored: frozenset[str]
+    per_file: _FileSettings[frozenset[str]]
+    selections: _FileSettings[frozenset[str]]
+    targets: _FileSettings[int]
+    unused_suppressions: Severity | None
     profile: str | None = None
 
     @classmethod
     def from_selection(
         cls, selection: SourceSelection, rules: Iterable[Rule] | None, profile: str | None = None,
     ) -> "LintPolicy":
-        from .builtins import QUALIFIED_CORE_RULES, WISPSY_CORE_V1
+        from .builtins import QUALIFIED_CORE_RULES, RULE_CATALOG, WISPSY_CORE_V1
 
-        settings, per_file_dir = _lint_settings(selection)
+        settings, origins = _lint_settings(selection)
+        explicit_rules = rules is not None
         configured_profile = settings.get("profile")
         if profile is not None and "profile" in settings and profile != configured_profile:
             raise ValueError("Requested lint profile differs from the configured profile")
@@ -213,43 +261,61 @@ class LintPolicy:
                 raise ValueError("A versioned lint profile cannot be combined with explicit rule selection")
             rules = QUALIFIED_CORE_RULES
         ignored = _ignored_codes(settings.get("ignore", []), "lint.ignore")
-        file_ignores = settings.get("per-file-ignores", {})
-        if not isinstance(file_ignores, dict) or "" in file_ignores:
-            raise ValueError("Expected lint.per-file-ignores to map globs to rule IDs")
-        configured = _configured_rules(rules, settings)
-        per_file = tuple(
-            (pattern, _ignored_codes(value, f"lint.per-file-ignores[{pattern!r}]"))
-            for pattern, value in file_ignores.items()
+        configured, available = _configured_rules(rules, settings)
+        per_file = _file_settings(settings, origins, "per-file-ignores", _ignored_codes)
+        selectable = RULE_CATALOG if explicit_rules else available
+        selections = _file_settings(
+            settings, origins, "per-file-select",
+            lambda value, name: _select_codes(value, name, (rule.code for rule in selectable)),
         )
+
+        def target(value: object, name: str) -> int:
+            try:
+                minor = target_minor(value)
+                validate_target(minor)
+            except ValueError as error:
+                raise ValueError(f"{name}: {error}") from error
+            return minor
+
+        targets = _file_settings(settings, origins, "per-file-target-version", target)
+        audit = settings.get("unused-suppressions")
+        if audit is not None and (not isinstance(audit, str) or audit not in _SEVERITIES):
+            raise ValueError("Expected lint.unused-suppressions to be error, warning or info")
         if profile is not None:
-            referenced = ignored.union(*(codes for _, codes in per_file), settings.get("severity", {}))
-            if unsupported := sorted(referenced - {rule.code for rule in configured}):
+            referenced = ignored.union(*(codes for _, codes in per_file.values), settings.get("severity", {}))
+            allowed = {rule.code for rule in configured} | {_family(rule.code) for rule in configured}
+            if unsupported := sorted(referenced - allowed):
                 raise ValueError(f"Rule outside {profile}: {', '.join(unsupported)}")
         return cls(
-            tuple(rule for rule in configured if rule.code not in ignored),
-            per_file_dir,
-            per_file,
+            tuple(rule for rule in configured if rule.code not in ignored and _family(rule.code) not in ignored),
+            available, ignored, per_file,
+            _FileSettings(selections.root, ()) if explicit_rules else selections,
+            targets, audit,
             profile,
         )
 
     def rules_for(self, path: str) -> tuple[Rule, ...]:
         file = Path(path)
         project_file = file.name == PYPROJECT_NAME
-        rules = tuple(rule for rule in self.rules if rule.project_file == project_file)
-        if not self.per_file:
-            return rules
         resolved = file.resolve()
-        if not resolved.is_relative_to(self.config_dir):
-            return rules
-        relative = resolved.relative_to(self.config_dir).as_posix()
-        ignored = frozenset().union(
-            *(
-                codes
-                for pattern, codes in self.per_file
-                if fnmatchcase(relative, pattern)
-            )
+        choices = self.selections.matches(resolved)
+        rules = tuple(rule for rule in self.available if rule.code in choices[0]) if choices else self.rules
+        ignored = self.ignored.union(*self.per_file.matches(resolved))
+        return tuple(
+            rule for rule in rules if rule.project_file == project_file
+            and rule.code not in ignored and _family(rule.code) not in ignored
         )
-        return tuple(rule for rule in rules if rule.code not in ignored)
+
+    @property
+    def includes_projects(self) -> bool:
+        selected = {rule.code for rule in self.rules}.union(*(codes for _, codes in self.selections.values))
+        return any(rule.project_file and rule.code in selected for rule in self.available)
+
+    def target_for(self, path: Path, default: int | None, explicit: int | None = None) -> int | None:
+        if explicit is not None:
+            return explicit
+        matches = self.targets.matches(path.resolve())
+        return matches[0] if matches else default
 
 
 @dataclass(frozen=True)
@@ -257,6 +323,7 @@ class InlineIgnore:
     start: Position
     codes: frozenset[str]
     file_wide: bool = False
+    blanket: bool = False
 
 
 @dataclass(frozen=True)
@@ -267,13 +334,11 @@ class IgnoreDirectives:
 
 
 def inline_ignores(file: SourceContext) -> IgnoreDirectives:
-    from .ruff_profile import RUFF_CORE_RULES, RUFF_STATEMENT_RULES, RUFF_WILDCARD_RULE
+    from .builtins import BUILTIN_RULES, RULE_CATALOG
 
     if "# peaches:" not in file.source and "noqa" not in file.source.lower():
         return IgnoreDirectives((), {}, frozenset())
-    ruff_codes = frozenset(
-        rule.code for rule in (*RUFF_CORE_RULES, *RUFF_STATEMENT_RULES, RUFF_WILDCARD_RULE)
-    )
+    ruff_codes = frozenset(rule.code for rule in RULE_CATALOG if rule not in BUILTIN_RULES and not rule.project_file)
     comments = []
     lines = {}
     file_codes = set()
@@ -282,6 +347,7 @@ def inline_ignores(file: SourceContext) -> IgnoreDirectives:
             continue
         line = token.span.start.line
         file_wide = False
+        blanket = False
         if match := _INLINE_IGNORE.fullmatch(token.text):
             codes = frozenset(code.strip() for code in match[1].split(","))
         else:
@@ -294,13 +360,10 @@ def inline_ignores(file: SourceContext) -> IgnoreDirectives:
                 continue
             if match[1] is None and token.text[match.end() :].lstrip().startswith(":"):
                 continue
-            codes = (
-                ruff_codes
-                if match[1] is None
-                else ruff_codes & set(re.findall(r"[A-Z]+[0-9]+", match[1].upper()))
-            )
+            blanket = match[1] is None
+            codes = ruff_codes if blanket else ruff_codes.intersection(re.findall(r"[A-Z]+[0-9]+", match[1].upper()))
         if codes:
-            comments.append(InlineIgnore(token.span.start, codes, file_wide))
+            comments.append(InlineIgnore(token.span.start, codes, file_wide, blanket))
             if file_wide:
                 file_codes.update(codes)
             else:
@@ -321,6 +384,29 @@ def _is_ignored(finding: Diagnostic, ignored: IgnoreDirectives) -> bool:
         return True
     # A continued wildcard import carries its noqa on the final physical line.
     return finding.code == "F406" and finding.code in ignored.lines.get(finding.span.end.line, ())
+
+
+def _unused_suppressions(
+    ignored: IgnoreDirectives, rules: tuple[Rule, ...], findings: tuple[Diagnostic, ...], severity: Severity,
+) -> Iterable[Diagnostic]:
+    enabled = {rule.code for rule in rules}
+    directives = sorted(ignored.comments, key=lambda comment: comment.file_wide)
+    used: dict[Position, set[str]] = {}
+    for finding in findings:
+        for comment in directives:
+            if finding.code in comment.codes and (
+                comment.file_wide or comment.start.line == finding.span.start.line
+                or finding.code == "F406" and comment.start.line == finding.span.end.line
+            ):
+                used.setdefault(comment.start, set()).add(finding.code)
+                break
+    for comment in directives:
+        candidate = comment.codes & enabled
+        if not candidate or comment.blanket and used.get(comment.start):
+            continue
+        if unused := candidate - used.get(comment.start, set()):
+            message = "Unused blanket suppression" if comment.blanket else "Unused suppression for " + ", ".join(sorted(unused))
+            yield Diagnostic("PCH002", message, Span(comment.start, comment.start), severity, "style")
 
 
 def _evaluate(file: SourceContext, rule: Rule) -> Iterable[Diagnostic]:
@@ -367,10 +453,14 @@ def lint(
         feature_version=feature_version,
         config=config,
         isolated=isolated,
+        nearest=True,
     )
     policy = LintPolicy.from_selection(selection, rules, profile)
-    paths = source_paths(selection, include_pyproject=any(rule.project_file for rule in policy.rules))
-    files = tuple(_lint_path(path, selection.feature_version, policy) for path in sorted(paths))
+    paths = source_paths(selection, include_pyproject=policy.includes_projects)
+    files = tuple(
+        _lint_path(path, policy.target_for(path, selection.feature_version, feature_version), policy)
+        for path in sorted(paths)
+    )
     if policy.profile and not files:
         raise ValueError(f"{policy.profile} selected no Python files")
     return ProjectReport(files)
@@ -427,11 +517,14 @@ def _lint_path(path: Path, feature_version: int | None, policy: LintPolicy) -> F
 
 def lint_file(file: SourceContext, policy: LintPolicy) -> FileReport:
     ignored = inline_ignores(file)
-    findings = tuple(evaluate_file(file, policy.rules_for(file.path)))
+    rules = policy.rules_for(file.path)
+    findings = tuple(evaluate_file(file, rules))
     visible = tuple(visible_findings(findings, ignored))
+    if policy.unused_suppressions and not file.diagnostics:
+        visible += tuple(_unused_suppressions(ignored, rules, findings, policy.unused_suppressions))
     suppressed = (
         tuple(finding for finding in findings if _is_ignored(finding, ignored))
-        if policy.profile else ()
+        if policy.profile or policy.unused_suppressions else ()
     )
     return file_report(file, visible, suppressed=suppressed)
 
@@ -445,10 +538,13 @@ def rule_inventory(
     from .builtins import QUALIFIED_CORE_RULES, RULE_CATALOG
     from .python_versions import PYTHON_ADVISORY_CODES
 
-    policy = LintPolicy.from_selection(select_sources(None, config=config), None, profile)
+    selection = select_sources(None, config=config, nearest=True)
+    policy = LintPolicy.from_selection(selection, None, profile)
     effective = policy.rules_for(path) if path is not None else policy.rules
     enabled = {rule.code: rule.severity for rule in effective}
-    implemented = {rule.code for rule in RULE_CATALOG}
+    if policy.unused_suppressions:
+        enabled["PCH002"] = policy.unused_suppressions
+    implemented = {"PCH002", *(rule.code for rule in RULE_CATALOG)}
     qualified = {rule.code for rule in QUALIFIED_CORE_RULES}
     advisory = {item.code for item in BUILTIN_ADVISORIES} | PYTHON_ADVISORY_CODES
     return {
