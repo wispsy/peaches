@@ -472,7 +472,7 @@ _STATEMENTS = {
 }
 
 
-_STATEMENT_BOUNDARY_CODES = ("F621", "F622", "F701", "F702", "F704", "F706", "F707")
+_STATEMENT_BOUNDARY_CODES = ("F621", "F622", "F633", "F701", "F702", "F704", "F706", "F707")
 _STATEMENT_BOUNDARIES = {
     "multiple_stars_in_assignment": (
         "café, *before, *after = items\n",
@@ -518,6 +518,22 @@ _STATEMENT_BOUNDARIES = {
     ),
     "bare_except_is_final": (
         "try:\n    work()\nexcept ValueError:\n    pass\nexcept:\n    recover()\n",
+        set(),
+    ),
+    "invalid_builtin_print_redirection": (
+        "import builtins as standard\nfrom builtins import print as emit\n"
+        "print >> destination, value\n"
+        "café = (standard.print >> destination)\n"
+        "def report():\n    return emit >> destination\n"
+        "print >> destination  # noqa: F633\n",
+        {"F633"},
+    ),
+    "valid_shift_targets_and_print_calls": (
+        "from custom import print\n"
+        "print >> stream\n"
+        "def formatter(emit):\n    return emit >> stream\n"
+        "def write():\n    import builtins\n    builtins.print(value, file=out)\n"
+        "result = bits >> shift\n",
         set(),
     ),
 }

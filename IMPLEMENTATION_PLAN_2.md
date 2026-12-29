@@ -68,6 +68,12 @@ passing controls and differential evidence before profile admission.
 | Starred assignment and control transfers | `F621`, `F622`, `F633`, `F701`, `F702`, `F704`, `F706`, `F707`. Cover starred assignment target limits, invalid print redirection, `break`/`continue`, yield/return scope and bare-except order. Test function and class boundaries, nested scopes, loop `else`, async forms, exceptions and compiler-invalid programs. |
 | Existing binding rules | Strengthen `F401`, `F403`, `F405`, `F811`, `F821`–`F823`, `F841` and `F842`. Exercise import aliases and re-exports, local and nonlocal reads, redefinition order, conditional definitions, closures, type-only uses, comprehensions, stubs and dynamic scope. Record intentional differences and their controls. |
 
+The format, starred assignment, print redirection, and control transfer
+rules are available by explicit selection. Use the format and statement
+boundary differential suites alongside the compiler controls before
+admitting these rules to a versioned policy. Binding and declaration
+hardening remains tracked by PEACH-65.
+
 Separate AST recovery from valid executable syntax. Some programs compile to an
 AST before CPython rejects them. Preserve required Peaches syntax checks and
 test what Ruff can report on each invalid program before exposing additional

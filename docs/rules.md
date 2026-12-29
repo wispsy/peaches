@@ -204,6 +204,10 @@ CPython's operand limits and one-star-per-target rule. Each nested target
 has its own limit. Required compiler diagnostics still apply when the
 corresponding lint finding is suppressed.
 
+Select `F633` to flag the obsolete `print >> stream` syntax when the
+left operand resolves to the built-in print function, including explicit
+imports and aliases. Shadowed or uncertain bindings are skipped.
+
 Select `F701`, `F702`, `F704`, `F706`, and `F707` for invalid control
 transfers and misplaced bare exception handlers. Loop bodies admit break
 and continue, and function bodies admit return and yield. Nested functions
