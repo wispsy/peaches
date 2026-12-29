@@ -52,6 +52,40 @@ def _unused_imports(context: RuleContext):
             yield Finding(sites[-1].span, f"Imported name {binding.name!r} is unused")
 
 
+def _import_shadowed_by_loop(context: RuleContext):
+    index = context.bindings
+    declarations = defaultdict(list)
+    for site in index.declarations:
+        if site.owner == site.scope and (
+            site.kind != "annotation" or site.simple_assignment
+        ):
+            declarations[site.scope, site.name].append(site)
+
+    for target in index.declarations:
+        if not target.loop_target or target.owner != target.scope:
+            continue
+        scope = index.scopes[target.scope]
+        boundary = target.span.start
+        while True:
+            sites = declarations[scope.id, target.name]
+            previous = bisect_left(sites, boundary, key=lambda site: site.span.start) - 1
+            if previous >= 0:
+                prior = sites[previous]
+                if prior.kind in {"import", "future_import"} and not prior.conditional:
+                    yield Finding(
+                        target.span,
+                        f"Import {target.name!r} from line {prior.span.start.line} shadowed by loop variable",
+                    )
+                break
+            if scope.parent is None:
+                break
+            child = scope
+            scope = index.scopes[scope.parent]
+            while scope.kind == "class" and scope.parent is not None:
+                scope = index.scopes[scope.parent]
+            boundary = scope.span.end if child.kind == "function" else child.span.start
+
+
 def _redefined_unused(context: RuleContext):
     index = context.bindings
     if any(ref.name in _DYNAMIC_NAMES for ref in index.references):
@@ -446,6 +480,7 @@ def _repeated_dictionary_name(context: RuleContext):
 
 
 RUFF_STATEMENT_RULES = (
+    Rule("F402", _import_shadowed_by_loop, requires={"bindings"}),
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
     Rule("E702", _multiple_statements, category="style", requires={"tokens"}),

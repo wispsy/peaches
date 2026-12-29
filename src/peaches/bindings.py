@@ -42,6 +42,7 @@ class Declaration:
     conditional: bool = False
     decorated: bool = False
     binding_after: Position | None = None
+    loop_target: bool = False
 
 
 @dataclass(frozen=True)
@@ -144,8 +145,30 @@ class _BindingVisitor(ast.NodeVisitor):
         self.generic_visit(node)
         self.in_control_flow = enclosing
 
-    visit_If = visit_For = visit_AsyncFor = visit_While = _guarded
+    visit_If = visit_While = _guarded
     visit_Try = visit_TryStar = visit_Match = visit_With = visit_AsyncWith = _guarded
+
+    def visit_For(self, node):
+        enclosing = self.in_control_flow
+        self.in_control_flow = True
+        self._loop_target(node.target)
+        self.visit(node.iter)
+        for statement in (*node.body, *node.orelse):
+            self.visit(statement)
+        self.in_control_flow = enclosing
+
+    visit_AsyncFor = visit_For
+
+    def _loop_target(self, target):
+        if isinstance(target, (ast.Tuple, ast.List)):
+            for element in target.elts:
+                self._loop_target(element)
+        elif isinstance(target, ast.Starred):
+            self._loop_target(target.value)
+        elif isinstance(target, ast.Name):
+            self._declare(target.id, "assignment", target, loop_target=True)
+        else:
+            self.visit(target)
 
     def _read(self, node):
         uncertain = self._mangles(node.id) or node.id in self.type_parameters

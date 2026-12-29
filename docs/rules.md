@@ -166,6 +166,10 @@ comments suppress overlapping Ruff rules throughout a file. Include rule codes,
 as in `# ruff: noqa: F401, F821`, to limit the suppression. Diagnostics
 contain no automatic edits.
 
+Select `F402` to flag loop targets that replace earlier imports in lexical scope.
+It covers explicit loops, including unpacking and async loops. Conditional
+imports are deferred until their reaching definitions can be established.
+
 Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
 honors both line and file suppressions.

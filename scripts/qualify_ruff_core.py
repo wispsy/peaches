@@ -129,9 +129,29 @@ _FIXTURES = {
     ),
 }
 _STATEMENT_CODES = (
-    "E402", "E701", "E702", "E703", "E722", "E731", "F501", "F521", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
+    "E402", "E701", "E702", "E703", "E722", "E731", "F402", "F501", "F521", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
 )
 _STATEMENTS = {
+    "loop_import_shadowing": (
+        "from sample import café\n"
+        "for head, *café in items:\n    pass\n"
+        "from sample import nested  # noqa: E402\n"
+        "def consumer():\n    for nested in items:\n        pass\n"
+        "async def async_consumer():\n    import sample as alias\n"
+        "    async for alias in items:\n        pass\n",
+        {"F402"},
+    ),
+    "loop_import_shadowing_boundaries": (
+        "import sample as name\n"
+        "observed = [name for name in items]\n"
+        "name = 0\nfor name in items:\n    pass\n"
+        "for later in items:\n    pass\nimport later  # noqa: E402\n"
+        "def consumer():\n    global later\n    for later in items:\n        pass\n"
+        "class Sample:\n    import member\n"
+        "    def method(self):\n        for member in items:\n            pass\n"
+        "import hidden  # noqa: E402\nfor hidden in items:  # noqa: F402\n    pass\n",
+        set(),
+    ),
     "module_import_placement": (
         '"""A module docstring."""\n__version__ = "1.0"\n'
         "import os as operating\nfrom sys import path as search_path\n"
