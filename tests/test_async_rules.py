@@ -63,3 +63,21 @@ class AsyncRuleTests(unittest.TestCase):
             "    def sync(): return open(path)\n"
             "async def shadowed(open): return open('file')\n"
         ), [("ASYNC230", line, ()) for line in (6, 7, 8, 9)])
+
+    def test_trio_calls_only_report_discarded_results(self):
+        self.assertEqual(self.findings(
+            "import trio as tasks\n"
+            "from trio.lowlevel import checkpoint as point, checkpoint_if_cancelled\n"
+            "from trio.lowlevel import cancel_shielded_checkpoint\n"
+            "async def run():\n"
+            "    tasks.sleep(1)\n"
+            "    tasks.sleep_forever()\n"
+            "    point()\n"
+            "    checkpoint_if_cancelled()\n"
+            "    cancel_shielded_checkpoint()\n"
+            "    await point()\n"
+            "    later = tasks.sleep(2)\n"
+            "    await later\n"
+            "    return tasks.sleep(3)\n"
+            "async def shadowed(point): point()\n"
+        ), [("ASYNC105", line, ()) for line in (5, 6, 7, 8, 9)])

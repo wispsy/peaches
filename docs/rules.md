@@ -33,6 +33,24 @@ below. Schema-2 reports list inline-suppressed diagnostics under
 discovery, other Ruff selectors, and full rule parity are residual Ruff
 policy.
 
+## Opt-in async checks
+
+Select these diagnostics with `peaches lint --select ASYNC105,ASYNC230,ASYNC251`.
+
+| Rule | Scope |
+| --- | --- |
+| ASYNC105 | Discarded calls to Trio `sleep`, `sleep_forever`, and the three `trio.lowlevel` checkpoint functions |
+| ASYNC230 | Direct `open`, `io.open`, and `pathlib.Path(...).open` calls |
+| ASYNC251 | Direct `time.sleep` calls |
+
+The checks require a resolved call in an asynchronous function's execution
+context. They include eagerly evaluated defaults and comprehensions. Analysis
+stops at deferred generator and synchronous callback bodies, and excludes
+calls in annotations. Import aliases can resolve to supported APIs. Conditional
+bindings, shadowed names, and unknown receivers stay outside the checks.
+ASYNC105 leaves assigned, returned, passed, and awaited coroutines to the
+caller. These rules emit diagnostics without edits.
+
 ## Custom rules
 
 A rule is an ordinary Python callable registered in a `Rule` record. A
