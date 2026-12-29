@@ -153,6 +153,14 @@ annotation because the annotation leaves the shared object intact. Run
 `scripts/qualify_ruff_core.py --bugbear` with Ruff 0.17.6 for the recorded
 locations, exits and annotation difference. Loop captures remain PEACH-68 work.
 
+`S110` and `S112` are opt-in diagnostics for broad exception handlers whose
+only statement is `pass` or `continue`. The checks recognize bare handlers,
+built-in `Exception` and `BaseException`, and resolved aliases in exception
+tuples. Narrow handlers and handlers that log, raise or otherwise act stay
+outside the check. Run `scripts/qualify_ruff_core.py --security` with Ruff
+0.17.6 for the diagnostic and passing controls. The wider S family remains
+tracked by PEACH-69.
+
 ## Complete the policy contract
 
 ### Configuration and discovery

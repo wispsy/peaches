@@ -88,6 +88,25 @@ _BUGBEAR = {
 # A read-only interface annotation does not change the shared object.
 _BUGBEAR_DIFFERENCES = {"mutable_read_only_annotation": [("B006", 2, 36)]}
 
+_SECURITY_CODES = ("S110", "S112")
+_SECURITY = {
+    "discard_broad_exceptions": (
+        "import builtins as basic\nfrom builtins import BaseException as Broad\n"
+        "try: work()\nexcept: pass\n"
+        "try: work()\nexcept* Broad: pass\n"
+        "for item in items:\n    try: work()\n    except (ValueError, basic.Exception): continue\n",
+        {"S110", "S112"},
+    ),
+    "handle_or_narrow_exceptions": (
+        "try: work()\nexcept OSError: pass\n"
+        "try: work()\nexcept Exception: log_error()\n"
+        "try: work()\nexcept Exception: pass  # noqa: S110\n"
+        "def custom(Exception):\n    try: work()\n    except Exception: pass\n"
+        "for item in items:\n    try: work()\n    except ValueError: continue\n",
+        set(),
+    ),
+}
+
 _WILDCARD = {
     "wildcard_reference": (
         "print(before)\nfrom sample import *\nknown = 3\n"
@@ -759,6 +778,7 @@ def main():
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
     mode.add_argument("--bindings", action="store_true", help="Compare binding boundaries")
     mode.add_argument("--bugbear", action="store_true", help="Compare selected mutable defaults")
+    mode.add_argument("--security", action="store_true", help="Compare broad exception handling")
     parser.add_argument("--admit", action="append", metavar="CODE", help="Require bounded binding evidence for a rule")
     parser.add_argument(
         "--ledger", type=Path,
@@ -766,7 +786,7 @@ def main():
     )
     args = parser.parse_args()
     evidence = None
-    if args.bugbear and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
+    if (args.bugbear or args.security) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
         parser.error("Expected ruff 0.17.6")
     if args.admit:
         if not args.bindings:
@@ -789,6 +809,8 @@ def main():
             codes, fixtures = _BINDING_CODES, _BINDINGS
         elif args.bugbear:
             codes, fixtures = _BUGBEAR_CODES, _BUGBEAR
+        elif args.security:
+            codes, fixtures = _SECURITY_CODES, _SECURITY
         elif args.statement_boundaries:
             codes, fixtures = _STATEMENT_BOUNDARY_CODES, _STATEMENT_BOUNDARIES
         elif args.formats:
