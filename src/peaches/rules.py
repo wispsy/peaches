@@ -21,8 +21,8 @@ from .analysis import (
 from .checker import FileReport, ProjectReport, file_report
 from .diagnostics import Category, Diagnostic, RelatedLocation, Severity, SourceEdit
 from .discovery import (
-    PYPROJECT_NAME, SourceSelection, configured_strings, read_settings, select_sources, source_paths,
-    target_minor, validate_target,
+    PYPROJECT_NAME, SourceSelection, configured_strings, force_excluded, read_settings,
+    select_sources, source_paths, supported_input, target_minor, validate_target,
 )
 
 _SEVERITIES = frozenset(("error", "warning", "info"))
@@ -444,8 +444,14 @@ def lint(
     config: str | Path | None = None,
     profile: str | None = None,
     isolated: bool = False,
+    stdin_source: bytes | None = None,
+    stdin_filename: str | Path | None = None,
 ) -> ProjectReport:
     """Evaluate selected lint rules on Python and eligible project files."""
+    if stdin_source is None and stdin_filename is not None:
+        raise ValueError("A stdin filename requires input from stdin")
+    if stdin_source is not None and paths is not None:
+        raise ValueError("Lint stdin cannot be combined with source paths")
     selection = select_sources(
         paths,
         source_roots=source_roots,
@@ -456,24 +462,35 @@ def lint(
         nearest=True,
     )
     policy = LintPolicy.from_selection(selection, rules, profile)
-    paths = source_paths(selection, include_pyproject=policy.includes_projects)
-    files = tuple(
-        _lint_path(path, policy.target_for(path, selection.feature_version, feature_version), policy)
-        for path in sorted(paths)
-    )
+    def target(path: Path) -> int | None:
+        return policy.target_for(path, selection.feature_version, feature_version)
+
+    if stdin_source is None:
+        inputs = source_paths(selection, include_pyproject=policy.includes_projects)
+        files = tuple(_lint_path(path, target(path), policy) for path in sorted(inputs))
+    else:
+        path = Path("stdin.py" if stdin_filename is None else stdin_filename)
+        if not supported_input(path, policy.includes_projects):
+            raise ValueError(f"Unsupported lint stdin filename: {path}")
+        files = () if force_excluded(path, selection) else (_lint_source(path, stdin_source, target(path), policy),)
     if policy.profile and not files:
         raise ValueError(f"{policy.profile} selected no Python files")
     return ProjectReport(files)
 
 
 def _lint_path(path: Path, feature_version: int | None, policy: LintPolicy) -> FileReport:
+    if path.name == PYPROJECT_NAME and not policy.rules_for(path.as_posix()):
+        return FileReport(path.as_posix(), (), ())
+    return _lint_source(path, path.read_bytes(), feature_version, policy)
+
+
+def _lint_source(path: Path, raw: bytes, feature_version: int | None, policy: LintPolicy) -> FileReport:
     if path.name != PYPROJECT_NAME:
-        return lint_file(analyse_source(path, path.read_bytes(), feature_version), policy)
+        return lint_file(analyse_source(path, raw, feature_version), policy)
     name = path.as_posix()
     rules = policy.rules_for(name)
     if not rules:
         return FileReport(name, (), ())
-    raw = path.read_bytes()
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as error:

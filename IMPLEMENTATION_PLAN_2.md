@@ -225,6 +225,12 @@ active configuration produces exit 2 and a diagnostic on stderr. Explicit
 notebook, Markdown and Ruff configuration files are currently rejected as
 unsupported lint inputs and stay in the independent audit.
 
+The lint CLI also accepts `-` as its only path, using `stdin.py` or
+`--stdin-filename` for input type, effective policy and report identity.
+The installed contract compares path and stream reports for a Latin-1 stub
+with CRLF, exercises per-file target and force exclusion, and verifies
+TOML syntax errors, warning-only success, and invalid input combinations.
+
 ### Fixes and formatting
 
 Qualify read-only findings first. Classify edits by their effects and verify

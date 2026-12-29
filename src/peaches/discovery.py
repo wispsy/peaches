@@ -134,7 +134,9 @@ def _excluded(relative: Path, patterns: tuple[str, ...]) -> bool:
     return any(fnmatchcase(relative.as_posix(), pattern) for pattern in patterns)
 
 
-def _force_excluded(path: Path, selection: SourceSelection) -> bool:
+def force_excluded(path: Path, selection: SourceSelection) -> bool:
+    if not selection.settings.get("force-exclude", False):
+        return False
     absolute = path.resolve()
     for root in selection.roots:
         if not absolute.is_relative_to(root):
@@ -184,17 +186,16 @@ def source_paths(
     selection: SourceSelection, *, include_pyproject: bool = False,
 ) -> Iterator[Path]:
     seen = set()
-    force = selection.settings.get("force-exclude", False)
     git_root = (
         _git_root(selection.config_path) if selection.settings.get("respect-gitignore") else None
     )
     for root in selection.paths:
         if root.is_file():
-            if not _supported_input(root, include_pyproject):
+            if not supported_input(root, include_pyproject):
                 raise ValueError(f"Expected a Python source file: {root}")
             candidates = (root,)
         elif root.is_dir():
-            if force and _force_excluded(root, selection):
+            if force_excluded(root, selection):
                 continue
             candidates = _walk(root, selection.exclude, include_pyproject)
         else:
@@ -202,7 +203,7 @@ def source_paths(
         if git_root is not None and root.is_dir():
             candidates = _git_visible(git_root, candidates)
         for path in candidates:
-            if force and _force_excluded(path, selection):
+            if force_excluded(path, selection):
                 continue
             key = path.resolve()
             if key not in seen:
@@ -210,7 +211,7 @@ def source_paths(
                 yield path
 
 
-def _supported_input(path: Path, include_pyproject: bool) -> bool:
+def supported_input(path: Path, include_pyproject: bool) -> bool:
     return path.suffix in _SUFFIXES or (include_pyproject and path.name == PYPROJECT_NAME)
 
 
@@ -226,7 +227,7 @@ def _walk(root: Path, patterns: tuple[str, ...], include_pyproject: bool) -> Ite
         for name in sorted(files):
             path = directory / name
             if (
-                _supported_input(path, include_pyproject)
+                supported_input(path, include_pyproject)
                 and not path.is_symlink()
                 and not _excluded(path.relative_to(root), patterns)
                 and path.is_file()

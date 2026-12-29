@@ -36,6 +36,7 @@ def main(argv=None) -> int:
             )
         if name == "lint":
             command.add_argument("--profile", help="Versioned verification profile")
+            command.add_argument("--stdin-filename", help="Apply lint settings for this filename when reading -")
         configuration = command
         if name == "lint":
             configuration = command.add_mutually_exclusive_group()
@@ -139,8 +140,15 @@ def main(argv=None) -> int:
                         plan.apply()
                     sys.stdout.buffer.write(plan.diff.encode("utf-8"))
                 return 0
+            stdin = "-" in args.paths
+            if stdin and args.paths != ["-"]:
+                raise ValueError("Lint stdin must be the only input path")
+            if args.stdin_filename is not None and not stdin:
+                raise ValueError("--stdin-filename requires - as the input path")
             result = lint(
-                args.paths or None, rules=rules, profile=args.profile, isolated=args.isolated, **options,
+                None if stdin else args.paths or None, rules=rules, profile=args.profile,
+                isolated=args.isolated, stdin_source=sys.stdin.buffer.read() if stdin else None,
+                stdin_filename=args.stdin_filename, **options,
             )
         elif args.command == "arch":
             result = check_architecture(args.paths or None, **options)

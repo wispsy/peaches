@@ -29,6 +29,19 @@ Exit status is 0 when no errors are reported, 1 when at least one error is
 reported, and 2 when inputs are invalid or the operation cannot be
 completed. Input and I/O errors go to standard error.
 
+`peaches lint -` reads one input from standard input and reports `stdin.py`
+as its path. `--stdin-filename PATH` gives it a `.py`, `.pyi`, or eligible
+`pyproject.toml` path. The name selects per-file lint settings, relative
+TOML references, and configured force exclusions. The content always
+comes from stdin. Use `-` as the sole positional input. An empty stream
+is an empty source file. Markdown, notebooks and Ruff configurations are
+outside lint's supported inputs. Explicit paths to those formats exit 2.
+
+Schema 2 can include `suppressed`, with the same record format as
+`diagnostics`. It appears when a versioned profile, Python suppression
+audit, or TOML metadata directive records hidden findings. Those findings
+do not contribute to the exit status.
+
 See the [schema-1 fixture](report-v1.json) and the [schema-2 fixture](report-v2.json)
 for the report for `b.py` containing `é = 0; return 1`, followed by a newline,
 and an empty `a.pyi`.
