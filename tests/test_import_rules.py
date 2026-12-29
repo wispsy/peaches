@@ -41,3 +41,19 @@ class ImportRuleTests(unittest.TestCase):
             "F402",
         )
         self.assertFalse(file.diagnostics)
+
+    def test_future_placement_recovers_from_compile_failure(self):
+        file = lint_source(
+            "value = 0\n"
+            "from __future__ import annotations\n"
+            "if enabled:\n    from __future__ import division\n"
+            "def example():\n    from __future__ import print_function  # noqa: F404\n",
+            "F404", "F821",
+        )
+        self.assertFalse(file.imports)
+        by_code = [(item.code, item.span.start.line) for item in file.diagnostics]
+        self.assertEqual(sorted(by_code), [("F404", 2), ("F404", 4), ("PY001", 2)])
+
+    def test_unparseable_python_runs_no_recovery_rules(self):
+        file = lint_source("from __future__ import (\n", "F404")
+        self.assertEqual([item.code for item in file.diagnostics], ["PY001"])

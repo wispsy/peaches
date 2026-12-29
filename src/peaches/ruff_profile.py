@@ -158,6 +158,24 @@ def _unknown_module_reads(index: BindingIndex):
             yield read
 
 
+def _is_future_import(node: ast.AST) -> bool:
+    return isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "__future__"
+
+
+def _late_future_import(context: RuleContext):
+    tree = context.parsed_tree
+    permitted = set()
+    for statement in tree.body[1 if ast.get_docstring(tree) is not None else 0:]:
+        if not _is_future_import(statement):
+            break
+        permitted.add(statement)
+    for statement in ast.walk(tree):
+        if _is_future_import(statement) and statement not in permitted:
+            yield Finding(
+                context.span(statement), "Future imports must occur at the beginning of the file",
+            )
+
+
 def _wildcard_imports(context: RuleContext):
     for site in context.imports:
         if any(alias.name == "*" for alias in site.names):
@@ -481,6 +499,7 @@ def _repeated_dictionary_name(context: RuleContext):
 
 RUFF_STATEMENT_RULES = (
     Rule("F402", _import_shadowed_by_loop, requires={"bindings"}),
+    Rule("F404", _late_future_import, requires={"parsed_tree"}),
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
     Rule("E702", _multiple_statements, category="style", requires={"tokens"}),

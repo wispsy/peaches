@@ -128,6 +128,25 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
+_IMPORT_CODES = ("F404",)
+_IMPORTS = {
+    "future_preamble": (
+        '"""Docstring."""\nfrom __future__ import annotations\n'
+        'from __future__ import division as divide\nfrom .__future__ import local\n',
+        set(), False,
+    ),
+    "future_import_placement": (
+        '"""Docstring."""\n"""Second string."""\n'
+        'from __future__ import annotations\n'
+        'if condition:\n    from __future__ import division\n'
+        'class Sample:\n    from __future__ import print_function\n',
+        {"F404"}, True,
+    ),
+    "future_suppression_keeps_compiler_failure": (
+        'def sample():\n    from __future__ import annotations  # noqa: F404\n',
+        set(), True,
+    ),
+}
 _STATEMENT_CODES = (
     "E402", "E701", "E702", "E703", "E722", "E731", "F402", "F501", "F521", "F541", "F601", "F602", "F631", "F632", "F634", "F842", "F901",
 )
@@ -440,6 +459,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--statements", action="store_true", help="Compare opt-in statement rules")
     mode.add_argument("--discovery", action="store_true", help="Compare source selection")
+    mode.add_argument("--imports", action="store_true", help="Compare import correctness and recovery")
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
     args = parser.parse_args()
     if args.discovery:
@@ -449,14 +469,18 @@ def main():
         root = Path(directory)
         if args.wildcard:
             codes, fixtures = ("F405",), _WILDCARD
+        elif args.imports:
+            codes, fixtures = _IMPORT_CODES, _IMPORTS
         else:
             codes, fixtures = (_STATEMENT_CODES, _STATEMENTS) if args.statements else (_CODES, _FIXTURES)
         settings = (
             f"select = {json.dumps(codes)}"
-            if args.statements or args.wildcard else 'profile = "wispsy-core-v1"'
+            if args.statements or args.wildcard or args.imports else 'profile = "wispsy-core-v1"'
         )
         (root / "pyproject.toml").write_text(f"[tool.peaches.lint]\n{settings}\n", encoding="utf-8")
-        for name, (source, expected_codes) in fixtures.items():
+        for name, fixture in fixtures.items():
+            source, expected_codes, *compiler_error = fixture
+            expect_compiler_error = bool(compiler_error and compiler_error[0])
             path = root / f"{name}.py"
             path.write_bytes(source.encode("utf-8"))
             ruff_status, reference = _run(
@@ -502,7 +526,13 @@ def main():
                 raise SystemExit(f"{name}: diagnostic file identity differs")
             actual = []
             lines = source.splitlines()
-            for item in report["files"][0]["diagnostics"]:
+            diagnostics = files[0]["diagnostics"]
+            compiler_findings = [item for item in diagnostics if item["code"] == "PY001"]
+            if len(compiler_findings) != int(expect_compiler_error):
+                raise SystemExit(f"{name}: unexpected compiler findings {compiler_findings}")
+            for item in diagnostics:
+                if item["code"] == "PY001":
+                    continue
                 position = item["span"]["start"]
                 row = position["line"]
                 column = (
@@ -512,7 +542,7 @@ def main():
                 actual.append((code, row, column))
             if (
                 sorted(actual) != expected
-                or ruff_status != peach_status
+                or peach_status != (1 if expect_compiler_error else ruff_status)
                 or {code for code, _, _ in expected} != expected_codes
             ):
                 raise SystemExit(

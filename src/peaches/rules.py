@@ -73,9 +73,10 @@ class Rule:
             raise TypeError(f"Expected a callable for rule {self.code}")
         if self.severity not in _SEVERITIES or self.category not in _CATEGORIES:
             raise ValueError(f"Invalid severity or category for rule {self.code}")
-        object.__setattr__(
-            self, "requires", _analysis_requirements(self.requires, f"rule {self.code}")
-        )
+        requires = _analysis_requirements(self.requires, f"rule {self.code}")
+        if "parsed_tree" in requires and not requires <= {"parsed_tree", "tokens"}:
+            raise ValueError("The parsed_tree analysis can only be combined with tokens")
+        object.__setattr__(self, "requires", requires)
 
 
 def load_rule(reference: str) -> Rule:
@@ -376,6 +377,8 @@ def rule_inventory(
 
 
 def evaluate_file(file: SourceContext, rules: tuple[Rule, ...]) -> Iterable[Diagnostic]:
-    if not file.diagnostics:
-        for rule in rules:
+    for rule in rules:
+        if not file.diagnostics or (
+            file._rejected_tree is not None and "parsed_tree" in rule.requires
+        ):
             yield from _evaluate(file, rule)
