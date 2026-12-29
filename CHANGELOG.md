@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0
+
+- Add the opt-in `wispsy-core-v2` lint profile with 23 selected rules and
+  explicit Python, stub, and project TOML inputs.
+- Use parse-toml for project lint on every supported Python version, with
+  consistent source locations and parser limits.
+
 ## 0.18.0
 
 - Follow direct function-local aliases of comprehension loop items in PCH201.

@@ -40,7 +40,7 @@ independent Ruff audit covers its broader rules and inputs.
 `lint --json` uses schema 2 and reports suppression evidence. Exits are 0
 for success, 1 for blocking findings and 2 for invocation or configuration
 failure. Configured severity and suppression rules follow the existing lint
-contract. Syntax and encoding findings remain blocking.
+contract. Python syntax and encoding diagnostics remain blocking.
 
 Run `python scripts/qualify_core_v2.py --ruff /path/to/ruff` from the source
 checkout with the candidate distribution installed. It requires Ruff 0.17.6,
