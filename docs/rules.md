@@ -199,6 +199,11 @@ of each placeholder with the positional and keyword arguments. Positional
 indices before a starred argument remain known. Unknown expansions leave
 some checks inconclusive. Mixed numbering reports F525 before argument counts.
 
+Select `F621` and `F622` to check extended unpacking targets against
+CPython's operand limits and one-star-per-target rule. Each nested target
+has its own limit. Required compiler diagnostics still apply when the
+corresponding lint finding is suppressed.
+
 Select `RUF200` to lint TOML syntax in named `pyproject.toml` files.
 Discovery includes these files only when a project file rule is selected.
 Severity and path-based ignores apply. Peaches checks project identity and
