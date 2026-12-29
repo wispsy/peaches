@@ -159,12 +159,13 @@ outside the check. Run `scripts/qualify_ruff_core.py --security` with Ruff
 0.17.6 for the diagnostic and passing controls. The wider S family remains
 tracked by PEACH-69.
 
-`ASYNC105`, `ASYNC230`, and `ASYNC251` qualify the selected opt-in checks for
-discarded Trio calls, blocking file opens, and blocking sleeps. The
-`scripts/qualify_ruff_core.py --async-calls` fixtures compare locations and
-exit status with Ruff 0.17.6. They record the narrower Peaches behavior for
-coroutines stored for later use and deferred generator bodies. Other ASYNC
-rules remain under PEACH-70.
+PEACH-70 implements opt-in diagnostics for the ten ASYNC codes in the pinned
+Evok policy. The rules cover cancellation scopes, selected discarded Trio
+coroutines, literal Trio and AnyIO sleeps, and resolved blocking HTTP, process,
+file, and sleep calls. `scripts/qualify_ruff_core.py --async-calls` compares
+diagnostic locations and exits with Ruff 0.17.6. The checks preserve uncertainty
+for dynamic receivers, deferred bodies, and coroutines stored for later use.
+See [the rule reference](docs/rules.md#opt-in-async-checks) for the supported APIs.
 
 ## Complete the policy contract
 

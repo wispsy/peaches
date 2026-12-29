@@ -1,6 +1,7 @@
 """Opt-in diagnostics for confirmed calls in an asynchronous function."""
 
 import ast
+import math
 from collections.abc import Iterator
 
 from .bindings import QualifiedNames
@@ -29,6 +30,7 @@ _CANCEL_SCOPES = {
     "trio.fail_after", "trio.fail_at", "trio.move_on_after", "trio.move_on_at",
 }
 _CHECKPOINTS = (ast.Await, ast.AsyncWith, ast.AsyncFor, ast.Yield, ast.YieldFrom)
+_ASYNC_SLEEP = {"anyio.sleep", "trio.sleep"}
 
 
 def _eager_children(node: ast.AST) -> Iterator[ast.AST]:
@@ -129,9 +131,36 @@ def _blocking_calls(code: str, calls: frozenset[str], message: str) -> Rule:
     return Rule(code, evaluate, requires={"tree", "bindings"})
 
 
+def _literal_sleep_checks(code: str, *, long_delay: bool) -> Rule:
+    def evaluate(context: RuleContext) -> Iterator[Finding]:
+        names = QualifiedNames(context.bindings, context.span)
+        for node in _async_nodes(context.tree):
+            if not isinstance(node, ast.Call) or names.resolve(node.func) not in _ASYNC_SLEEP:
+                continue
+            if len(node.args) == 1 and not node.keywords:
+                argument = node.args[0]
+            elif not node.args and len(node.keywords) == 1 and node.keywords[0].arg == "delay":
+                argument = node.keywords[0].value
+            else:
+                continue
+            if not isinstance(argument, ast.Constant) or type(argument.value) not in (int, float):
+                continue
+            delay = argument.value
+            if isinstance(delay, float) and not math.isfinite(delay):
+                continue
+            if long_delay and delay > 86_400:
+                yield Finding(context.span(node.func), "Async sleep exceeds 24 hours; use sleep_forever if intended")
+            elif not long_delay and delay == 0:
+                yield Finding(context.span(node.func), "Use an explicit checkpoint for a zero-second async sleep")
+
+    return Rule(code, evaluate, requires={"tree", "bindings"})
+
+
 ASYNC_RULES = (
     Rule("ASYNC100", _checkpoint_free_scope, requires={"tree", "bindings"}),
     Rule("ASYNC105", _discarded_trio_call, requires={"tree", "bindings"}),
+    _literal_sleep_checks("ASYNC115", long_delay=False),
+    _literal_sleep_checks("ASYNC116", long_delay=True),
     _blocking_calls("ASYNC210", _BLOCKING_HTTP, "Blocking HTTP call in an async function"),
     _blocking_calls("ASYNC220", _PROCESS_START, "Blocking subprocess creation in an async function"),
     _blocking_calls("ASYNC221", _PROCESS_RUN, "Blocking process call in an async function"),
