@@ -7,20 +7,22 @@ from fnmatch import fnmatchcase
 from importlib import import_module
 from pathlib import Path
 
-from parse_py3 import Position, Span
+from parse_py3 import ParseResult, Position, Span
 
 from .analysis import (
     _ANALYSIS_CODE,
     _ANALYSIS_ID,
     Analysis,
-    AnalysisSession,
+    analyse_source,
     SourceContext,
     _analysis_requirements,
     _AnalysisContext,
 )
 from .checker import FileReport, ProjectReport, file_report
 from .diagnostics import Category, Diagnostic, RelatedLocation, Severity, SourceEdit
-from .discovery import SourceSelection, configured_strings, select_sources
+from .discovery import (
+    PYPROJECT_NAME, SourceSelection, configured_strings, select_sources, source_paths,
+)
 
 _SEVERITIES = frozenset(("error", "warning", "info"))
 _CATEGORIES = frozenset(
@@ -65,6 +67,7 @@ class Rule:
     severity: Severity = "error"
     category: Category = "correctness"
     requires: frozenset[Analysis] = frozenset()
+    project_file: bool = False
 
     def __post_init__(self):
         if not _ANALYSIS_CODE.fullmatch(self.code):
@@ -73,9 +76,12 @@ class Rule:
             raise TypeError(f"Expected a callable for rule {self.code}")
         if self.severity not in _SEVERITIES or self.category not in _CATEGORIES:
             raise ValueError(f"Invalid severity or category for rule {self.code}")
-        object.__setattr__(
-            self, "requires", _analysis_requirements(self.requires, f"rule {self.code}")
-        )
+        requires = _analysis_requirements(self.requires, f"rule {self.code}")
+        if self.project_file and requires:
+            raise ValueError("Project file rules cannot request Python analyses")
+        if "parsed_tree" in requires and not requires <= {"parsed_tree", "tokens"}:
+            raise ValueError("The parsed_tree analysis can only be combined with tokens")
+        object.__setattr__(self, "requires", requires)
 
 
 def load_rule(reference: str) -> Rule:
@@ -189,11 +195,14 @@ class LintPolicy:
         )
 
     def rules_for(self, path: str) -> tuple[Rule, ...]:
+        file = Path(path)
+        project_file = file.name == PYPROJECT_NAME
+        rules = tuple(rule for rule in self.rules if rule.project_file == project_file)
         if not self.per_file:
-            return self.rules
-        resolved = Path(path).resolve()
+            return rules
+        resolved = file.resolve()
         if not resolved.is_relative_to(self.config_dir):
-            return self.rules
+            return rules
         relative = resolved.relative_to(self.config_dir).as_posix()
         ignored = frozenset().union(
             *(
@@ -202,7 +211,7 @@ class LintPolicy:
                 if fnmatchcase(relative, pattern)
             )
         )
-        return tuple(rule for rule in self.rules if rule.code not in ignored)
+        return tuple(rule for rule in rules if rule.code not in ignored)
 
 
 @dataclass(frozen=True)
@@ -310,7 +319,7 @@ def lint(
     config: str | Path | None = None,
     profile: str | None = None,
 ) -> ProjectReport:
-    """Evaluate selected rules against statically read Python files."""
+    """Evaluate selected lint rules on Python and eligible project files."""
     selection = select_sources(
         paths,
         source_roots=source_roots,
@@ -319,12 +328,40 @@ def lint(
         config=config,
     )
     policy = LintPolicy.from_selection(selection, rules, profile)
-    files = tuple(
-        lint_file(file, policy) for file in AnalysisSession(selection).files()
-    )
+    paths = source_paths(selection, include_pyproject=any(rule.project_file for rule in policy.rules))
+    files = tuple(_lint_path(path, selection.feature_version, policy) for path in sorted(paths))
     if policy.profile and not files:
         raise ValueError(f"{policy.profile} selected no Python files")
     return ProjectReport(files)
+
+
+def _lint_path(path: Path, feature_version: int | None, policy: LintPolicy) -> FileReport:
+    if path.name != PYPROJECT_NAME:
+        return lint_file(analyse_source(path, path.read_bytes(), feature_version), policy)
+    name = path.as_posix()
+    rules = policy.rules_for(name)
+    if not rules:
+        return FileReport(name, (), ())
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        from .project_toml import toml_position
+
+        prefix = raw[:error.start].decode("utf-8")
+        line = prefix.rsplit("\n", 1)[-1]
+        point = toml_position(prefix, prefix.count("\n") + 1, len(line) + 1)
+        span = Span(point, point)
+        return FileReport(
+            name,
+            tuple(
+                Diagnostic(rule.code, "Expected UTF-8 in pyproject.toml", span, rule.severity, rule.category)
+                for rule in rules
+            ),
+            (),
+        )
+    file = SourceContext(name, ParseResult(name, text, None))
+    return file_report(file, (finding for rule in rules for finding in _evaluate(file, rule)))
 
 
 def lint_file(file: SourceContext, policy: LintPolicy) -> FileReport:
@@ -376,6 +413,8 @@ def rule_inventory(
 
 
 def evaluate_file(file: SourceContext, rules: tuple[Rule, ...]) -> Iterable[Diagnostic]:
-    if not file.diagnostics:
-        for rule in rules:
+    for rule in rules:
+        if not rule.project_file and (
+            not file.diagnostics or file._rejected_tree is not None and "parsed_tree" in rule.requires
+        ):
             yield from _evaluate(file, rule)

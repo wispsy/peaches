@@ -17,8 +17,14 @@ from .discovery import SourceSelection, source_paths
 from .flow import BindingAvailability, index_binding_availability
 from .import_execution import ImportExecution, index_import_execution
 
-Analysis = Literal["tree", "tokens", "imports", "scope", "bindings", "import_execution", "binding_availability"]
-_ANALYSES = frozenset(("tree", "tokens", "imports", "scope", "bindings", "import_execution", "binding_availability"))
+Analysis = Literal[
+    "tree", "parsed_tree", "tokens", "imports", "scope", "bindings", "import_execution",
+    "binding_availability",
+]
+_ANALYSES = frozenset((
+    "tree", "parsed_tree", "tokens", "imports", "scope", "bindings", "import_execution",
+    "binding_availability",
+))
 _ANALYSIS_ID = r"[A-Z][A-Z0-9_-]*[0-9][A-Z0-9_-]*"
 _ANALYSIS_CODE = re.compile(_ANALYSIS_ID)
 
@@ -48,12 +54,45 @@ def _compile_span(source: str, error: SyntaxError) -> Span:
     return Span(start, max(start, end))
 
 
-def _analyse(source: bytes, path: Path, feature_version: int | None) -> ParseResult:
+def _recover_future_tree(
+    parsed: ParseResult, feature_version: int | None,
+) -> tuple[ast.Module | None, tuple[Token, ...]]:
+    # A leading statement prevents CPython from applying the future preamble
+    # during AST parsing. Keep the original syntax failure and source positions.
+    prefix = "pass\n"
+    recovered = parse(
+        prefix + parsed.source, filename=parsed.filename, feature_version=feature_version,
+    )
+    tree = recovered.tree
+    if tree is None:
+        return None, ()
+    del tree.body[0]
+    ast.increment_lineno(tree, -1)
+
+    def shift(point: Position) -> Position:
+        return Position(point.line - 1, point.byte_column, point.byte_offset - len(prefix))
+
+    tokens = tuple(
+        replace(token, span=Span(shift(token.span.start), shift(token.span.end)))
+        for token in recovered.tokens
+        if token.span.start.line > 1
+    )
+    return tree, tokens
+
+
+def _analyse(
+    source: bytes, path: Path, feature_version: int | None,
+) -> tuple[ParseResult, ast.Module | None]:
     parsed = parse(source, filename=str(path), feature_version=feature_version)
     if parsed.tree is None:
         diagnostics = []
+        rejected_tree = None
         for item in parsed.diagnostics:
-            if feature_version is not None and item.code == "PY001":
+            if item.code == "PY001" and item.message.startswith("future feature "):
+                rejected_tree, tokens = _recover_future_tree(parsed, feature_version)
+                parsed = replace(parsed, tokens=tokens)
+                diagnostic = Diagnostic(item.code, item.message, item.span)
+            elif feature_version is not None and item.code == "PY001":
                 diagnostic = Diagnostic(
                     "PY003",
                     f"Python 3.{feature_version} grammar: {item.message}",
@@ -64,7 +103,7 @@ def _analyse(source: bytes, path: Path, feature_version: int | None) -> ParseRes
             else:
                 diagnostic = Diagnostic(item.code, item.message, item.span)
             diagnostics.append(diagnostic)
-        return replace(parsed, diagnostics=tuple(diagnostics))
+        return replace(parsed, diagnostics=tuple(diagnostics)), rejected_tree
     try:
         compile(parsed.tree, str(path), "exec", dont_inherit=True)
     except SyntaxError as error:
@@ -72,8 +111,8 @@ def _analyse(source: bytes, path: Path, feature_version: int | None) -> ParseRes
             error.msg if feature_version is None else f"Host compiler: {error.msg}"
         )
         diagnostic = Diagnostic("PY001", message, _compile_span(parsed.source, error))
-        return replace(parsed, tree=None, imports=(), diagnostics=(diagnostic,))
-    return parsed
+        return replace(parsed, tree=None, imports=(), diagnostics=(diagnostic,)), parsed.tree
+    return parsed, None
 
 
 @dataclass(frozen=True)
@@ -98,6 +137,12 @@ class SourceContext:
 
     path: str
     _parsed: ParseResult
+    _rejected_tree: ast.Module | None = None
+
+    @property
+    def parsed_tree(self) -> ast.Module | None:
+        """Return an isolated AST even when the host compiler rejected it."""
+        return deepcopy(self._parsed.tree or self._rejected_tree)
 
     @property
     def source(self) -> str:
@@ -230,7 +275,7 @@ class _AnalysisContext:
     def lines(self) -> tuple[str, ...]:
         return self._source.lines
 
-    def span(self, node: ast.stmt | ast.expr) -> Span:
+    def span(self, node: LocatedNode) -> Span:
         return self._source.span(node)
 
     def position(self, line: int, byte_column: int):
@@ -246,6 +291,13 @@ class _AnalysisContext:
     def tree(self) -> ast.Module:
         self._require("tree")
         tree = self._source.tree
+        assert tree is not None
+        return tree
+
+    @property
+    def parsed_tree(self) -> ast.Module:
+        self._require("parsed_tree")
+        tree = self._source.parsed_tree
         assert tree is not None
         return tree
 
@@ -350,7 +402,8 @@ class _ScopeVisitor(ast.NodeVisitor):
 def analyse_source(
     path: Path, source: bytes, feature_version: int | None
 ) -> SourceContext:
-    return SourceContext(path.as_posix(), _analyse(source, path, feature_version))
+    parsed, rejected_tree = _analyse(source, path, feature_version)
+    return SourceContext(path.as_posix(), parsed, rejected_tree)
 
 
 class AnalysisSession:
