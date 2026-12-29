@@ -12,7 +12,7 @@ from parse_py3 import Span
 from .bindings import Binding, BindingIndex
 from .format_strings import BRACE_FORMAT_RULES, PERCENT_FORMAT_RULES
 from .rules import Finding, Rule, RuleContext
-from .statement_rules import STARRED_ASSIGNMENT_RULES
+from .statement_rules import STARRED_ASSIGNMENT_RULES, STATEMENT_SCOPE_RULES
 
 _MODULE_NAMES = frozenset(vars(builtins)) | {
     "__annotations__",
@@ -227,6 +227,40 @@ def _possibly_from_wildcard_import(context: RuleContext):
         for read in _unknown_module_reads(index):
             if read.span.start >= first:
                 yield Finding(read.span, f"{read.name!r} may come from a wildcard import")
+
+
+def _print_redirection(context: RuleContext):
+    index = context.bindings
+    if (
+        any(site.kind == "wildcard_import" for site in index.declarations)
+        or any(read.name in _DYNAMIC_NAMES for read in index.references)
+    ):
+        return
+    bindings = {(binding.scope, binding.name): binding.declarations for binding in index.bindings}
+    references = {read.span: read for read in index.references if read.owner is not None}
+
+    for node in ast.walk(context.tree):
+        if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.RShift):
+            continue
+        left = node.left
+        if isinstance(left, ast.Name):
+            receiver, expected_import = left, "builtins:print"
+        elif isinstance(left, ast.Attribute) and left.attr == "print" and isinstance(left.value, ast.Name):
+            receiver, expected_import = left.value, "builtins"
+        else:
+            continue
+        reference = references.get(context.span(receiver))
+        if reference is None:
+            continue
+        declarations = bindings.get((reference.owner, reference.name), ())
+        is_builtin = left is receiver and reference.name == "print" and reference.owner == 0 and not declarations
+        is_import = (
+            len(declarations) == 1 and declarations[0].kind == "import"
+            and declarations[0].imported_name == expected_import and not declarations[0].conditional
+            and declarations[0].span.end < reference.span.start
+        )
+        if is_builtin or is_import:
+            yield Finding(context.span(left), "Use print(..., file=...) instead of redirecting print with >>")
 
 
 def _undefined_exports(context: RuleContext):
@@ -550,7 +584,9 @@ RUFF_STATEMENT_RULES = (
     *STARRED_ASSIGNMENT_RULES,
     Rule("F631", _assert_tuple, requires={"tree"}),
     Rule("F632", _literal_identity, requires={"tree"}),
+    Rule("F633", _print_redirection, requires={"bindings", "tree"}),
     Rule("F634", _if_tuple, requires={"tree"}),
+    *STATEMENT_SCOPE_RULES,
     Rule("F842", _unused_annotations, requires={"bindings"}),
     Rule("F901", _raise_not_implemented, requires={"tree"}),
 )
