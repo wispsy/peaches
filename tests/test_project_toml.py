@@ -252,6 +252,13 @@ class ProjectTomlTests(unittest.TestCase):
         )
         self.assertIn("does not match any files", findings[0].message)
 
+    def test_license_globs_matching_only_the_root_report_no_files(self):
+        findings = self.lint_metadata(
+            '[project]\nname = "sample"\nversion = "1"\nlicense-files = [".", "././"]\n'
+        )
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all("does not match any files" in item.message for item in findings))
+
     def test_file_and_backend_symlinks_cannot_escape_the_project(self):
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)

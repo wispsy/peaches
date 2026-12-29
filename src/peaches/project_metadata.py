@@ -396,6 +396,9 @@ def _import_name_issues(project: dict) -> Iterator[MetadataIssue]:
 def _license_matches(root: Path, pattern: str) -> Iterator[MetadataIssue]:
     field = ("project", "license-files")
     parts = pattern.split("/")
+    if not PurePosixPath(pattern).parts:
+        yield MetadataIssue(field, f"{pattern!r} does not match any files")
+        return
     normalized = "/".join(part if part == "**" else re.sub(r"\*+", "*", part) for part in parts)
     if parts[-1] == "**":
         normalized += "/*"  # Python 3.12 interprets a terminal ** as directories only.
