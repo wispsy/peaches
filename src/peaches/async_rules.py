@@ -10,11 +10,18 @@ _TRIO_COROUTINES = {
     "trio.sleep", "trio.sleep_forever", "trio.lowlevel.checkpoint",
     "trio.lowlevel.checkpoint_if_cancelled", "trio.lowlevel.cancel_shielded_checkpoint",
 }
-_BLOCKING_HTTP = {
+_BLOCKING_HTTP = frozenset({
     "urllib.request.urlopen", "urllib3.request",
     *(f"{library}.{method}" for library in ("requests", "httpx")
       for method in ("request", "get", "options", "head", "post", "put", "patch", "delete")),
-}
+})
+_PROCESS_START = frozenset({"os.popen", "subprocess.Popen"})
+_PROCESS_RUN = frozenset({
+    "os.posix_spawn", "os.posix_spawnp", "os.system", "subprocess.call",
+    "subprocess.check_call", "subprocess.check_output", "subprocess.getoutput",
+    "subprocess.getstatusoutput", "subprocess.run",
+})
+_PROCESS_WAIT = frozenset({"os.wait", "os.wait3", "os.wait4", "os.waitid", "os.waitpid"})
 
 
 def _async_nodes(node: ast.AST, active: bool = False) -> Iterator[ast.AST]:
@@ -74,16 +81,22 @@ def _blocking_open(context: RuleContext) -> Iterator[Finding]:
             yield Finding(context.span(callee), "Blocking file open in an async function")
 
 
-def _blocking_http(context: RuleContext) -> Iterator[Finding]:
-    names = QualifiedNames(context.bindings, context.span)
-    for node in _async_nodes(context.tree):
-        if isinstance(node, ast.Call) and names.resolve(node.func) in _BLOCKING_HTTP:
-            yield Finding(context.span(node.func), "Blocking HTTP call in an async function")
+def _blocking_calls(code: str, calls: frozenset[str], message: str) -> Rule:
+    def evaluate(context: RuleContext) -> Iterator[Finding]:
+        names = QualifiedNames(context.bindings, context.span)
+        for node in _async_nodes(context.tree):
+            if isinstance(node, ast.Call) and names.resolve(node.func) in calls:
+                yield Finding(context.span(node.func), message)
+
+    return Rule(code, evaluate, requires={"tree", "bindings"})
 
 
 ASYNC_RULES = (
     Rule("ASYNC105", _discarded_trio_call, requires={"tree", "bindings"}),
-    Rule("ASYNC210", _blocking_http, requires={"tree", "bindings"}),
+    _blocking_calls("ASYNC210", _BLOCKING_HTTP, "Blocking HTTP call in an async function"),
+    _blocking_calls("ASYNC220", _PROCESS_START, "Blocking subprocess creation in an async function"),
+    _blocking_calls("ASYNC221", _PROCESS_RUN, "Blocking process call in an async function"),
+    _blocking_calls("ASYNC222", _PROCESS_WAIT, "Blocking process wait in an async function"),
     Rule("ASYNC230", _blocking_open, requires={"tree", "bindings"}),
     Rule("ASYNC251", _blocking_sleep, requires={"tree", "bindings"}),
 )

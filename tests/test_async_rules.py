@@ -34,6 +34,24 @@ class AsyncRuleTests(unittest.TestCase):
             "    urllib.request.urlopen(url)\n"
         ), [("ASYNC210", line, ()) for line in (6, 7, 8, 15)])
 
+    def test_process_calls_distinguish_async_or_unknown_apis(self):
+        self.assertEqual(self.findings(
+            "import asyncio\n"
+            "import os as process\n"
+            "import subprocess as sub\n"
+            "from os import waitpid as wait_for_child\n"
+            "async def build(command, child, unknown):\n"
+            "    sub.Popen(command)\n"
+            "    sub.run(command)\n"
+            "    wait_for_child(child, 0)\n"
+            "    process.wait()\n"
+            "    await asyncio.to_thread(sub.run, command)\n"
+            "    await asyncio.create_subprocess_exec(command)\n"
+            "    unknown.wait()\n"
+            "    process.spawnv(mode, command, [])\n"
+            "    def sync(): sub.run(command)\n"
+        ), [("ASYNC220", 6, ()), ("ASYNC221", 7, ()), ("ASYNC222", 8, ()), ("ASYNC222", 9, ())])
+
     def test_sleep_follows_the_call_evaluation_context(self):
         self.assertEqual(self.findings(
             "import time as clock\n"

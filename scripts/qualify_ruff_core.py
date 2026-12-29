@@ -107,8 +107,27 @@ _SECURITY = {
     ),
 }
 
-_ASYNC_CODES = ("ASYNC105", "ASYNC230", "ASYNC251")
+_ASYNC_CODES = ("ASYNC105", "ASYNC210", "ASYNC220", "ASYNC221", "ASYNC222", "ASYNC230", "ASYNC251")
 _ASYNC = {
+    "blocking_http_and_process_calls": (
+        (
+            "import urllib.request\nfrom urllib.request import urlopen as fetch\n"
+            "import httpx as http\nfrom subprocess import Popen, run as run_process\n"
+            "from os import waitpid\nasync def work():\n"
+            "    urllib.request.urlopen('resource')\n    fetch('resource')\n    http.get('resource')\n"
+            "    Popen('command')\n    run_process('command')\n    waitpid(1, 0)\n"
+        ),
+        {"ASYNC210", "ASYNC220", "ASYNC221", "ASYNC222"},
+    ),
+    "nonblocking_http_and_process_calls": (
+        (
+            "from httpx import AsyncClient\nimport asyncio\nfrom subprocess import run\n"
+            "async def work(command, child):\n    await asyncio.to_thread(run, command)\n"
+            "    await asyncio.create_subprocess_exec(command)\n    await child.wait()\n"
+            "    async with AsyncClient() as client:\n        await client.get('resource')\n"
+        ),
+        set(),
+    ),
     "blocking_async_calls": (
         (
             "import time as clock\nimport io\nfrom pathlib import Path as FilePath\n"
