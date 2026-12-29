@@ -152,6 +152,15 @@ path resolution for globs and relative roots, extension versus replacement
 semantics, unknown/conflicting settings and cyclic inheritance. Expose the
 effective configuration and rule inventory without loading project Python.
 
+An active config may set `extend` under `[tool.peaches.lint]` to inherit
+another TOML file's lint settings. Relative paths resolve from the declaring
+config. Each child key replaces the inherited key, including ignore arrays
+and severity or per-file tables. A child profile or selection replaces either
+kind of inherited selection. Per-file globs resolve from the config that
+declared the effective table. Cycles and missing parent files are invocation
+errors. Source discovery and target settings come from the active config
+and CLI, and `lint --isolated` bypasses the configuration chain.
+
 Support rule selectors and exact code precedence, severity, ignores,
 per-file selections and ignores, per-file target versions and the project
 Python declaration. Exercise nested directories, explicit overrides,

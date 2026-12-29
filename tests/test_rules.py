@@ -103,6 +103,63 @@ class RuleTests(unittest.TestCase):
                 ["PCH001"],
             )
 
+    def test_lint_inheritance_keeps_globs_relative_to_their_declaring_config(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            member = root / "member"
+            member.mkdir()
+            (root / "policy.toml").write_text(
+                '[tool.peaches]\nsource-roots = ["missing-parent-root"]\n'
+                '[tool.peaches.lint]\nprofile = "wispsy-core-v1"\nignore = ["F821"]\n'
+                '[tool.peaches.lint.per-file-ignores]\n"member/quiet.py" = ["F401"]\n',
+                encoding="utf-8",
+            )
+            config = member / "pyproject.toml"
+            config.write_text(
+                '[tool.peaches.lint]\nextend = "../policy.toml"\nignore = []\n'
+                'severity = {F821 = "warning"}\n',
+                encoding="utf-8",
+            )
+            for name in ("quiet.py", "loud.py"):
+                (member / name).write_text("import json\nprint(missing)\n", encoding="utf-8")
+
+            report = lint(config=config)
+            self.assertEqual(
+                {Path(file.path).name: [(item.code, item.severity) for item in file.diagnostics]
+                 for file in report.files},
+                {"loud.py": [("F401", "error"), ("F821", "warning")], "quiet.py": [("F821", "warning")]},
+            )
+            inventory = rule_inventory(config=config, path=str(member / "quiet.py"))
+            self.assertEqual(inventory["profile"], "wispsy-core-v1")
+            self.assertFalse(next(rule["enabled"] for rule in inventory["rules"] if rule["code"] == "F401"))
+
+            config.write_text(
+                '[tool.peaches.lint]\nextend = "../policy.toml"\nselect = ["F401"]\n'
+                'ignore = []\nper-file-ignores = {}\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                [[item.code for item in file.diagnostics] for file in lint(config=config).files],
+                [["F401"], ["F401"]],
+            )
+
+    def test_lint_inheritance_rejects_cycles_and_bad_ancestors(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "pyproject.toml"
+            parent = root / "parent.toml"
+            config.write_text('[tool.peaches.lint]\nextend = "parent.toml"\n', encoding="utf-8")
+            for contents, message in (
+                ('extend = "./pyproject.toml"', "inheritance cycle"),
+                ('extend = []', "Expected lint.extend"),
+                ('ignored = []', "Unknown lint setting"),
+                ('profile = "wispsy-core-v1"\nselect = []', "cannot be combined"),
+            ):
+                with self.subTest(contents=contents):
+                    parent.write_text(f"[tool.peaches.lint]\n{contents}\n", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        lint(config=config)
+
     def test_invalid_configuration_is_rejected_without_loading_rules(self):
         with tempfile.TemporaryDirectory() as temporary:
             config = Path(temporary) / "pyproject.toml"
