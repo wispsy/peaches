@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from peaches.async_rules import ASYNC_RULES
 from peaches.builtins import RULE_CATALOG
 
 RUFF_VERSION = "ruff 0.17.6"
@@ -33,6 +34,7 @@ def coverage(enabled, files, include=()):
     return {
         "implemented_rules": sorted(implemented),
         "active_implemented_rules": direct,
+        "active_bounded_async_rules": sorted(enabled & {rule.code for rule in ASYNC_RULES}),
         "active_partial_rules": {code: PARTIAL_MAPPINGS[code] for code in partial},
         "active_missing_rules": missing,
         "active_pyflakes_rules": sorted(code for code in enabled if re.fullmatch(r"F[0-9]+", code)),

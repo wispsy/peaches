@@ -59,7 +59,8 @@ bindings, shadowed names, and unknown receivers stay outside the checks.
 ASYNC105 leaves assigned, returned, passed, and awaited coroutines to the
 caller. These rules emit diagnostics without edits.
 Process methods on instance receivers and mode-dependent `os.spawn*` calls
-remain outside the process rules.
+remain outside the process rules. ASYNC222 skips waits whose flags explicitly
+include `os.WNOHANG`, including imported aliases and bitwise flag combinations.
 
 ASYNC100 treats an `await`, `yield`, async iteration, or a nested async
 context manager as a possible checkpoint. Defaults and other eager expressions

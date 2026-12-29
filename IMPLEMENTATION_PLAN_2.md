@@ -166,6 +166,8 @@ file, and sleep calls. `scripts/qualify_ruff_core.py --async-calls` compares
 diagnostic locations and exits with Ruff 0.17.6. The checks preserve uncertainty
 for dynamic receivers, deferred bodies, and coroutines stored for later use.
 See [the rule reference](docs/rules.md#opt-in-async-checks) for the supported APIs.
+PEACH-60 includes the measured [async evidence](docs/qualification.md#async-rule-evidence)
+and reports the implemented slice separately from the Core profile roster.
 
 ## Complete the policy contract
 

@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from peaches.builtins import LINT_PROFILES
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "qualify_evok_ruff.py"
 
@@ -25,6 +27,14 @@ class RuffInventoryTests(unittest.TestCase):
         self.assertEqual(len(report["active_pyflakes_rules"]), 40)
         self.assertFalse(direct & missing)
         self.assertIn("F821", direct)
+        async_rules = set(report["active_bounded_async_rules"])
+        self.assertEqual(async_rules, {
+            "ASYNC100", "ASYNC105", "ASYNC115", "ASYNC116", "ASYNC210", "ASYNC220",
+            "ASYNC221", "ASYNC222", "ASYNC230", "ASYNC251",
+        })
+        self.assertLessEqual(async_rules, direct)
+        for rules in LINT_PROFILES.values():
+            self.assertTrue(async_rules.isdisjoint(rule.code for rule in rules))
         self.assertEqual(report["active_partial_rules"]["RUF200"], "RUF200")
         self.assertIn("E402", report["outside_active_policy"])
         self.assertIn("*.ipynb", report["reference_include"])
@@ -46,6 +56,7 @@ class RuffInventoryTests(unittest.TestCase):
             result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=30)
             report = json.loads(result.stdout)
             self.assertEqual(report["active_implemented_rules"], ["E722"])
+            self.assertEqual(report["active_bounded_async_rules"], [])
             self.assertEqual(report["active_partial_rules"], {"W291": "PCH001", "RUF200": "RUF200"})
             self.assertEqual(report["active_missing_rules"], [])
 

@@ -1,5 +1,28 @@
 # Lint compatibility and editor qualification
 
+## Async rule evidence
+
+From a checkout with the candidate Peaches wheel and Ruff 0.17.6 installed, run
+both checks for the pinned Evok policy.
+
+```sh
+python scripts/qualify_ruff_core.py --async-evidence
+python scripts/qualify_evok_ruff.py --inventory docs/evok-ruff-profile.json
+```
+
+The first report requires a shared positive fixture for every async code and
+records the locations, exits, and target version for each fixture. Its 14 cases
+include explicitly different results for stored coroutines, deferred generator
+bodies, float zero delays, Python 3.10 `asyncio` timeouts, unresolved
+`os.spawnv` modes, and waits that explicitly use `os.WNOHANG`. The inventory lists the ten active codes under
+`active_bounded_async_rules`. These codes are opt-in and unavailable through
+either versioned Core profile.
+
+The installed candidate also matched Ruff across 55 shared rules in the 70
+Python files of Evok `5527e88` and the 96 Python files of `e3f3c36`. Both scans
+were clean. The injected fixtures supply the evidence that the shared async
+diagnostics detect defects.
+
 ## Matched semantic and lint performance
 
 `scripts/compare_performance.py` compared wheel-installed Peaches 0.5.1
