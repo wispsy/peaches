@@ -36,7 +36,11 @@ def main(argv=None) -> int:
             )
         if name == "lint":
             command.add_argument("--profile", help="Versioned verification profile")
-        command.add_argument("--config", help="Read [tool.peaches] from this TOML file")
+        configuration = command
+        if name == "lint":
+            configuration = command.add_mutually_exclusive_group()
+            configuration.add_argument("--isolated", action="store_true", help="Ignore the local TOML configuration")
+        configuration.add_argument("--config", help="Read [tool.peaches] from this TOML file")
         command.add_argument("--source-root", action="append", help="Source directory")
         command.add_argument(
             "--exclude", action="append", help="Directory-relative glob"
@@ -135,7 +139,9 @@ def main(argv=None) -> int:
                         plan.apply()
                     sys.stdout.buffer.write(plan.diff.encode("utf-8"))
                 return 0
-            result = lint(args.paths or None, rules=rules, profile=args.profile, **options)
+            result = lint(
+                args.paths or None, rules=rules, profile=args.profile, isolated=args.isolated, **options,
+            )
         elif args.command == "arch":
             result = check_architecture(args.paths or None, **options)
         elif args.command == "advise":
