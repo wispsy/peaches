@@ -21,7 +21,7 @@ def main(argv=None) -> int:
     for name, help_text in (
         ("check", "Check Python syntax"),
         ("inspect", "Inspect Python import sites"),
-        ("lint", "Run Python lint rules"),
+        ("lint", "Run lint rules on Python and selected project files"),
         ("arch", "Check dependency boundaries and import cycles"),
         ("fix", "Preview or apply validated source edits"),
         ("advise", "Assess implementation trade-offs"),

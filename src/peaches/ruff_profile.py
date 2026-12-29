@@ -1,5 +1,6 @@
 """Opt-in correctness rules using the shared lexical binding index."""
 
+import __future__
 import ast
 import builtins
 from bisect import bisect_left
@@ -24,6 +25,7 @@ _MODULE_NAMES = frozenset(vars(builtins)) | {
     "__spec__",
 }
 _DYNAMIC_NAMES = {"eval", "exec", "globals", "locals", "vars"}
+_FUTURE_FEATURES = frozenset(__future__.all_feature_names)
 _DEFINITIONS = {"function", "class"}
 _REPLACED_BY_DEFINITION = _DEFINITIONS | {"assignment"}
 
@@ -156,6 +158,45 @@ def _unknown_module_reads(index: BindingIndex):
     for read in index.references:
         if read.owner == 0 and read.name not in declared:
             yield read
+
+
+def _is_future_import(node: ast.AST) -> bool:
+    return isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "__future__"
+
+
+def _late_future_import(context: RuleContext):
+    tree = context.parsed_tree
+    permitted = set()
+    for statement in tree.body[1 if ast.get_docstring(tree) is not None else 0:]:
+        if not _is_future_import(statement):
+            break
+        permitted.add(statement)
+    for statement in ast.walk(tree):
+        if _is_future_import(statement) and statement not in permitted:
+            yield Finding(
+                context.span(statement), "Future imports must occur at the beginning of the file",
+            )
+
+
+def _nested_wildcard_import(context: RuleContext):
+    scopes = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    pending = [(context.parsed_tree, False)]
+    while pending:
+        node, nested = pending.pop()
+        if isinstance(node, ast.ImportFrom):
+            if nested and node.names[0].name == "*":
+                yield Finding(context.span(node), "Wildcard imports are only allowed at module scope")
+        else:
+            inside_scope = nested or isinstance(node, scopes)
+            pending.extend((child, inside_scope) for child in ast.iter_child_nodes(node))
+
+
+def _unknown_future_feature(context: RuleContext):
+    for node in ast.walk(context.parsed_tree):
+        if isinstance(node, ast.ImportFrom) and _is_future_import(node):
+            for alias in node.names:
+                if alias.name not in _FUTURE_FEATURES:
+                    yield Finding(context.span(alias), f"Undefined future feature {alias.name!r}")
 
 
 def _wildcard_imports(context: RuleContext):
@@ -481,6 +522,9 @@ def _repeated_dictionary_name(context: RuleContext):
 
 RUFF_STATEMENT_RULES = (
     Rule("F402", _import_shadowed_by_loop, requires={"bindings"}),
+    Rule("F404", _late_future_import, requires={"parsed_tree"}),
+    Rule("F406", _nested_wildcard_import, requires={"parsed_tree"}),
+    Rule("F407", _unknown_future_feature, requires={"parsed_tree"}),
     Rule("E402", _late_imports, category="style", requires={"tree"}),
     Rule("E701", _inline_suites, category="style", requires={"tokens", "tree"}),
     Rule("E702", _multiple_statements, category="style", requires={"tokens"}),

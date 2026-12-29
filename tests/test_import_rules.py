@@ -41,3 +41,47 @@ class ImportRuleTests(unittest.TestCase):
             "F402",
         )
         self.assertFalse(file.diagnostics)
+
+    def test_future_placement_recovers_from_compile_failure(self):
+        file = lint_source(
+            "value = 0\n"
+            "from __future__ import annotations\n"
+            "if enabled:\n    from __future__ import division\n"
+            "def example():\n    from __future__ import print_function  # noqa: F404\n",
+            "F404", "F821",
+        )
+        self.assertFalse(file.imports)
+        by_code = [(item.code, item.span.start.line) for item in file.diagnostics]
+        self.assertEqual(sorted(by_code), [("F404", 2), ("F404", 4), ("PY001", 2)])
+
+    def test_unparseable_python_runs_no_recovery_rules(self):
+        file = lint_source("from __future__ import (\n", "F404")
+        self.assertEqual([item.code for item in file.diagnostics], ["PY001"])
+
+    def test_unknown_future_feature_and_nested_wildcard_keep_syntax_diagnostic(self):
+        file = lint_source(
+            "from __future__ import α as alias, division\n"
+            "class Example:\n    from .module import *  # noqa: F406\n"
+            "async def example():\n    from library import *\n",
+            "F406", "F407",
+        )
+        findings = {item.code: item.span for item in file.diagnostics}
+        self.assertEqual(set(findings), {"F406", "F407", "PY001"})
+        self.assertEqual(findings["F406"].start.line, 5)
+        self.assertEqual(findings["F407"].start.byte_column, 23)
+        self.assertEqual(findings["F407"].end.byte_column, len("from __future__ import α as alias".encode()))
+
+    def test_future_and_wildcard_scope_controls(self):
+        source = (
+            "from __future__ import annotations as hint\n"
+            "from .__future__ import future_feature\n"
+            "if enabled:\n    from package import *\n"
+        )
+        file = lint_source(source, "F404", "F406", "F407")
+        try:
+            compile(source, "<fixture>", "exec", dont_inherit=True)
+        except SyntaxError:
+            expected = ["PY001"]
+        else:
+            expected = []
+        self.assertEqual([item.code for item in file.diagnostics], expected)
