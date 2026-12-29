@@ -23,7 +23,7 @@ requires = ["evok-build==0.2.0"]
 build-backend = "evok_build.backend"
 
 [tool.evok-build]
-source-include = ["tests/*.py", "scripts/*.py", "CHANGELOG.md", "IMPLEMENTATION_PLAN.md", "docs/*.md", "docs/*.json"]
+source-include = ["tests/*.py", "scripts/*.py", "CHANGELOG.md", "IMPLEMENTATION_PLAN.md", "IMPLEMENTATION_PLAN_2.md", "docs/*.md", "docs/*.json"]
 
 [tool.evok.workspace]
 members = []

@@ -9,6 +9,8 @@ Peaches is a programmable system for understanding and verifying Python software
 
 Track scope, acceptance criteria, dependencies, and progress in the [Peaches GitHub Project](https://github.com/orgs/wispsy/projects/33). This plan records the product and architecture decisions that the issues implement.
 
+The [Wispsy Core v2 lint plan](IMPLEMENTATION_PLAN_2.md) defines the current lint policy, qualification and adoption work.
+
 ## Checker alpha
 
 `peaches 0.2.0a1` established the `peaches` distribution, import, and command names. Python 3.12 is the minimum supported version. The first-party `parse-py3` library is the only runtime dependency.
