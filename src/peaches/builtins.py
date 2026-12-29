@@ -69,4 +69,18 @@ RULE_CATALOG = (
     RUF200, *BUGBEAR_RULES, *SECURITY_RULES,
 )
 WISPSY_CORE_V1 = "wispsy-core-v1"
+WISPSY_CORE_V2 = "wispsy-core-v2"
 QUALIFIED_CORE_RULES = (TRAILING_WHITESPACE, *RUFF_CORE_RULES)
+
+# Versioned profiles select exact codes. Adding a rule to the catalog does
+# not change the gate.
+_CORE_V2_CODES = (
+    "B006", "B039", "E722", "F401", "F403", "F405", "F541", "F601", "F602",
+    "F631", "F632", "F634", "F811", "F821", "F822", "F823", "F841", "F842",
+    "F901", "PCH001", "RUF200", "S110", "S112",
+)
+_RULES_BY_CODE = {rule.code: rule for rule in RULE_CATALOG}
+LINT_PROFILES = {
+    WISPSY_CORE_V1: QUALIFIED_CORE_RULES,
+    WISPSY_CORE_V2: tuple(_RULES_BY_CODE[code] for code in _CORE_V2_CODES),
+}
