@@ -279,9 +279,10 @@ def visible_findings(
 
 
 def _is_ignored(finding: Diagnostic, ignored: IgnoreDirectives) -> bool:
-    return finding.code in ignored.file_codes or finding.code in ignored.lines.get(
-        finding.span.start.line, ()
-    )
+    if finding.code in ignored.file_codes or finding.code in ignored.lines.get(finding.span.start.line, ()):
+        return True
+    # A continued wildcard import carries its noqa on the final physical line.
+    return finding.code == "F406" and finding.code in ignored.lines.get(finding.span.end.line, ())
 
 
 def _evaluate(file: SourceContext, rule: Rule) -> Iterable[Diagnostic]:

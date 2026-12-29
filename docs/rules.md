@@ -171,6 +171,8 @@ It covers explicit loops, including unpacking and async loops. For a
 conditional import it compares bindings in the same structural region,
 including the success path of a try statement. Nested or separate conditional
 regions do not by themselves establish that the import reaches a loop.
+Explicit global or nonlocal bindings can shadow an import made in the same
+scope. Private names follow the surrounding class's mangling context.
 
 Select `F404`, `F406` and `F407` to check the future-import preamble,
 wildcard imports outside module scope, and unknown future features. These
@@ -178,7 +180,8 @@ rules may inspect the parsed tree after CPython rejects the module. A
 suppression applies to its lint finding and leaves the syntax diagnostic
 visible. These lint rules treat relative imports from a package's
 `__future__` module as ordinary imports. Host compiler validation applies
-independently. Rules that request `parsed_tree` may also request `tokens`.
+independently. For a continued wildcard import, the closing physical line
+can carry `noqa: F406`. Rules that request `parsed_tree` may also request `tokens`.
 
 Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
