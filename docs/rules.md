@@ -35,7 +35,8 @@ policy.
 
 ## Opt-in async checks
 
-Select these diagnostics with `peaches lint --select ASYNC105,ASYNC230,ASYNC251`.
+Select these diagnostics with
+`peaches lint --rule ASYNC105 --rule ASYNC230 --rule ASYNC251`.
 
 | Rule | Scope |
 | --- | --- |
