@@ -148,6 +148,32 @@ _IMPORTS = {
         "for resource in values:\n    pass\n",
         set(), False,
     ),
+    "directed_and_private_import_bindings": (
+        "def global_import():\n    global shared\n    import a as shared\n"
+        "    for shared in items:\n        pass\n"
+        "def enclosing():\n    name = None\n    def nonlocal_import():\n        nonlocal name\n"
+        "        from b import name\n        for name in items:\n            pass\n"
+        "class Owner:\n    import module as __private\n    for __private in items:\n        pass\n"
+        "    def method(self):\n        import __item\n        def inner():\n"
+        "            for __item in items:\n                pass\n",
+        {"F402"}, False,
+    ),
+    "directives_and_private_scope_boundaries": (
+        "import module as shared\ndef global_target():\n    global shared\n"
+        "    for shared in items:\n        pass\n"
+        "class Owner:\n    import module as __private\n"
+        "    def method(self):\n        for __private in items:\n            pass\n",
+        set(), False,
+    ),
+    "continued_wildcard_suppression": (
+        "def sample():\n"
+        "    from package \\\n        import *  # noqa: F406\n",
+        set(), True,
+    ),
+    "future_alias_suppression": (
+        "from __future__ import (\n    unknown,  # noqa: F407\n    other,\n)\n",
+        {"F407"}, True,
+    ),
     "future_preamble": (
         '"""Docstring."""\nfrom __future__ import annotations\n'
         'from __future__ import division as divide\n',

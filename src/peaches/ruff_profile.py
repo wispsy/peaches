@@ -58,16 +58,23 @@ def _import_shadowed_by_loop(context: RuleContext):
     index = context.bindings
     declarations = defaultdict(list)
     for site in index.declarations:
-        if site.owner == site.scope and (
-            site.kind != "annotation" or site.simple_assignment
-        ):
+        if site.kind in {"global", "nonlocal", "type_parameter", "wildcard_import"}:
+            continue
+        if site.kind != "annotation" or site.simple_assignment:
             declarations[site.scope, site.name].append(site)
 
+    surrounding_classes = {}
+    for scope in index.scopes:
+        surrounding_classes[scope.id] = (
+            scope.id if scope.kind == "class" else surrounding_classes.get(scope.parent)
+        )
     for target in index.declarations:
-        if not target.loop_target or target.owner != target.scope:
+        if not target.loop_target:
             continue
         scope = index.scopes[target.scope]
         boundary = target.span.start
+        directed = target.owner is not None and target.owner != target.scope
+        private = target.owner is None
         while True:
             sites = declarations[scope.id, target.name]
             previous = bisect_left(sites, boundary, key=lambda site: site.span.start) - 1
@@ -80,12 +87,14 @@ def _import_shadowed_by_loop(context: RuleContext):
                         f"Import {target.name!r} from line {prior.span.start.line} shadowed by loop variable",
                     )
                 break
-            if scope.parent is None:
+            if scope.parent is None or directed:
                 break
             child = scope
             scope = index.scopes[scope.parent]
             while scope.kind == "class" and scope.parent is not None:
                 scope = index.scopes[scope.parent]
+            if private and surrounding_classes[scope.id] != surrounding_classes[target.scope]:
+                break
             boundary = scope.span.end if child.kind == "function" else child.span.start
 
 
