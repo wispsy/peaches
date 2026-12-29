@@ -12,7 +12,7 @@ from parse_py3 import Span
 from .bindings import Binding, BindingIndex
 from .format_strings import BRACE_FORMAT_RULES, PERCENT_FORMAT_RULES
 from .rules import Finding, Rule, RuleContext
-from .statement_rules import STARRED_ASSIGNMENT_RULES
+from .statement_rules import STARRED_ASSIGNMENT_RULES, STATEMENT_SCOPE_RULES
 
 _MODULE_NAMES = frozenset(vars(builtins)) | {
     "__annotations__",
@@ -551,6 +551,7 @@ RUFF_STATEMENT_RULES = (
     Rule("F631", _assert_tuple, requires={"tree"}),
     Rule("F632", _literal_identity, requires={"tree"}),
     Rule("F634", _if_tuple, requires={"tree"}),
+    *STATEMENT_SCOPE_RULES,
     Rule("F842", _unused_annotations, requires={"bindings"}),
     Rule("F901", _raise_not_implemented, requires={"tree"}),
 )

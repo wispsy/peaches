@@ -472,7 +472,7 @@ _STATEMENTS = {
 }
 
 
-_STATEMENT_BOUNDARY_CODES = ("F621", "F622")
+_STATEMENT_BOUNDARY_CODES = ("F621", "F622", "F701", "F702", "F704", "F706", "F707")
 _STATEMENT_BOUNDARIES = {
     "multiple_stars_in_assignment": (
         "café, *before, *after = items\n",
@@ -492,6 +492,33 @@ _STATEMENT_BOUNDARIES = {
     "suppressed_multiple_stars": (
         "[*first, *last] = values  # noqa: F622\n",
         set(), True,
+    ),
+    "control_transfer_scope_boundaries": (
+        "break\ncontinue\n"
+        "class Record:\n    café = (yield 1)\n    return 1\n"
+        "for item in items:\n    def invalid():\n        break\n"
+        "    class Inner:\n        continue\nelse:\n    continue\n"
+        "await job\nreturn value  # noqa: F706\n",
+        {"F701", "F702", "F704", "F706"}, True,
+    ),
+    "valid_control_transfer_scopes": (
+        "def generator(items):\n"
+        "    while ready:\n        for item in items:\n            yield item\n"
+        "        else:\n            continue\n"
+        "        break\n    return\n"
+        "async def consume(items):\n"
+        "    async for item in items:\n        await send(item)\n"
+        "    else:\n        return\n"
+        "pump = lambda: (yield 'ready')\n",
+        set(),
+    ),
+    "bare_except_order": (
+        "try:\n    work()\nexcept:\n    recover()\nexcept ValueError:\n    pass\n",
+        {"F707"}, True,
+    ),
+    "bare_except_is_final": (
+        "try:\n    work()\nexcept ValueError:\n    pass\nexcept:\n    recover()\n",
+        set(),
     ),
 }
 

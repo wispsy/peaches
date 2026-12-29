@@ -39,3 +39,36 @@ class StatementBoundaryTests(unittest.TestCase):
         self.assertEqual(sum(item.code == "PY001" for item in findings), 1)
         stars = [item.span.start for item in findings if item.code == "F622"]
         self.assertEqual([(item.line, item.byte_column) for item in stars], [(2, 7), (5, 15)])
+
+    def test_controls_distinguish_loop_else_nested_scopes_and_function_headers(self):
+        source = (
+            "for item in items:\n"
+            "    def invalid(value=(yield from items)):\n"
+            "        break\n"
+            "    class Inner:\n"
+            "        continue\n"
+            "        return value\n"
+            "else:\n"
+            "    continue  # noqa: F702\n"
+            "while active:\n"
+            "    for item in items:\n"
+            "        pass\n"
+            "    else:\n"
+            "        break\n"
+            "factory = lambda: (yield 'ready')\n"
+        )
+        diagnostics = self.lint_source(source, ["F701", "F702", "F704", "F706"])
+        self.assertEqual(sum(item.code == "PY001" for item in diagnostics), 1)
+        self.assertEqual(
+            [(item.span.start.line, item.code) for item in diagnostics if item.code != "PY001"],
+            [(2, "F704"), (3, "F701"), (5, "F702"), (6, "F706")],
+        )
+
+    def test_bare_except_order_highlights_keyword_and_preserves_compiler_failure(self):
+        source = "try:\n    work()\nexcept:\n    recover()\nexcept RuntimeError:\n    pass\n"
+        diagnostics = self.lint_source(source, ["F707"])
+        self.assertEqual({item.code for item in diagnostics}, {"F707", "PY001"})
+        span = next(item.span for item in diagnostics if item.code == "F707")
+        self.assertEqual((span.start.line, span.start.byte_column, span.end.byte_column), (3, 0, 6))
+        suppressed = self.lint_source(source.replace("except:", "except:  # noqa: F707"), ["F707"])
+        self.assertEqual([item.code for item in suppressed], ["PY001"])
