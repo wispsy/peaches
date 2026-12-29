@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from parse_py3 import Span
 
 from .analysis import LexicalScope
+from .async_rules import ASYNC_RULES
 from .bugbear_rules import BUGBEAR_RULES
 from .diagnostics import SourceEdit
 from .project_toml import RUF200
@@ -66,7 +67,7 @@ GLOBAL_IN_FUNCTION = Rule("PCH101", _global_in_function, requires={"scope"})
 BUILTIN_RULES = (TRAILING_WHITESPACE, GLOBAL_IN_FUNCTION)
 RULE_CATALOG = (
     *BUILTIN_RULES, *RUFF_CORE_RULES, *RUFF_STATEMENT_RULES, RUFF_WILDCARD_RULE,
-    RUF200, *BUGBEAR_RULES, *SECURITY_RULES,
+    RUF200, *ASYNC_RULES, *BUGBEAR_RULES, *SECURITY_RULES,
 )
 WISPSY_CORE_V1 = "wispsy-core-v1"
 WISPSY_CORE_V2 = "wispsy-core-v2"
