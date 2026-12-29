@@ -85,10 +85,15 @@ def verify(*, config: str | Path | None = None) -> VerificationReport:
     durations = dict.fromkeys(("syntax", "lint", "architecture", "advice"), 0.0)
     file_count = 0
 
+    def target(path: Path) -> int | None:
+        if lint_policy is None:
+            return selection.feature_version
+        return lint_policy.target_for(path, selection.feature_version)
+
     def analysed_files() -> Iterator[SourceContext]:
         nonlocal file_count
         source_started = monotonic()
-        for file in AnalysisSession(selection).files():
+        for file in AnalysisSession(selection, target).files():
             file_count += 1
             if syntax:
                 syntax_files.append(file_report(file))

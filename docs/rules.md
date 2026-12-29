@@ -221,6 +221,9 @@ dynamic fields, build requirements, dependencies and groups, entry points,
 readme and contact declarations, SPDX expressions and license glob syntax.
 Metadata findings highlight the affected key in UTF-8 coordinates. Missing
 keys point to their containing table.
+Use `# peaches: ignore[RUF200]` on the highlighted key's line to record a
+suppressed metadata finding in schema 2. Syntax and encoding findings remain
+visible.
 Readme and legacy license files, license glob matches, and backend directories
 are checked relative to the project that declares them. References must resolve
 inside that project. License text uses UTF-8 and README text uses UTF-8 or its
@@ -271,12 +274,23 @@ select = ["PCH001", "PCH101"]
 PCH101 = "warning"
 ```
 
-`select` accepts exact built-in rule IDs. An empty list leaves syntax
+`select` accepts exact built-in rule IDs or whole families such as `F`.
+An empty list leaves syntax
 verification enabled. Repeating `--rule` or supplying `rules=` in Python
 replaces the default selection. Severity overrides apply to selected rules,
 including explicitly loaded package rules. Warning and info findings appear
 in reports and only errors affect lint's exit status. `lint` and `fix`
-share this configuration.
+share this configuration. An exact code severity overrides its family.
+
+Lint and rule inventory use the closest `pyproject.toml` from the working
+directory upward unless `--config` chooses a file or `lint --isolated`
+skips configuration. Use `extend` to load lint settings from a parent TOML
+file relative to the declaring file. Child keys replace inherited keys.
+`per-file-select` replaces the selected rules for matching files and
+`per-file-target-version` chooses their parser targets. Exact paths win,
+followed by globs with more literal characters and then descending lexical
+order. Explicit `--rule` and `--target-version` take precedence over their
+respective per-file settings.
 
 | Rule | Finding | Example |
 | --- | --- | --- |
@@ -307,6 +321,11 @@ IDs. Files outside the configuration directory are outside these patterns.
 On a particular line, use a Python comment such as
 `# peaches: ignore[PCH001, PCH101]`. It suppresses the named findings whose
 span starts on that line. A directive inside a string has no effect.
+
+Set `unused-suppressions = "warning"` in the lint table to report `PCH002`
+for enabled rule codes in unused Python directives. Inline directives have
+priority over file-wide directives. A blanket `noqa` counts as used if it
+suppresses any finding. `"error"` and `"info"` are also accepted severities.
 
 These settings apply to rule findings from lint. Syntax, encoding, and
 compatibility errors remain visible. Rule-driven fixes skip suppressed

@@ -2,7 +2,7 @@
 
 import ast
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -409,8 +409,9 @@ def analyse_source(
 class AnalysisSession:
     """Own one deterministic pass over the selected files."""
 
-    def __init__(self, selection: SourceSelection):
+    def __init__(self, selection: SourceSelection, target: Callable[[Path], int | None] | None = None):
         self.selection = selection
+        self._target = target
         self._paths = self._ordered_paths()
 
     def _ordered_paths(self) -> Iterator[Path]:
@@ -418,7 +419,8 @@ class AnalysisSession:
 
     def _read(self, path: Path) -> tuple[bytes, SourceContext]:
         raw = path.read_bytes()
-        return raw, analyse_source(path, raw, self.selection.feature_version)
+        feature_version = self.selection.feature_version if self._target is None else self._target(path)
+        return raw, analyse_source(path, raw, feature_version)
 
     def files(self) -> Iterator[SourceContext]:
         """Yield contexts that consumers can drop after extracting their facts."""

@@ -341,10 +341,15 @@ def preview_fixes(
         exclude=exclude,
         feature_version=feature_version,
         config=config,
+        nearest=True,
     )
     policy = LintPolicy.from_selection(selection, rules)
+
+    def target(path: Path) -> int | None:
+        return policy.target_for(path, selection.feature_version, feature_version)
+
     plans = []
-    for path, raw, file in AnalysisSession(selection).files_for_editing():
+    for path, raw, file in AnalysisSession(selection, target).files_for_editing():
         _valid_source(file)
         ordered = policy.rules_for(file.path)
         inline = inline_ignores(file)
@@ -358,7 +363,7 @@ def preview_fixes(
                 edits,
                 ordered,
                 before,
-                selection.feature_version,
+                target(path),
                 allow_unsafe=allow_unsafe,
                 require_idempotence=True,
                 inline=inline,
