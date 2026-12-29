@@ -187,6 +187,18 @@ Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
 honors both line and file suppressions.
 
+Select `F501`–`F509` to check literal percent formats and statically known
+substitutions. The rules track mapping keys, tuple arity, star width and
+precision, and conversion characters. Dynamic operands and starred tuple
+expansions can leave substitution counts unknown. Bytes formats are outside
+this rule set. A mapping supplied to a format with no conversions is allowed.
+
+Select `F521`–`F525` to check literal `str.format` calls. The rules inspect
+nested replacement fields, follow automatic numbering, and compare the root
+of each placeholder with the positional and keyword arguments. Positional
+indices before a starred argument remain known. Unknown expansions leave
+some checks inconclusive. Mixed numbering reports F525 before argument counts.
+
 Select `RUF200` to lint TOML syntax in named `pyproject.toml` files.
 Discovery includes these files only when a project file rule is selected.
 Severity and path-based ignores apply. Peaches checks project identity and
