@@ -72,10 +72,16 @@ class ImportRuleTests(unittest.TestCase):
         self.assertEqual(findings["F407"].end.byte_column, len("from __future__ import α as alias".encode()))
 
     def test_future_and_wildcard_scope_controls(self):
-        file = lint_source(
+        source = (
             "from __future__ import annotations as hint\n"
             "from .__future__ import future_feature\n"
-            "if enabled:\n    from package import *\n",
-            "F404", "F406", "F407",
+            "if enabled:\n    from package import *\n"
         )
-        self.assertFalse(file.diagnostics)
+        file = lint_source(source, "F404", "F406", "F407")
+        try:
+            compile(source, "<fixture>", "exec", dont_inherit=True)
+        except SyntaxError:
+            expected = ["PY001"]
+        else:
+            expected = []
+        self.assertEqual([item.code for item in file.diagnostics], expected)

@@ -12,6 +12,7 @@ from pathlib import Path
 
 _IGNORED = {"__pycache__", "build", "dist", "node_modules", "venv"}
 _SUFFIXES = {".py", ".pyi"}
+PYPROJECT_NAME = "pyproject.toml"
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,7 @@ class SourceSelection:
 
 def read_settings(config: str | Path | None) -> tuple[Path, dict, object]:
     document = {}
-    config_path = Path("pyproject.toml") if config is None else Path(config)
+    config_path = Path(PYPROJECT_NAME) if config is None else Path(config)
     if config is not None or config_path.exists():
         with config_path.open("rb") as stream:
             document = tomllib.load(stream)
@@ -159,7 +160,9 @@ def _git_visible(root: Path, candidates: Iterable[Path]) -> Iterator[Path]:
             yield path
 
 
-def source_paths(selection: SourceSelection) -> Iterator[Path]:
+def source_paths(
+    selection: SourceSelection, *, include_pyproject: bool = False,
+) -> Iterator[Path]:
     seen = set()
     force = selection.settings.get("force-exclude", False)
     git_root = (
@@ -167,13 +170,13 @@ def source_paths(selection: SourceSelection) -> Iterator[Path]:
     )
     for root in selection.paths:
         if root.is_file():
-            if root.suffix not in _SUFFIXES:
+            if not _supported_input(root, include_pyproject):
                 raise ValueError(f"Expected a Python source file: {root}")
             candidates = (root,)
         elif root.is_dir():
             if force and _force_excluded(root, selection):
                 continue
-            candidates = _walk(root, selection.exclude)
+            candidates = _walk(root, selection.exclude, include_pyproject)
         else:
             raise FileNotFoundError(f"Source path not found: {root}")
         if git_root is not None and root.is_dir():
@@ -187,7 +190,11 @@ def source_paths(selection: SourceSelection) -> Iterator[Path]:
                 yield path
 
 
-def _walk(root: Path, patterns: tuple[str, ...]) -> Iterator[Path]:
+def _supported_input(path: Path, include_pyproject: bool) -> bool:
+    return path.suffix in _SUFFIXES or (include_pyproject and path.name == PYPROJECT_NAME)
+
+
+def _walk(root: Path, patterns: tuple[str, ...], include_pyproject: bool) -> Iterator[Path]:
     for directory, subdirectories, files in root.walk(on_error=_raise_walk_error):
         subdirectories[:] = sorted(
             name
@@ -199,7 +206,7 @@ def _walk(root: Path, patterns: tuple[str, ...]) -> Iterator[Path]:
         for name in sorted(files):
             path = directory / name
             if (
-                path.suffix in _SUFFIXES
+                _supported_input(path, include_pyproject)
                 and not path.is_symlink()
                 and not _excluded(path.relative_to(root), patterns)
                 and path.is_file()

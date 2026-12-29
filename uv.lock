@@ -1,6 +1,10 @@
 version = 1
 revision = 5
 requires-python = ">=3.12"
+resolution-markers = [
+    "python_full_version >= '3.14'",
+    "python_full_version < '3.14'",
+]
 
 [[package]]
 name = "packaging"
@@ -21,16 +25,27 @@ wheels = [
 ]
 
 [[package]]
+name = "parse-toml"
+version = "0.1.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/22/d6/e7cb1c6138e5a1cd5e90dc517f911b4962a580ba2b5a91e2124d5b9525e0/parse_toml-0.1.1.tar.gz", hash = "sha256:da9bf88af6228bcec4a8a207f7fe05d91ae9818758a93f1c6e3c6283e6e2816c", size = 35111, upload-time = "2026-12-19T21:01:47.565Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c6/1a/49b4f0e37d8c75dd0a0705d456e4cc09995666c5df1e517f04af1e71f783/parse_toml-0.1.1-py3-none-any.whl", hash = "sha256:9b40e9966c3f3129a474201da1a6835b32dc22c42ee38ad92c69c4b12ef65fd9", size = 5982, upload-time = "2026-12-19T21:01:46.69Z" },
+]
+
+[[package]]
 name = "peaches"
 version = "0.18.0"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
     { name = "parse-py3" },
+    { name = "parse-toml", marker = "python_full_version >= '3.14'" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "packaging", specifier = ">=24.2" },
     { name = "parse-py3", specifier = ">=0.1.0,<0.2" },
+    { name = "parse-toml", marker = "python_full_version >= '3.14'", specifier = ">=0.1.1,<0.2" },
 ]

@@ -196,7 +196,14 @@ the Evok revision and working-tree state, independent Python file selections,
 the enabled rule inventory, and shared findings by file, code, and position.
 Ruff's TOML inputs and diagnostics appear separately in the report. Run
 `python scripts/qualify_evok_ruff.py --controls` to exercise shared findings,
-inline suppression, Git ignores, and a Ruff-only RUF200 TOML diagnostic.
+inline suppression, Git ignores, and a malformed project TOML file diagnosed
+by both tools. The project control matches file, code, line and failing exit.
+TOML parser messages and intra-line positions can differ. The inventory
+marks RUF200 as partial until project metadata validation qualifies.
+
+Run `python scripts/qualify_ruff_core.py --imports` for the future import and
+wildcard scope fixtures. Peaches retains its required Python syntax finding
+on compiler-rejected inputs, including when the lint finding is suppressed.
 
 Run `python scripts/qualify_ruff_core.py --statements` to compare the
 opt-in E402, E701, E702, E703, E722, E731, F541, F631, F632, F634, F842, and F901 rules with the
