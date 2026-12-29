@@ -230,6 +230,20 @@ inside that project. License text uses UTF-8 and README text uses UTF-8 or its
 declared charset. Backend-generated metadata remains outside the check.
 [Pyproject specification](https://packaging.python.org/en/latest/specifications/pyproject-toml/)
 
+License expressions use the SPDX 3.27.0 license and exception identifiers,
+including deprecated IDs, plus local SPDX `LicenseRef-` identifiers. Peaches
+normalizes casing for listed identifiers and operators and preserves the
+spelling of the custom reference suffix. See the
+[Python license-expression specification](https://packaging.python.org/en/latest/specifications/license-expression/).
+
+Peaches maintains the identifier snapshot in `src/peaches/_spdx_identifiers.py`.
+To update it, extract and sort `licenseId` and `licenseExceptionId` from the
+same tagged upstream `licenses.json` and `exceptions.json`, retaining deprecated
+entries. Check for case-insensitive duplicates and compare the result with
+the Packaging release using that list. Run `scripts/qualify_spdx.py` and the
+project TOML tests against the installed wheel and sdist before updating
+the pinned version. [SPDX upstream data](https://github.com/spdx/license-list-data/tree/v3.27.0/json)
+
 ```sh
 peaches lint --rule RUF200 .
 ```

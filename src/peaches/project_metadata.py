@@ -10,12 +10,12 @@ from email.message import Message
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import InvalidName, canonicalize_name
 from packaging.version import InvalidVersion, Version
 
+from .spdx import InvalidLicenseExpression, canonicalize_license_expression
 from .toml_keys import KeyPath
 
 # PEP 808 permits a backend to append to these static lists and tables.

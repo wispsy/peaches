@@ -98,6 +98,15 @@ class ProjectTomlTests(unittest.TestCase):
         path.write_text(source, encoding="utf-8")
         return lint(path, config=self.config).files[0].diagnostics
 
+    def test_spdx_expression_validation_preserves_license_key_span(self):
+        prefix = '[project]\nname = "demo"\nversion = "1"\n'
+        self.assertFalse(self.lint_metadata(prefix + 'license = "mit or LicenseRef-Private"\n'))
+        (finding,) = self.lint_metadata(prefix + 'license = "MIT WITH Unknown-exception"\n')
+        self.assertEqual(finding.code, "RUF200")
+        self.assertEqual(finding.span.start.line, 4)
+        self.assertEqual(finding.span.start.byte_column, 0)
+        self.assertEqual(finding.span.end.byte_column, len("license"))
+
     def test_project_identity_and_static_dynamic_contract(self):
         findings = self.lint_metadata(
             '[project]\nname = "-invalid"\nversion = "not a version"\n'
