@@ -68,3 +68,49 @@ class ProjectTomlTests(unittest.TestCase):
         (diagnostic,) = json.loads(result.stdout)["files"][0]["diagnostics"]
         self.assertEqual(diagnostic["code"], "RUF200")
         self.assertEqual(diagnostic["span"]["start"], {"line": 2, "byte_column": 8, "byte_offset": 17})
+
+    def lint_metadata(self, source):
+        path = self.root / "pyproject.toml"
+        path.write_text(source, encoding="utf-8")
+        return lint(path, config=self.config).files[0].diagnostics
+
+    def test_project_identity_and_static_dynamic_contract(self):
+        findings = self.lint_metadata(
+            '[project]\nname = "-invalid"\nversion = "not a version"\n'
+            'requires-python = "3.12"\nunknown = true\n'
+            'dynamic = ["version", "name", "dependencies"]\n'
+        )
+        self.assertEqual({d.code for d in findings}, {"RUF200"})
+        self.assertEqual({(d.span.start.line, d.span.start.byte_column) for d in findings}, {(1, 0)})
+        self.assertEqual(
+            {d.message.partition("pyproject.toml: ")[2] for d in findings},
+            {
+                "project.name: expected a valid distribution name",
+                "project.version: expected a PEP 440 version string",
+                "project.version: cannot be both static and dynamic",
+                "project.requires-python: expected a Python version specifier string",
+                "project.unknown: unknown metadata field",
+                "project.dynamic: 'name' is not a dynamic metadata field",
+            },
+        )
+
+    def test_project_metadata_accepts_tool_only_and_appendable_dynamic_values(self):
+        for source in (
+            '[tool.example]\nname = "workspace"\n',
+            '[project]\nname = "sample"\ndynamic = ["version", "keywords"]\nkeywords = ["test"]\n',
+            '[project]\nname = "Test_Project"\nversion = "1!2.3rc1+local"\nrequires-python = ">=3.12,<4"\n',
+        ):
+            with self.subTest(source=source):
+                self.assertFalse(self.lint_metadata(source))
+
+    def test_project_table_requires_identity_and_well_typed_values(self):
+        for source, fields in (
+            ('project = 1\n', {"project"}),
+            ('[project]\n', {"project.name", "project.version"}),
+            ('[project]\nname = "sample"\nversion = 1\ndynamic = "version"\n'
+             'description = 2\nkeywords = [1]\nclassifiers = 1\n',
+             {"project.version", "project.dynamic", "project.description", "project.keywords", "project.classifiers"}),
+        ):
+            with self.subTest(source=source):
+                messages = [d.message.removeprefix("Invalid pyproject.toml: ") for d in self.lint_metadata(source)]
+                self.assertEqual({message.split(":")[0] for message in messages}, fields)

@@ -1,4 +1,4 @@
-"""Read-only syntax checks for pyproject.toml."""
+"""Read-only syntax and metadata checks for pyproject.toml."""
 
 import re
 import sys
@@ -7,6 +7,7 @@ from collections.abc import Iterator
 
 from parse_py3 import Position, Span
 
+from .project_metadata import metadata_issues
 from .rules import Finding, Rule, RuleContext
 
 if sys.version_info >= (3, 14):
@@ -37,29 +38,33 @@ def _legacy_error(source: str, error: tomllib.TOMLDecodeError) -> tuple[str, int
     return message, 1, 1
 
 
-def _syntax_error(source: str) -> tuple[str, int, int] | None:
+def _project_document(source: str) -> tuple[dict, tuple[str, int, int] | None]:
     if sys.version_info >= (3, 14):
         try:
-            parse(source)
+            return parse(source).value, None
         except ParseError as error:
             if error.code == "limit-exceeded":
                 raise ValueError(str(error)) from error
-            return error.message, error.line, error.column
+            return {}, (error.message, error.line, error.column)
     else:
         try:
-            tomllib.loads(source)
+            return tomllib.loads(source), None
         except tomllib.TOMLDecodeError as error:
-            return _legacy_error(source, error)
+            return {}, _legacy_error(source, error)
         except RecursionError as error:
             raise ValueError("document exceeds the TOML parser nesting limit") from error
-    return None
 
 
 def _invalid_pyproject(context: RuleContext) -> Iterator[Finding]:
-    if error := _syntax_error(context.source):
+    document, error = _project_document(context.source)
+    if error:
         message, line, column = error
         start = toml_position(context.source, line, column)
         yield Finding(Span(start, start), f"Invalid pyproject.toml: {message}")
+        return
+    starting_point = context.position(1, 0)
+    for message in metadata_issues(document):
+        yield Finding(Span(starting_point, starting_point), f"Invalid pyproject.toml: {message}")
 
 
 RUF200 = Rule("RUF200", _invalid_pyproject, category="syntax", project_file=True)
