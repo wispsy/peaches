@@ -472,7 +472,7 @@ _STATEMENTS = {
 }
 
 
-_FORMAT_CODES = tuple(f"F{code}" for code in range(501, 510))
+_FORMAT_CODES = (*(f"F{code}" for code in range(501, 510)), "F521", "F522", "F523", "F524", "F525")
 _FORMATS = {
     "percent_format_arguments": (
         "print('café', '%(name)s' % (name,))\n"
@@ -494,6 +494,26 @@ _FORMATS = {
         "data = '%s' % unknown\n"
         "data = b'%s' % ()\n"
         "data = '%Q' % value  # noqa: F509\n",
+        set(),
+    ),
+    "brace_format_arguments": (
+        "print('café', '{0} {name}'.format(value, unused, other=1))\n"
+        "data = '{0:{width}.{precision}f}'.format(value, width=width)\n"
+        "data = '{1}'.format(value)\n"
+        "data = '{0:{}}'.format(*args, **kwargs)\n"
+        "data = '{name}'.format(value, **kwargs)\n"
+        "data = '{0}'.format(value, other, *args)\n",
+        {"F522", "F523", "F524", "F525"},
+    ),
+    "brace_format_arguments_boundaries": (
+        "data = '{{escaped}} {0[clé]}'.format(value)\n"
+        "data = '{0:{width}.{precision}f}'.format(value, width=width, precision=precision)\n"
+        "data = '{:>{}}'.format(value, width)\n"
+        "data = '{0} {0}'.format(value)\n"
+        "data = '{0} {name}'.format(*args, **kwargs)\n"
+        "data = '{name}'.format_map(other)\n"
+        "data = '{name}'.format()  # noqa: F524\n"
+        "data = dynamic.format(extra)\n",
         set(),
     ),
 }

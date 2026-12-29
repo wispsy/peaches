@@ -12,7 +12,7 @@ from .rules import Finding, Rule, RuleContext
 _PERCENT_SPEC = re.compile(r"[-+#0 ]*([0-9]+|\*)?(?:\.([0-9]+|\*)?)?[hlL]?")
 _MAX_PERCENT_SIZE = "2147483647"
 _FORMATTER = Formatter()
-_FIELD_NAME = re.compile(r"[^.\[]*(?:\.[^.\[]+|\[[^\]]+\])*")
+_FIELD_NAME = re.compile(r"([^.\[]*)(?:\.[^.\[]+|\[[^\]]+\])*")
 
 
 def _mapping_key_end(format_string: str, start: int) -> int | None:
@@ -136,28 +136,73 @@ PERCENT_FORMAT_RULES = tuple(
 )
 
 
-def _brace_error(format_string: str, depth: int = 0) -> str | None:
+def _brace_fields(format_string: str, depth: int = 0) -> Iterator[str]:
+    for _, field, spec, _ in _FORMATTER.parse(format_string):
+        if field is None:
+            continue
+        if depth > 1:
+            raise ValueError("replacement fields are nested too deeply")
+        match = _FIELD_NAME.fullmatch(field)
+        if not match:
+            raise ValueError("invalid attribute or index in a replacement field")
+        yield match[1]
+        if spec:
+            yield from _brace_fields(spec, depth + 1)
+
+
+def _brace_problems(text: str, call: ast.Call) -> Iterator[tuple[str, str]]:
     try:
-        for _, field, spec, _ in _FORMATTER.parse(format_string):
-            if field is None:
-                continue
-            if depth > 1:
-                return "replacement fields are nested too deeply"
-            if not _FIELD_NAME.fullmatch(field):
-                return "invalid attribute or index in a replacement field"
-            if spec and (error := _brace_error(spec, depth + 1)):
-                return error
+        fields = tuple(_brace_fields(text))
     except ValueError as error:
-        return str(error)
-    return None
+        yield "F521", f"Invalid brace-format string: {error}"
+        return
+
+    automatic = fields.count("")
+    manual = {field for field in fields if field.isdecimal()}
+    if automatic and manual:
+        yield "F525", "Brace-format string mixes automatic and manual numbering"
+        return
+    names = {field for field in fields if field and field not in manual}
+    try:
+        positions = {int(field) for field in manual} if manual else set(range(automatic))
+    except ValueError:
+        yield "F521", "Invalid brace-format string: replacement field number is too large"
+        return
+
+    missing = []
+    leading = next(
+        (index for index, arg in enumerate(call.args) if isinstance(arg, ast.Starred)),
+        len(call.args),
+    )
+    extra_positions = sorted(set(range(leading)) - positions)
+    if extra_positions:
+        unused = ", ".join(map(str, extra_positions))
+        yield "F523", f"Unused brace-format positions: {unused}"
+    if leading == len(call.args):
+        missing.extend(str(index) for index in sorted(positions) if index >= leading)
+
+    keywords = {arg.arg for arg in call.keywords}
+    if None not in keywords:
+        if extra_names := keywords - names:
+            yield "F522", f"Unused brace-format keyword arguments: {', '.join(sorted(extra_names))}"
+        missing.extend(sorted(names - keywords))
+    if missing:
+        yield "F524", f"Missing brace-format arguments: {', '.join(missing)}"
 
 
-def invalid_brace_format(context: RuleContext) -> Iterator[Finding]:
+def _brace_format(context: RuleContext, *, code: str) -> Iterator[Finding]:
     for node in ast.walk(context.tree):
         if (
             isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
             and node.func.attr == "format"
             and isinstance(node.func.value, ast.Constant) and isinstance(node.func.value.value, str)
-            and (error := _brace_error(node.func.value.value))
         ):
-            yield Finding(context.span(node), f"Invalid brace-format string: {error}")
+            for issue, message in _brace_problems(node.func.value.value, node):
+                if issue == code:
+                    yield Finding(context.span(node), message)
+
+
+BRACE_FORMAT_RULES = tuple(
+    Rule(code, partial(_brace_format, code=code), requires={"tree"})
+    for code in ("F521", "F522", "F523", "F524", "F525")
+)

@@ -10,7 +10,7 @@ from itertools import pairwise
 from parse_py3 import Span
 
 from .bindings import Binding, BindingIndex
-from .format_strings import PERCENT_FORMAT_RULES, invalid_brace_format
+from .format_strings import BRACE_FORMAT_RULES, PERCENT_FORMAT_RULES
 from .rules import Finding, Rule, RuleContext
 
 _MODULE_NAMES = frozenset(vars(builtins)) | {
@@ -542,7 +542,7 @@ RUFF_STATEMENT_RULES = (
     Rule("E722", _bare_except, requires={"tree"}),
     Rule("E731", _lambda_assignment, category="style", requires={"tree"}),
     *PERCENT_FORMAT_RULES,
-    Rule("F521", invalid_brace_format, requires={"tree"}),
+    *BRACE_FORMAT_RULES,
     Rule("F541", _fstring_without_placeholders, requires={"tokens", "tree"}),
     Rule("F601", _repeated_dictionary_literal, requires={"tree"}),
     Rule("F602", _repeated_dictionary_name, requires={"tree"}),
