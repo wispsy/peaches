@@ -6,6 +6,11 @@ from collections.abc import Iterator
 from .bindings import QualifiedNames
 from .rules import Finding, Rule, RuleContext
 
+_TRIO_COROUTINES = {
+    "trio.sleep", "trio.sleep_forever", "trio.lowlevel.checkpoint",
+    "trio.lowlevel.checkpoint_if_cancelled", "trio.lowlevel.cancel_shielded_checkpoint",
+}
+
 
 def _async_nodes(node: ast.AST, active: bool = False) -> Iterator[ast.AST]:
     """Follow evaluation contexts, including eagerly evaluated definition defaults."""
@@ -34,6 +39,16 @@ def _async_nodes(node: ast.AST, active: bool = False) -> Iterator[ast.AST]:
                 yield from _async_nodes(child, active)
 
 
+def _discarded_trio_call(context: RuleContext) -> Iterator[Finding]:
+    names = QualifiedNames(context.bindings, context.span)
+    for node in _async_nodes(context.tree):
+        match node:
+            case ast.Expr(value=ast.Call(func=callee)):
+                name = names.resolve(callee)
+                if name in _TRIO_COROUTINES:
+                    yield Finding(context.span(callee), f"Coroutine returned by {name} is discarded")
+
+
 def _blocking_sleep(context: RuleContext) -> Iterator[Finding]:
     names = QualifiedNames(context.bindings, context.span)
     for node in _async_nodes(context.tree):
@@ -41,4 +56,21 @@ def _blocking_sleep(context: RuleContext) -> Iterator[Finding]:
             yield Finding(context.span(node.func), "Blocking time.sleep call in an async function")
 
 
-ASYNC_RULES = (Rule("ASYNC251", _blocking_sleep, requires={"tree", "bindings"}),)
+def _blocking_open(context: RuleContext) -> Iterator[Finding]:
+    names = QualifiedNames(context.bindings, context.span)
+    for node in _async_nodes(context.tree):
+        if not isinstance(node, ast.Call):
+            continue
+        callee = node.func
+        if names.resolve(callee) in {"builtins.open", "io.open"} or (
+            isinstance(callee, ast.Attribute) and callee.attr == "open"
+            and isinstance(callee.value, ast.Call) and names.resolve(callee.value.func) == "pathlib.Path"
+        ):
+            yield Finding(context.span(callee), "Blocking file open in an async function")
+
+
+ASYNC_RULES = (
+    Rule("ASYNC105", _discarded_trio_call, requires={"tree", "bindings"}),
+    Rule("ASYNC230", _blocking_open, requires={"tree", "bindings"}),
+    Rule("ASYNC251", _blocking_sleep, requires={"tree", "bindings"}),
+)
