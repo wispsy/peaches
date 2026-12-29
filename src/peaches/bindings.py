@@ -88,6 +88,39 @@ class BindingIndex:
         }
 
 
+class QualifiedNames:
+    """Resolve unambiguous built-in and import spellings for lint rules."""
+
+    def __init__(self, index: BindingIndex, span: Callable[[LocatedNode], Span]):
+        self.span = span
+        self.bindings = {(item.scope, item.name): item.declarations for item in index.bindings}
+        self.references = {item.span: item for item in index.references if item.owner is not None}
+        self.ambiguous = (
+            any(item.kind == "wildcard_import" for item in index.declarations)
+            or any(item.name in {"exec", "eval", "globals", "locals", "vars"} for item in index.references)
+        )
+
+    def resolve(self, expression: ast.expr) -> str | None:
+        if isinstance(expression, ast.Attribute):
+            receiver = self.resolve(expression.value)
+            return f"{receiver}.{expression.attr}" if receiver is not None else None
+        if self.ambiguous or not isinstance(expression, ast.Name):
+            return None
+        read = self.references.get(self.span(expression))
+        if read is None:
+            return None
+        declarations = self.bindings.get((read.owner, read.name), ())
+        if not declarations and read.owner == 0:
+            return f"builtins.{read.name}"
+        if len(declarations) == 1:
+            site = declarations[0]
+            if site.imported_name and not site.conditional and site.span.end < read.span.start:
+                source = site.imported_name
+                if not source.startswith(".") and (":" in source or "." not in source):
+                    return source.replace(":", ".")
+        return None
+
+
 def index_bindings(
     tree: ast.Module, span: Callable[[LocatedNode], Span], module_span: Span
 ) -> BindingIndex:

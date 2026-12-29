@@ -158,6 +158,27 @@ class ProjectTomlTests(unittest.TestCase):
         self.assertEqual(diagnostic.span.start.byte_column, 1)
         self.assertEqual(diagnostic.span.end.byte_column, 13)
 
+    def test_only_same_line_toml_comments_suppress_metadata(self):
+        path = self.root / "pyproject.toml"
+        path.write_bytes((
+            '[project]\r\n'
+            'name = "bad name" # peaches: ignore[RUF200]\r\n'
+            'version = "bad # peaches: ignore[RUF200]"\r\n'
+            'description = """café\r\n# peaches: ignore[RUF200]\r\n"""\r\n'
+            'readme = "missing.md" # noqa: RUF200\r\n'
+        ).encode())
+        report = lint(path, config=self.config)
+        file, = report.files
+        self.assertEqual([item.span.start.line for item in file.diagnostics], [3, 4, 7])
+        self.assertEqual([item.span.start.line for item in file.suppressed], [2])
+        self.assertEqual(report.to_dict(schema=2)["files"][0]["suppressed"][0]["code"], "RUF200")
+        self.assertNotIn("suppressed", report.to_dict(schema=1)["files"][0])
+
+        path.write_bytes(b'name = [1 2] # peaches: ignore[RUF200]\r\n')
+        file, = lint(path, config=self.config).files
+        self.assertEqual([item.code for item in file.diagnostics], ["RUF200"])
+        self.assertFalse(file.suppressed)
+
     def test_project_metadata_accepts_tool_only_and_appendable_dynamic_values(self):
         for source in (
             '[tool.example]\nname = "workspace"\n',

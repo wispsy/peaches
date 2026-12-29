@@ -27,7 +27,7 @@ class SourceSelection:
 
 
 def read_settings(
-    config: str | Path | None, *, isolated: bool = False,
+    config: str | Path | None, *, isolated: bool = False, nearest: bool = False,
 ) -> tuple[Path, dict, object]:
     if isolated:
         if config is not None:
@@ -35,6 +35,12 @@ def read_settings(
         return Path(PYPROJECT_NAME), {}, None
     document = {}
     config_path = Path(PYPROJECT_NAME) if config is None else Path(config)
+    if config is None and nearest and not config_path.exists():
+        config_path = next(
+            (parent / PYPROJECT_NAME for parent in Path.cwd().parents
+             if (parent / PYPROJECT_NAME).exists()),
+            config_path,
+        )
     if config is not None or config_path.exists():
         with config_path.open("rb") as stream:
             document = tomllib.load(stream)
@@ -55,8 +61,9 @@ def select_sources(
     feature_version: int | None = None,
     config: str | Path | None = None,
     isolated: bool = False,
+    nearest: bool = False,
 ) -> SourceSelection:
-    config_path, settings, project = read_settings(config, isolated=isolated)
+    config_path, settings, project = read_settings(config, isolated=isolated, nearest=nearest)
     if source_roots is None:
         configured_roots = configured_strings(
             settings.get("source-roots", ["."]), "source-roots"
@@ -86,13 +93,7 @@ def select_sources(
             raise ValueError(f"Expected {key} to be a boolean")
     if feature_version is None and "target-version" in settings:
         feature_version = target_minor(settings["target-version"])
-    if feature_version is not None and (
-        type(feature_version) is not int
-        or not 7 <= feature_version <= sys.version_info.minor
-    ):
-        raise ValueError(
-            f"Expected a Python target between 3.7 and {sys.version_info.major}.{sys.version_info.minor}"
-        )
+    validate_target(feature_version)
 
     selected = tuple(Path(path) for path in paths)
     if not selected:
@@ -116,6 +117,15 @@ def target_minor(value: object) -> int:
     return int(value[2:])
 
 
+def validate_target(feature_version: int | None) -> None:
+    if feature_version is not None and (
+        type(feature_version) is not int or not 7 <= feature_version <= sys.version_info.minor
+    ):
+        raise ValueError(
+            f"Expected a Python target between 3.7 and {sys.version_info.major}.{sys.version_info.minor}"
+        )
+
+
 def _raise_walk_error(error: OSError) -> None:
     raise error
 
@@ -124,7 +134,9 @@ def _excluded(relative: Path, patterns: tuple[str, ...]) -> bool:
     return any(fnmatchcase(relative.as_posix(), pattern) for pattern in patterns)
 
 
-def _force_excluded(path: Path, selection: SourceSelection) -> bool:
+def force_excluded(path: Path, selection: SourceSelection) -> bool:
+    if not selection.settings.get("force-exclude", False):
+        return False
     absolute = path.resolve()
     for root in selection.roots:
         if not absolute.is_relative_to(root):
@@ -174,17 +186,16 @@ def source_paths(
     selection: SourceSelection, *, include_pyproject: bool = False,
 ) -> Iterator[Path]:
     seen = set()
-    force = selection.settings.get("force-exclude", False)
     git_root = (
         _git_root(selection.config_path) if selection.settings.get("respect-gitignore") else None
     )
     for root in selection.paths:
         if root.is_file():
-            if not _supported_input(root, include_pyproject):
+            if not supported_input(root, include_pyproject):
                 raise ValueError(f"Expected a Python source file: {root}")
             candidates = (root,)
         elif root.is_dir():
-            if force and _force_excluded(root, selection):
+            if force_excluded(root, selection):
                 continue
             candidates = _walk(root, selection.exclude, include_pyproject)
         else:
@@ -192,7 +203,7 @@ def source_paths(
         if git_root is not None and root.is_dir():
             candidates = _git_visible(git_root, candidates)
         for path in candidates:
-            if force and _force_excluded(path, selection):
+            if force_excluded(path, selection):
                 continue
             key = path.resolve()
             if key not in seen:
@@ -200,7 +211,7 @@ def source_paths(
                 yield path
 
 
-def _supported_input(path: Path, include_pyproject: bool) -> bool:
+def supported_input(path: Path, include_pyproject: bool) -> bool:
     return path.suffix in _SUFFIXES or (include_pyproject and path.name == PYPROJECT_NAME)
 
 
@@ -216,7 +227,7 @@ def _walk(root: Path, patterns: tuple[str, ...], include_pyproject: bool) -> Ite
         for name in sorted(files):
             path = directory / name
             if (
-                _supported_input(path, include_pyproject)
+                supported_input(path, include_pyproject)
                 and not path.is_symlink()
                 and not _excluded(path.relative_to(root), patterns)
                 and path.is_file()

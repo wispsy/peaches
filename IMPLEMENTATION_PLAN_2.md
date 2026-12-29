@@ -98,8 +98,10 @@ independently reviewable slices. The opt-in syntax slice uses released
 parse-toml on Python 3.14+ and `tomllib` on 3.12 and 3.13. The metadata
 slice validates standardized declarations and qualifies the differences from
 Ruff. Static metadata findings highlight source keys, and file checks resolve
-references against each project root. A common parser release and TOML comment
-suppressions remain follow-up work.
+references against each project root. A same-line `# peaches: ignore[RUF200]`
+comment on a highlighted metadata key suppresses that finding and records it
+in schema 2. TOML strings, `noqa`, syntax errors and invalid UTF-8 cannot use
+this suppression. A common parser release remains follow-up work in PEACH-78.
 
 - Evaluate Wispsy [parse-toml](https://github.com/wispsy/parse-toml) as the
   parsing owner. Its current `0.1.1` contract wraps `tomllib` and provides
@@ -142,6 +144,23 @@ ease of suppression and whether the behavior already has a required syntax
 diagnostic. Use a family to organize delivery and select individual codes
 for the versioned gate.
 
+`B006` and `B039` are opt-in diagnostics for direct mutable argument and
+`ContextVar` defaults. The selected scope covers mutable literals,
+comprehensions, and known built-in and `collections` constructor identities.
+Dynamic factories, compound expressions, lambda defaults and stub argument
+defaults remain outside this scope. `B006` reports a mutable object even through a read-only type
+annotation because the annotation leaves the shared object intact. Run
+`scripts/qualify_ruff_core.py --bugbear` with Ruff 0.17.6 for the recorded
+locations, exits and annotation difference. Loop captures remain PEACH-68 work.
+
+`S110` and `S112` are opt-in diagnostics for broad exception handlers whose
+only statement is `pass` or `continue`. The checks recognize bare handlers,
+built-in `Exception` and `BaseException`, and resolved aliases in exception
+tuples. Narrow handlers and handlers that log, raise or otherwise act stay
+outside the check. Run `scripts/qualify_ruff_core.py --security` with Ruff
+0.17.6 for the diagnostic and passing controls. The wider S family remains
+tracked by PEACH-69.
+
 ## Complete the policy contract
 
 ### Configuration and discovery
@@ -161,6 +180,18 @@ declared the effective table. Cycles and missing parent files are invocation
 errors. Source discovery and target settings come from the active config
 and CLI, and `lint --isolated` bypasses the configuration chain.
 
+Lint and rule inventory choose one configuration for the invocation, using
+`--config` or the nearest `pyproject.toml` from the working directory upward.
+Other `pyproject.toml` files encountered in a walk are lint inputs. An
+explicit rule selection overrides `select` and `per-file-select`. Rule codes
+and whole family names can select or ignore rules. Exact code severities
+take precedence over family severities. All matching per-file ignores apply.
+For per-file selection and grammar targets, an exact path wins, followed by
+the glob with most literal characters and then descending lexical order.
+Patterns use `/` and are relative to their declaring config. An explicit
+target wins over per-file and global targets. `project.requires-python`
+provides advisory evidence and does not select the lint grammar.
+
 Support rule selectors and exact code precedence, severity, ignores,
 per-file selections and ignores, per-file target versions and the project
 Python declaration. Exercise nested directories, explicit overrides,
@@ -172,6 +203,13 @@ Qualify inline and file-wide directives, multiline anchoring, code lists,
 invalid and unknown codes, blanket ignores and unused suppressions. Define
 which absent rules can make a suppression unused and how overlapping
 directives are attributed before enabling enforcement.
+
+Set `unused-suppressions = "warning"` in the lint table to report `PCH002`
+for unused Python directives. Use `info` or `error` to change its severity.
+Inline directives take precedence over file-wide directives, in source order
+within each scope. The audit considers enabled rules only and skips files
+with syntax errors. Blanket directives count as used if they suppress any
+finding. Schema 2 retains suppressed findings when auditing is active.
 
 ### Inputs and diagnostics
 
@@ -203,6 +241,12 @@ input, and malformed TOML produces an `RUF200` finding and exit 1. An invalid
 active configuration produces exit 2 and a diagnostic on stderr. Explicit
 notebook, Markdown and Ruff configuration files are currently rejected as
 unsupported lint inputs and stay in the independent audit.
+
+The lint CLI also accepts `-` as its only path, using `stdin.py` or
+`--stdin-filename` for input type, effective policy and report identity.
+The installed contract compares path and stream reports for a Latin-1 stub
+with CRLF, exercises per-file target and force exclusion, and verifies
+TOML syntax errors, warning-only success, and invalid input combinations.
 
 ### Fixes and formatting
 

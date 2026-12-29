@@ -13,10 +13,19 @@ _TOKEN = re.compile(
     rb'(?P<string>"""(?:[^"\\]|\\[\s\S]|"(?!""))*"""{1,3}'
     rb"|'''(?:[^']|'(?!''))*'''{1,3}"
     rb"""|"(?:[^"\\]|\\.)*"|'[^']*')"""
-    rb"|(?P<ignore>[ \t\r]+|#[^\r\n]*)"
+    rb"|(?P<space>[ \t\r]+)|(?P<comment>#[^\r\n]*)"
     rb"|[.\[\]{},=\n]|[^ \t\r\n.#\[\]{},=\"']+"
 )
 type KeyPath = tuple[str, ...]
+
+
+def toml_comments(source: str) -> Iterator[tuple[int, str]]:
+    """Yield physical line numbers and TOML comments outside strings."""
+    data = source.encode("utf-8")
+    starts = [0, *(match.end() for match in re.finditer(b"\n", data))]
+    for token in _TOKEN.finditer(data):
+        if token.lastgroup == "comment":
+            yield bisect_right(starts, token.start()), token[0].decode("utf-8")
 
 
 def _key_text(token: bytes) -> str:
@@ -36,7 +45,10 @@ class TomlKeys:
         self._line_starts = [0, *(match.end() for match in re.finditer(b"\n", data))]
         self._keys: dict[KeyPath, tuple[int, int]] = {}
         self._implied: dict[KeyPath, tuple[int, int]] = {}
-        tokens = (token for token in _TOKEN.finditer(data) if token.lastgroup != "ignore")
+        tokens = (
+            token for token in _TOKEN.finditer(data)
+            if token.lastgroup not in {"space", "comment"}
+        )
         table = ()
         for token in tokens:
             value = token[0]
