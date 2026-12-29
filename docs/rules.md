@@ -174,8 +174,9 @@ Select `F404`, `F406` and `F407` to check the future-import preamble,
 wildcard imports outside module scope, and unknown future features. These
 rules may inspect the parsed tree after CPython rejects the module. A
 suppression applies to its lint finding and leaves the syntax diagnostic
-visible. Relative imports from a package's `__future__` module use ordinary import
-semantics. Rules that request `parsed_tree` may also request `tokens`.
+visible. These lint rules treat relative imports from a package's
+`__future__` module as ordinary imports. Host compiler validation applies
+independently. Rules that request `parsed_tree` may also request `tokens`.
 
 Select `F405` explicitly to flag unresolved names read after an unconditional
 module-level wildcard import. It reports possible wildcard-provided names and
