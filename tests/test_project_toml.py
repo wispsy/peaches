@@ -69,6 +69,18 @@ class ProjectTomlTests(unittest.TestCase):
         self.assertEqual(diagnostic["code"], "RUF200")
         self.assertEqual(diagnostic["span"]["start"], {"line": 2, "byte_column": 8, "byte_offset": 17})
 
+    def test_parser_nesting_limit_is_an_operational_error(self):
+        invalid = self.root / "pyproject.toml"
+        invalid.write_bytes(b"value = " + b"[" * 100 + b"0" + b"]" * 100)
+        result = subprocess.run(
+            [sys.executable, "-I", "-m", "peaches", "lint", "--isolated", "--rule", "RUF200",
+             "--json", invalid.name],
+            cwd=self.root, capture_output=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"nesting limit", result.stderr)
+
     def test_isolation_keeps_the_root_project_as_a_lint_input(self):
         root_project = self.root / "pyproject.toml"
         member_project = self.root / "packages" / "build" / "pyproject.toml"

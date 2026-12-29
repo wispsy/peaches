@@ -11,7 +11,7 @@ authors = [{name = "ellainng"}]
 dependencies = [
     "packaging>=24.2",
     "parse-py3>=0.1.0,<0.2",
-    "parse-toml>=0.1.1,<0.2; python_version >= '3.14'",
+    "parse-toml>=0.1.2,<0.2",
 ]
 
 [project.scripts]

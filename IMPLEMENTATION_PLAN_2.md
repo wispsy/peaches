@@ -94,22 +94,18 @@ syntax as the language reference.
 Promote the malformed nested `pyproject.toml` control from
 `scripts/qualify_evok_ruff.py --controls` into positive Peaches coverage for
 `RUF200`. Deliver TOML syntax detection and project schema validation as
-independently reviewable slices. The opt-in syntax slice uses released
-parse-toml on Python 3.14+ and `tomllib` on 3.12 and 3.13. The metadata
+independently reviewable slices. The opt-in syntax slice uses parse-toml
+0.1.2 or newer across supported hosts. The metadata
 slice validates standardized declarations and qualifies the differences from
 Ruff. Static metadata findings highlight source keys, and file checks resolve
 references against each project root. A same-line `# peaches: ignore[RUF200]`
 comment on a highlighted metadata key suppresses that finding and records it
 in schema 2. TOML strings, `noqa`, syntax errors and invalid UTF-8 cannot use
-this suppression. A common parser release remains follow-up work in PEACH-78.
+this suppression.
 
-- Evaluate Wispsy [parse-toml](https://github.com/wispsy/parse-toml) as the
-  parsing owner. Its current `0.1.1` contract wraps `tomllib` and provides
-  structured source locations, error codes and resource limits. It declares
-  Python 3.14+ while Peaches supports 3.12+. Verify whether a compatible
-  parse-toml release can preserve those contracts on 3.12 and 3.13 before
-  making it a required dependency. Keep the existing Peaches Python floor
-  and qualify location handling against both floors during design.
+- [parse-toml](https://github.com/wispsy/parse-toml) owns project syntax parsing
+  and provides structured source locations, error codes and resource limits.
+  The 0.1.2 release supports Python 3.12 and newer.
 - Keep source discovery and packaging schema validation in Peaches. Use the
   existing `packaging` dependency for versions, specifiers and requirement
   strings where applicable. Check syntax and table types first, then

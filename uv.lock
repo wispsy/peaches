@@ -26,11 +26,11 @@ wheels = [
 
 [[package]]
 name = "parse-toml"
-version = "0.1.1"
+version = "0.1.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/22/d6/e7cb1c6138e5a1cd5e90dc517f911b4962a580ba2b5a91e2124d5b9525e0/parse_toml-0.1.1.tar.gz", hash = "sha256:da9bf88af6228bcec4a8a207f7fe05d91ae9818758a93f1c6e3c6283e6e2816c", size = 35111, upload-time = "2026-12-19T21:01:47.565Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e0/14/e2f8d140ec484d4773ff295d959aa8221b64527900e1bd83f2bf7dad0b21/parse_toml-0.1.2.tar.gz", hash = "sha256:ff64335bc09c3cbdd87b1e807d1ce834b4a843b5042998dfc4d60d4f5acc01df", size = 35639, upload-time = "2026-12-29T08:38:45.184Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c6/1a/49b4f0e37d8c75dd0a0705d456e4cc09995666c5df1e517f04af1e71f783/parse_toml-0.1.1-py3-none-any.whl", hash = "sha256:9b40e9966c3f3129a474201da1a6835b32dc22c42ee38ad92c69c4b12ef65fd9", size = 5982, upload-time = "2026-12-19T21:01:46.69Z" },
+    { url = "https://files.pythonhosted.org/packages/88/bf/15639bfc788270fa6ffbb8f0e9e55b793bb893d798e23f90e9c27715441c/parse_toml-0.1.2-py3-none-any.whl", hash = "sha256:ecad19d255d8a0f5dae97c930cba900bd79396e7b2d499215ab6296fd28053bd", size = 6247, upload-time = "2026-12-29T08:38:44.073Z" },
 ]
 
 [[package]]
@@ -40,12 +40,12 @@ source = { editable = "." }
 dependencies = [
     { name = "packaging" },
     { name = "parse-py3" },
-    { name = "parse-toml", marker = "python_full_version >= '3.14'" },
+    { name = "parse-toml" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "packaging", specifier = ">=24.2" },
     { name = "parse-py3", specifier = ">=0.1.0,<0.2" },
-    { name = "parse-toml", marker = "python_full_version >= '3.14'", specifier = ">=0.1.1,<0.2" },
+    { name = "parse-toml", specifier = ">=0.1.2,<0.2" },
 ]
