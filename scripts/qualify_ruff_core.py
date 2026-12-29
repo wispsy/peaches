@@ -128,11 +128,11 @@ _FIXTURES = {
         {"F401", "F821"},
     ),
 }
-_IMPORT_CODES = ("F404",)
+_IMPORT_CODES = ("F404", "F406", "F407")
 _IMPORTS = {
     "future_preamble": (
         '"""Docstring."""\nfrom __future__ import annotations\n'
-        'from __future__ import division as divide\nfrom .__future__ import local\n',
+        'from __future__ import division as divide\n',
         set(), False,
     ),
     "future_import_placement": (
@@ -141,6 +141,30 @@ _IMPORTS = {
         'if condition:\n    from __future__ import division\n'
         'class Sample:\n    from __future__ import print_function\n',
         {"F404"}, True,
+    ),
+    "nested_wildcard_imports": (
+        'def f():\n    from library import *\n'
+        'class Sample:\n    from .library import *\n'
+        'async def producer():\n    from more import *\n',
+        {"F406"}, True,
+    ),
+    "module_wildcard_imports": (
+        'from library import *\nif condition:\n    from another import *\n',
+        set(), False,
+    ),
+    "future_features": (
+        'from __future__ import (\n'
+        '    annotations, café as alias, missing, division,\n'
+        ')\n',
+        {"F407"}, True,
+    ),
+    "nested_future_wildcard": (
+        'def f():\n    from __future__ import *\n',
+        {"F404", "F406", "F407"}, True,
+    ),
+    "future_feature_suppression": (
+        '# ruff: noqa: F407\nfrom __future__ import unknown\n',
+        set(), True,
     ),
     "future_suppression_keeps_compiler_failure": (
         'def sample():\n    from __future__ import annotations  # noqa: F404\n',

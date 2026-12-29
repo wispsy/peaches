@@ -13,8 +13,9 @@ from peaches.builtins import RULE_CATALOG
 RUFF_VERSION = "ruff 0.17.6"
 PYTHON_SUFFIXES = {".py", ".pyi"}
 RULE_CODE = re.compile(r"[A-Z]+[0-9]+")
-PARTIAL_MAPPINGS = {"W291": "PCH001"}
-RUFF_CODES = {native: reference for reference, native in PARTIAL_MAPPINGS.items()}
+PYTHON_PARTIAL_MAPPINGS = {"W291": "PCH001"}
+PARTIAL_MAPPINGS = {**PYTHON_PARTIAL_MAPPINGS, "RUF200": "RUF200"}
+RUFF_CODES = {native: reference for reference, native in PYTHON_PARTIAL_MAPPINGS.items()}
 
 
 def coverage(enabled, files, include=()):
@@ -23,7 +24,8 @@ def coverage(enabled, files, include=()):
     if missing := set(PARTIAL_MAPPINGS.values()) - codes:
         raise ValueError(f"Partial mappings missing from Peaches: {sorted(missing)}")
     implemented = {code for code in codes if not code.startswith("PCH")}
-    direct = sorted(enabled & implemented)
+    direct_codes = implemented - PARTIAL_MAPPINGS.keys()
+    direct = sorted(enabled & direct_codes)
     partial = sorted(enabled & PARTIAL_MAPPINGS.keys())
     missing = sorted(enabled - implemented - PARTIAL_MAPPINGS.keys())
     return {
@@ -100,7 +102,9 @@ def audit(root, ruff):
         relative(root, path) for path in run([*command, "--show-files", "."], root).splitlines()
     }
     inventory = coverage(enabled, reference_files)
-    overlap = set(inventory["active_implemented_rules"]) | inventory["active_partial_rules"].keys()
+    overlap = set(inventory["active_implemented_rules"]) | (
+        enabled & PYTHON_PARTIAL_MAPPINGS.keys()
+    )
     if not overlap:
         raise ValueError("The Evok policy has no selected Peaches rules to compare")
     python_files = set(inventory["python_files"])
@@ -113,7 +117,7 @@ def audit(root, ruff):
     # Keep the comparison configuration scoped to this invocation.
     with tempfile.TemporaryDirectory(dir=root, prefix=".peaches-ruff-") as directory:
         config = Path(directory) / "peaches.toml"
-        select = [PARTIAL_MAPPINGS.get(code, code) for code in sorted(overlap)]
+        select = [PYTHON_PARTIAL_MAPPINGS.get(code, code) for code in sorted(overlap)]
         respect = setting(settings, "file_resolver.respect_gitignore")
         force = setting(settings, "file_resolver.force_exclude")
         config.write_text(
@@ -169,7 +173,7 @@ def matches(report):
 
 
 def controls(ruff):
-    """Exercise shared findings and a Ruff-only TOML finding in isolation."""
+    """Exercise shared Python and project syntax findings in isolation."""
     with tempfile.TemporaryDirectory(prefix="peaches-ruff-controls-") as directory:
         root = Path(directory)
         run(["git", "init", "-q"], root)
@@ -198,12 +202,25 @@ def controls(ruff):
             "-c", "commit.gpgsign=false", "commit", "-qm", "Add lint controls",
         ], root)
         report = audit(root, ruff)
+        lint_config = root / "peaches.toml"
+        lint_config.write_text('[tool.peaches.lint]\nselect = ["RUF200"]\n', encoding="utf-8")
+        project_path = package / "pyproject.toml"
+        lint_report = json.loads(run([
+            sys.executable, "-I", "-m", "peaches", "lint", "--config", str(lint_config),
+            "--json", str(project_path.relative_to(root)),
+        ], root, (1,)))
+        project_file, = lint_report["files"]
+        report["peaches_project_findings"] = [
+            (Path(project_file["path"]).as_posix(), item["code"], item["span"]["start"]["line"])
+            for item in project_file["diagnostics"]
+        ]
     if (
         report["python_files"] != ["sample.py"]
         or {code for _, code, _, _ in report["ruff_overlap_findings"]} != {
             "E722", "F401", "F541", "F601", "F602", "F631", "F632", "F634", "F821", "F901",
         }
-        or {code for _, code, _ in report["other_ruff_findings"]} != {"RUF200"}
+        or report["other_ruff_findings"] != [("package/pyproject.toml", "RUF200", 1)]
+        or report["peaches_project_findings"] != report["other_ruff_findings"]
     ):
         raise ValueError("Unexpected Ruff policy control results")
     return report
