@@ -50,7 +50,7 @@ _BINDINGS = {
 # declines to diagnose an unused import in this case.
 _BINDING_DIFFERENCES = {"dynamic_namespace": {("F401", 1, 8)}}
 
-_BUGBEAR_CODES = ("B006", "B039")
+_BUGBEAR_CODES = ("B006", "B009", "B010", "B023", "B039")
 _BUGBEAR = {
     "mutable_defaults": (
         "from collections import deque as queue\n"
@@ -84,9 +84,61 @@ _BUGBEAR = {
         "def example(default=[]): ...\n",
         {"B039"},
     ),
+    "literal_attribute_calls": (
+        "import builtins as basic\nfrom builtins import setattr as put\n"
+        "value = getattr(item, 'café')\n"
+        "put(item, 'name', value)\n"
+        "basic.setattr(item, 'title', value)\n",
+        {"B009", "B010"},
+    ),
+    "dynamic_attribute_controls": (
+        "getattr(item, key)\ngetattr(item, 'name', None)\ngetattr(item, 'class')\n"
+        "setattr(item, 'dash-name', value)\ngetattr(item, '__private')\n"
+        "def fake(getattr, setattr):\n"
+        "    return getattr(item, 'name'), setattr(item, 'name', 'value')\n",
+        set(),
+    ),
+    "attribute_rewrite_boundaries": (
+        "getattr(item, 'K')\nsetattr(item, 'value', *values)\n",
+        {"B009", "B010"},
+    ),
+    "late_loop_target": (
+        "async def collect(source):\n"
+        "    async for café, *rest in source:\n"
+        "        keep(lambda: (café, rest))\n"
+        "        def callback():\n"
+        "            return café\n"
+        "        keep(callback)\n",
+        {"B023"},
+    ),
+    "bound_loop_target": (
+        "for item in source:\n"
+        "    keep(lambda item=item: item)\n"
+        "    (lambda: process(item))()\n"
+        "    def callback(item):\n"
+        "        return item\n"
+        "    keep(callback)\n"
+        "keep(lambda: item)\n",
+        set(),
+    ),
+    "loop_capture_boundaries": (
+        "for item in source:\n"
+        "    (lambda: (yield item))()\n"
+        "    keep(lambda: [item for _ in other])\n"
+        "else:\n"
+        "    keep(lambda: item)\n",
+        {"B023"},
+    ),
 }
 # A read-only interface annotation does not change the shared object.
-_BUGBEAR_DIFFERENCES = {"mutable_read_only_annotation": [("B006", 2, 36)]}
+_BUGBEAR_ADDITIONS = {
+    "mutable_read_only_annotation": [("B006", 2, 36)],
+    "loop_capture_boundaries": [("B023", 2, 21)],
+}
+_BUGBEAR_DIFFERENCES = {
+    "attribute_rewrite_boundaries": {("B009", 1, 1), ("B010", 2, 1)},
+    "loop_capture_boundaries": {("B023", 3, 19), ("B023", 5, 18)},
+}
 
 _SECURITY_CODES = ("S110", "S112")
 _SECURITY = {
@@ -893,7 +945,8 @@ def main():
     mode.add_argument("--formats", action="store_true", help="Compare literal format strings")
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
     mode.add_argument("--bindings", action="store_true", help="Compare binding boundaries")
-    mode.add_argument("--bugbear", action="store_true", help="Compare selected mutable defaults")
+    mode.add_argument("--bugbear", action="store_true", help="Compare selected Bugbear rules")
+    mode.add_argument("--bugbear-evidence", action="store_true", help="Emit measured Bugbear evidence as JSON")
     mode.add_argument("--security", action="store_true", help="Compare broad exception handling")
     mode.add_argument("--async-calls", action="store_true", help="Compare selected async call diagnostics")
     mode.add_argument("--async-evidence", action="store_true", help="Emit the measured async rule evidence as JSON")
@@ -905,7 +958,9 @@ def main():
     args = parser.parse_args()
     evidence = None
     async_checks = args.async_calls or args.async_evidence
-    if (args.bugbear or args.security or async_checks) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
+    bugbear_checks = args.bugbear or args.bugbear_evidence
+    family_evidence = args.async_evidence or args.bugbear_evidence
+    if (bugbear_checks or args.security or async_checks) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
         parser.error("Expected ruff 0.17.6")
     if args.admit:
         if not args.bindings:
@@ -926,7 +981,7 @@ def main():
             codes, fixtures = ("F405",), _WILDCARD
         elif args.bindings:
             codes, fixtures = _BINDING_CODES, _BINDINGS
-        elif args.bugbear:
+        elif bugbear_checks:
             codes, fixtures = _BUGBEAR_CODES, _BUGBEAR
         elif args.security:
             codes, fixtures = _SECURITY_CODES, _SECURITY
@@ -1008,9 +1063,14 @@ def main():
                 )
                 code = "W291" if item["code"] == "PCH001" else item["code"]
                 actual.append((code, row, column))
-            differences = _ASYNC_DIFFERENCES if async_checks else _BINDING_DIFFERENCES
+            if async_checks:
+                differences, additions_by_fixture = _ASYNC_DIFFERENCES, _ASYNC_ADDITIONS
+            elif bugbear_checks:
+                differences, additions_by_fixture = _BUGBEAR_DIFFERENCES, _BUGBEAR_ADDITIONS
+            else:
+                differences, additions_by_fixture = _BINDING_DIFFERENCES, {}
             difference = differences.get(name, set())
-            additions = (_ASYNC_ADDITIONS if async_checks else _BUGBEAR_DIFFERENCES).get(name, [])
+            additions = additions_by_fixture.get(name, [])
             compared = sorted([item for item in expected if item not in difference] + additions)
             if (
                 sorted(actual) != compared
@@ -1026,9 +1086,9 @@ def main():
                 "ruff": expected, "peaches": sorted(actual),
                 "ruff_exit": ruff_status, "peaches_exit": peach_status,
             }
-            if args.async_evidence:
+            if family_evidence:
                 results[name]["target_version"] = target
-            if evidence is not None or args.async_evidence:
+            if evidence is not None or family_evidence:
                 continue
             if difference or additions:
                 print(f"{name}: Ruff-only {sorted(difference)}, Peaches-only {additions}, exits {ruff_status}/{peach_status}")
@@ -1037,13 +1097,13 @@ def main():
 
     if evidence is not None:
         print(json.dumps({**evidence, "results": results}, indent=2, sort_keys=True))
-    if args.async_evidence:
+    if family_evidence:
         matched = {
             code for result in results.values()
             for code, _, _ in set(result["ruff"]) & set(result["peaches"])
         }
         if matched != set(codes):
-            raise SystemExit(f"Async rules without a shared positive fixture: {sorted(set(codes) - matched)}")
+            raise SystemExit(f"Rules without a shared positive fixture: {sorted(set(codes) - matched)}")
         print(json.dumps({"schema": 1, "reference": "ruff 0.17.6", "rules": sorted(matched),
                           "results": results}, indent=2, sort_keys=True))
 

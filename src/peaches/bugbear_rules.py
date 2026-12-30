@@ -1,6 +1,9 @@
-"""Read-only checks for mutable defaults evaluated once."""
+"""Opt-in Bugbear diagnostics."""
 
 import ast
+import keyword
+import unicodedata
+from collections import defaultdict
 from collections.abc import Iterator
 
 from .bindings import QualifiedNames
@@ -40,7 +43,79 @@ def _mutable_context_defaults(context: RuleContext) -> Iterator[Finding]:
                     yield Finding(context.span(keyword.value), "Mutable ContextVar default is shared across contexts")
 
 
+def _literal_attribute_calls(context: RuleContext, function: str, arity: int) -> Iterator[Finding]:
+    names = QualifiedNames(context.bindings, context.span)
+    for node in ast.walk(context.tree):
+        if not isinstance(node, ast.Call) or len(node.args) != arity or node.keywords:
+            continue
+        if any(isinstance(argument, ast.Starred) for argument in node.args):
+            continue
+        attribute = node.args[1]
+        if not isinstance(attribute, ast.Constant) or not isinstance(attribute.value, str):
+            continue
+        name = attribute.value
+        if (
+            not name.isidentifier()
+            or keyword.iskeyword(name)
+            or unicodedata.normalize("NFKC", name) != name
+            or (name.startswith("__") and not name.endswith("__"))
+        ):
+            continue
+        if names.resolve(node.func) == f"builtins.{function}":
+            yield Finding(context.span(node), f"{function} uses a constant attribute name {name!r}")
+
+
+def _literal_getattr(context: RuleContext) -> Iterator[Finding]:
+    return _literal_attribute_calls(context, "getattr", 2)
+
+
+def _literal_setattr(context: RuleContext) -> Iterator[Finding]:
+    return _literal_attribute_calls(context, "setattr", 3)
+
+
+def _loop_captures(context: RuleContext) -> Iterator[Finding]:
+    loops = []
+    immediate_lambdas = set()
+    for node in ast.walk(context.tree):
+        if isinstance(node, (ast.For, ast.AsyncFor)):
+            loops.append(node)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Lambda):
+            if not any(isinstance(item, (ast.Yield, ast.YieldFrom)) for item in ast.walk(node.func.body)):
+                immediate_lambdas.add(context.span(node.func))
+
+    scopes = context.bindings.scopes
+    captures = defaultdict(list)
+    for read in context.bindings.references:
+        scope = scopes[read.scope]
+        if (
+            scope.kind in {"function", "lambda"}
+            and scope.span not in immediate_lambdas
+            and read.owner is not None
+            and read.owner != read.scope
+        ):
+            captures[scope.parent, read.owner, read.name].append((scope.span.start, read.span))
+
+    targets = {site.span: site for site in context.bindings.declarations if site.loop_target}
+    reported = set()
+    for loop in loops:
+        start = context.span(loop.iter).end
+        end = context.span(loop.body[-1]).end
+        for node in ast.walk(loop.target):
+            if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Store):
+                continue
+            site = targets.get(context.span(node))
+            if site is None or site.owner is None:
+                continue
+            for defined, read in captures[site.scope, site.owner, site.name]:
+                if start <= defined < end and read not in reported:
+                    reported.add(read)
+                    yield Finding(read, f"Function reads loop variable {site.name!r} without binding it")
+
+
 BUGBEAR_RULES = (
     Rule("B006", _mutable_argument_defaults, requires={"tree", "bindings"}),
+    Rule("B009", _literal_getattr, requires={"tree", "bindings"}),
+    Rule("B010", _literal_setattr, requires={"tree", "bindings"}),
+    Rule("B023", _loop_captures, requires={"tree", "bindings"}),
     Rule("B039", _mutable_context_defaults, requires={"tree", "bindings"}),
 )
