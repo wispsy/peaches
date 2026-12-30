@@ -70,6 +70,27 @@ to exclude the Python 3.11 `asyncio` timeout APIs. ASYNC115 and ASYNC116
 analyze a single positional delay or `delay=` and leave dynamic values
 and argument unpacking alone.
 
+## Opt-in Bugbear checks
+
+Select `B` in the lint configuration or request an individual code with
+`peaches lint --rule B023`. The checks emit diagnostics without edits.
+
+| Rule | Scope |
+| --- | --- |
+| B006 | Mutable argument defaults, including supported collection constructors |
+| B009 | Resolved `getattr` with exactly two positional arguments and a constant attribute identifier |
+| B010 | Resolved `setattr` with exactly three positional arguments and a constant attribute identifier |
+| B023 | A directly nested function or lambda reads a `for` or `async for` target from an enclosing scope |
+| B039 | Mutable defaults passed to a resolved `ContextVar` constructor |
+
+The attribute checks leave dynamic names, argument unpacking, private-name
+mangling, and names that Python would normalize outside their scope. B023
+uses lexical binding identity to distinguish an enclosing loop target from a
+locally bound argument or assignment. It checks direct reads inside callbacks
+defined in the loop body, including tuple and starred targets. It skips loop
+`else` suites, nested comprehension reads, deeper functions, and immediately
+invoked nongenerator lambdas. It does not infer when a named function is called.
+
 ## Custom rules
 
 A rule is an ordinary Python callable registered in a `Rule` record. A
