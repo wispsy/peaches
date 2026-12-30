@@ -33,6 +33,38 @@ def _repeated_isinstance(context: RuleContext) -> Iterator[Finding]:
             previous = subject
 
 
+def _nested_conditions(context: RuleContext) -> Iterator[Finding]:
+    for node in ast.walk(context.tree):
+        if not isinstance(node, ast.If) or node.orelse or len(node.body) != 1:
+            continue
+        inner = node.body[0]
+        if isinstance(inner, ast.If) and not inner.orelse:
+            yield Finding(context.span(node), "Nested conditions can use a single if statement")
+
+
+def _returned_bool(body: list[ast.stmt]) -> bool | None:
+    if len(body) == 1 and isinstance(body[0], ast.Return):
+        value = body[0].value
+        if isinstance(value, ast.Constant) and isinstance(value.value, bool):
+            return value.value
+    return None
+
+
+def _redundant_boolean_returns(context: RuleContext) -> Iterator[Finding]:
+    for parent in ast.walk(context.tree):
+        for _, children in ast.iter_fields(parent):
+            if not isinstance(children, list):
+                continue
+            for index, node in enumerate(children):
+                if not isinstance(node, ast.If) or (success := _returned_bool(node.body)) is None:
+                    continue
+                otherwise = node.orelse or children[index + 1:index + 2]
+                if _returned_bool(otherwise) is (not success):
+                    yield Finding(context.span(node), "Return the condition as a boolean instead of branching")
+
+
 SIMPLIFICATION_RULES = (
     Rule("SIM101", _repeated_isinstance, requires={"tree", "bindings"}),
+    Rule("SIM102", _nested_conditions, requires={"tree"}),
+    Rule("SIM103", _redundant_boolean_returns, requires={"tree"}),
 )
