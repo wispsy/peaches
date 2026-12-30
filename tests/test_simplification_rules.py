@@ -1,0 +1,73 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from peaches import lint
+from peaches.simplification_rules import SIMPLIFICATION_RULES
+
+
+class SimplificationRuleTests(unittest.TestCase):
+    def findings(self, source, name="sample.py"):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / name
+            path.write_bytes(source.encode("utf-8"))
+            file, = lint(path, isolated=True, rules=SIMPLIFICATION_RULES).files
+        return [(item.code, item.span.start.line, item.edits) for item in file.diagnostics]
+
+    def test_isinstance_calls_require_adjacent_resolved_checks_of_the_same_name(self):
+        self.assertEqual(self.findings(
+            "import builtins as basic\n"
+            "from builtins import isinstance as check\n"
+            "same = gate or basic.isinstance(café, str) or check(café, (bytes, int))\n"
+            "diff = isinstance(left, str) or isinstance(right, str)\n"
+            "spread = check(item, str) or gate or check(item, bytes)\n"
+            "both = check(item, str) and check(item, bytes)\n"
+            "effect = check(fetch(), str) or check(fetch(), bytes)\n"
+            "type_effect = check(item, choose()) or check(item, bytes)\n"
+            "spread_args = check(item, *types) or check(item, bytes)\n"
+            "def wrapper(check):\n"
+            "    return check(item, str) or check(item, bytes)\n"
+            "ignored = check(item, str) or check(item, bytes)  # noqa: SIM101\n"
+        ), [("SIM101", 3, ())])
+
+    def test_nested_if_requires_a_single_nested_branch_without_else(self):
+        self.assertEqual(self.findings(
+            "if outer:\n"
+            "    if inner: work()\n"
+            "if first:\n"
+            "    if second: work()\n"
+            "    else: retry()\n"
+            "if first:\n"
+            "    if second: work()\n"
+            "else: retry()\n"
+            "if first:\n"
+            "    setup()\n"
+            "    if second: work()\n"
+            "if outer:  # noqa: SIM102\n"
+            "    if inner: work()\n"
+        ), [("SIM102", 1, ())])
+
+    def test_boolean_returns_require_opposite_literals_and_an_adjacent_fallback(self):
+        self.assertEqual(self.findings(
+            "def explicit():\n"
+            "    if check(): return True\n"
+            "    else: return False\n"
+            "async def implicit():\n"
+            "    if await check(): return False\n"
+            "    return True\n"
+            "def same():\n"
+            "    if ready: return True\n"
+            "    return True\n"
+            "def numeric():\n"
+            "    if ready: return 1\n"
+            "    return False\n"
+            "def side_effect():\n"
+            "    if ready: return True\n"
+            "    log()\n"
+            "    return False\n"
+            "def different_suite():\n"
+            "    if active:\n"
+            "        if ready: return True\n"
+            "        wait()\n"
+            "    return False\n"
+        ), [("SIM103", 2, ()), ("SIM103", 5, ())])

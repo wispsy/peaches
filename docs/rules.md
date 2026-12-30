@@ -91,6 +91,22 @@ defined in the loop body, including tuple and starred targets. It skips loop
 `else` suites, nested comprehension reads, deeper functions, and immediately
 invoked nongenerator lambdas. It does not infer when a named function is called.
 
+## Opt-in simplification checks
+
+Select `SIM` in the lint configuration or request an individual code with
+`peaches lint --rule SIM103`. The checks emit diagnostics without edits.
+
+| Rule | Scope |
+| --- | --- |
+| SIM101 | Adjacent resolved `isinstance` calls in an `or` expression that check the same name with name-based type arguments |
+| SIM102 | An `if` whose sole statement is another `if`, with no `else` or `elif` on either |
+| SIM103 | A single boolean literal return in an `if` and the opposite boolean literal in its `else` or immediately following in the same suite |
+
+SIM101 skips calls, attributes, and other expressions as subjects or type
+arguments. It leaves nonadjacent checks alone to preserve their evaluation
+order. SIM103 distinguishes booleans from integers and does not combine
+branches with intervening statements.
+
 ## Custom rules
 
 A rule is an ordinary Python callable registered in a `Rule` record. A
