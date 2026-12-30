@@ -12,6 +12,7 @@ from .project_toml import RUF200
 from .ruff_profile import RUFF_CORE_RULES, RUFF_STATEMENT_RULES, RUFF_WILDCARD_RULE
 from .rules import Finding, Rule, RuleContext
 from .security_rules import SECURITY_RULES
+from .simplification_rules import SIMPLIFICATION_RULES
 
 
 def _trailing_whitespace(context: RuleContext) -> Iterator[Finding]:
@@ -67,7 +68,7 @@ GLOBAL_IN_FUNCTION = Rule("PCH101", _global_in_function, requires={"scope"})
 BUILTIN_RULES = (TRAILING_WHITESPACE, GLOBAL_IN_FUNCTION)
 RULE_CATALOG = (
     *BUILTIN_RULES, *RUFF_CORE_RULES, *RUFF_STATEMENT_RULES, RUFF_WILDCARD_RULE,
-    RUF200, *ASYNC_RULES, *BUGBEAR_RULES, *SECURITY_RULES,
+    RUF200, *ASYNC_RULES, *BUGBEAR_RULES, *SECURITY_RULES, *SIMPLIFICATION_RULES,
 )
 WISPSY_CORE_V1 = "wispsy-core-v1"
 WISPSY_CORE_V2 = "wispsy-core-v2"
