@@ -33,6 +33,37 @@ class BugbearRuleTests(unittest.TestCase):
             "    return getattr(obj, 'value'), put(obj, 'value', 1)\n"
         ), [("B009", 3, ()), ("B010", 4, ())])
 
+    def test_loop_captures_require_a_late_read_of_the_loop_target(self):
+        self.assertEqual(self.findings(
+            "async def register(source):\n"
+            "    async for name, *values in source:\n"
+            "        keep(lambda: (name, values))\n"
+            "        keep(lambda name=name: name)\n"
+            "        keep(lambda values: values)\n"
+            "        (lambda: consume(name))()\n"
+            "        (lambda: (yield name))()\n"
+            "        def later():\n"
+            "            return name\n"
+            "        keep(later)\n"
+            "        keep(lambda: name)  # noqa: B023\n"
+            "        def shadowed():\n"
+            "            name = 'local'\n"
+            "            return name\n"
+            "    else:\n"
+            "        keep(lambda: name)\n"
+            "    return lambda: name\n"
+        ), [("B023", 3, ()), ("B023", 3, ()), ("B023", 7, ()), ("B023", 9, ())])
+
+    def test_nested_loops_report_a_read_once_and_keep_distinct_scopes(self):
+        self.assertEqual(self.findings(
+            "for item in outer:\n"
+            "    for item in inner:\n"
+            "        keep(lambda: item)\n"
+            "    def nested(item):\n"
+            "        return lambda: item\n"
+            "    keep(lambda: [item for item in other])\n"
+        ), [("B023", 3, ())])
+
     def test_mutable_defaults_keep_their_defining_scope_and_noqa(self):
         self.assertEqual(self.findings(
             "from collections import deque as queue\n"
