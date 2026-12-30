@@ -29,3 +29,45 @@ class SimplificationRuleTests(unittest.TestCase):
             "    return check(item, str) or check(item, bytes)\n"
             "ignored = check(item, str) or check(item, bytes)  # noqa: SIM101\n"
         ), [("SIM101", 3, ())])
+
+    def test_nested_if_requires_a_single_nested_branch_without_else(self):
+        self.assertEqual(self.findings(
+            "if outer:\n"
+            "    if inner: work()\n"
+            "if first:\n"
+            "    if second: work()\n"
+            "    else: retry()\n"
+            "if first:\n"
+            "    if second: work()\n"
+            "else: retry()\n"
+            "if first:\n"
+            "    setup()\n"
+            "    if second: work()\n"
+            "if outer:  # noqa: SIM102\n"
+            "    if inner: work()\n"
+        ), [("SIM102", 1, ())])
+
+    def test_boolean_returns_require_opposite_literals_and_an_adjacent_fallback(self):
+        self.assertEqual(self.findings(
+            "def explicit():\n"
+            "    if check(): return True\n"
+            "    else: return False\n"
+            "async def implicit():\n"
+            "    if await check(): return False\n"
+            "    return True\n"
+            "def same():\n"
+            "    if ready: return True\n"
+            "    return True\n"
+            "def numeric():\n"
+            "    if ready: return 1\n"
+            "    return False\n"
+            "def side_effect():\n"
+            "    if ready: return True\n"
+            "    log()\n"
+            "    return False\n"
+            "def different_suite():\n"
+            "    if active:\n"
+            "        if ready: return True\n"
+            "        wait()\n"
+            "    return False\n"
+        ), [("SIM103", 2, ()), ("SIM103", 5, ())])

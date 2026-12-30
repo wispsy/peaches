@@ -140,6 +140,45 @@ _BUGBEAR_DIFFERENCES = {
     "loop_capture_boundaries": {("B023", 3, 19), ("B023", 5, 18)},
 }
 
+_SIMPLIFICATION_CODES = ("SIM101", "SIM102", "SIM103")
+_SIMPLIFICATION = {
+    "repeated_instance_checks": (
+        "import builtins as basic\nfrom builtins import isinstance as check\n"
+        "value = ready or basic.isinstance(café, str) or check(café, (bytes, int))\n",
+        {"SIM101"},
+    ),
+    "instance_check_controls": (
+        "value = isinstance(first, str) or isinstance(second, str)\n"
+        "both = isinstance(item, str) and isinstance(item, bytes)\n"
+        "spread = isinstance(item, str) or ready or isinstance(item, bytes)\n"
+        "def custom(isinstance):\n"
+        "    return isinstance(item, str) or isinstance(item, bytes)\n",
+        set(),
+    ),
+    "instance_check_dynamic_receiver": (
+        "same = isinstance(fetch(), str) or isinstance(fetch(), bytes)\n",
+        {"SIM101"},
+    ),
+    "nested_conditions": (
+        "def nested(outer, inner):\n    if outer:\n        if inner:\n            work()\n",
+        {"SIM102"},
+    ),
+    "boolean_returns": (
+        "def explicit(check):\n    if check():\n        return True\n    else:\n        return False\n"
+        "async def implicit(check):\n    if await check():\n        return False\n    return True\n",
+        {"SIM103"},
+    ),
+    "conditional_controls": (
+        "def conditional():\n"
+        "    if outer:\n        if inner:\n            work()\n        else:\n            retry()\n"
+        "    if ready:\n        return 1\n    return False\n"
+        "def ignore():\n"
+        "    if ready:  # noqa: SIM103\n        return True\n    return False\n",
+        set(),
+    ),
+}
+_SIMPLIFICATION_DIFFERENCES = {"instance_check_dynamic_receiver": {("SIM101", 1, 8)}}
+
 _SECURITY_CODES = ("S110", "S112")
 _SECURITY = {
     "discard_broad_exceptions": (
@@ -947,6 +986,7 @@ def main():
     mode.add_argument("--bindings", action="store_true", help="Compare binding boundaries")
     mode.add_argument("--bugbear", action="store_true", help="Compare selected Bugbear rules")
     mode.add_argument("--bugbear-evidence", action="store_true", help="Emit measured Bugbear evidence as JSON")
+    mode.add_argument("--simplification-evidence", action="store_true", help="Emit measured simplification evidence as JSON")
     mode.add_argument("--security", action="store_true", help="Compare broad exception handling")
     mode.add_argument("--async-calls", action="store_true", help="Compare selected async call diagnostics")
     mode.add_argument("--async-evidence", action="store_true", help="Emit the measured async rule evidence as JSON")
@@ -959,8 +999,8 @@ def main():
     evidence = None
     async_checks = args.async_calls or args.async_evidence
     bugbear_checks = args.bugbear or args.bugbear_evidence
-    family_evidence = args.async_evidence or args.bugbear_evidence
-    if (bugbear_checks or args.security or async_checks) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
+    family_evidence = args.async_evidence or args.bugbear_evidence or args.simplification_evidence
+    if (family_evidence or bugbear_checks or args.security or async_checks) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
         parser.error("Expected ruff 0.17.6")
     if args.admit:
         if not args.bindings:
@@ -983,6 +1023,8 @@ def main():
             codes, fixtures = _BINDING_CODES, _BINDINGS
         elif bugbear_checks:
             codes, fixtures = _BUGBEAR_CODES, _BUGBEAR
+        elif args.simplification_evidence:
+            codes, fixtures = _SIMPLIFICATION_CODES, _SIMPLIFICATION
         elif args.security:
             codes, fixtures = _SECURITY_CODES, _SECURITY
         elif async_checks:
@@ -1067,6 +1109,8 @@ def main():
                 differences, additions_by_fixture = _ASYNC_DIFFERENCES, _ASYNC_ADDITIONS
             elif bugbear_checks:
                 differences, additions_by_fixture = _BUGBEAR_DIFFERENCES, _BUGBEAR_ADDITIONS
+            elif args.simplification_evidence:
+                differences, additions_by_fixture = _SIMPLIFICATION_DIFFERENCES, {}
             else:
                 differences, additions_by_fixture = _BINDING_DIFFERENCES, {}
             difference = differences.get(name, set())
