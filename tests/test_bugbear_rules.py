@@ -14,6 +14,25 @@ class BugbearRuleTests(unittest.TestCase):
             file, = lint(path, isolated=True, rules=BUGBEAR_RULES).files
         return [(item.code, item.span.start.line, item.edits) for item in file.diagnostics]
 
+    def test_constant_attribute_names_require_resolved_builtins_and_exact_arguments(self):
+        self.assertEqual(self.findings(
+            "import builtins as basic\n"
+            "from builtins import setattr as put\n"
+            "value = getattr(obj, 'café')\n"
+            "put(obj, '__dict__', {})\n"
+            "basic.setattr(obj, 'value', 1)  # noqa: B010\n"
+            "getattr(obj, 'missing', fallback)\n"
+            "getattr(obj, name)\n"
+            "getattr(obj, 'class')\n"
+            "getattr(obj, 'K')\n"
+            "getattr(obj, '__private')\n"
+            "getattr(obj, 'dash-name')\n"
+            "put(obj, 'value', *values)\n"
+            "put(obj, name='value', value=2)\n"
+            "def wrapper(getattr, put):\n"
+            "    return getattr(obj, 'value'), put(obj, 'value', 1)\n"
+        ), [("B009", 3, ()), ("B010", 4, ())])
+
     def test_mutable_defaults_keep_their_defining_scope_and_noqa(self):
         self.assertEqual(self.findings(
             "from collections import deque as queue\n"
