@@ -1,5 +1,5 @@
 {
-  "evok_revision": "46a65ffcad898b012c62d385173b5e1b07718764",
+  "evok_revision": "eb08dbb22b6c1d5b5cc8e9c65d063fe6dbe7304f",
   "reference": "ruff 0.17.6",
   "settings_path": "pyproject.toml",
   "ci_command": "ruff check .",
