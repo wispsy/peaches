@@ -75,14 +75,17 @@ and argument unpacking alone.
 `peaches lint --rule I001` checks import ordering and blank-line separation
 in module-level import blocks in Python source and stubs. It distinguishes
 future, standard library, third-party, first-party, and relative imports.
-First-party classification looks for modules or regular packages, including
-stubs, under the configured Peaches source roots. Standard library names
-come from the interpreter running Peaches.
+First-party classification looks for modules, stubs, and package directories,
+including namespace packages, under the configured Peaches source roots.
+Standard library names come from the interpreter running Peaches.
 
-The rule leaves conditional and nested imports, wildcard imports, statements
-sharing a line, and blocks with comments outside its scope. A file containing
-an `isort: off` or `isort: skip_file` comment is also skipped. Use per-file
-ignores for files with intentional import order. The rule offers no fixes.
+The rule checks the body of top-level guards that resolve to
+`typing.TYPE_CHECKING`. Runtime guards and nested functions stay outside its
+scope. Standalone comments immediately above imports travel with those lines
+when checking group spacing. Inline comments, wildcard imports, and statements
+sharing a line act as boundaries. The rule recognizes `isort: off`, `on`,
+`skip`, `split`, and `skip_file`. Use these directives or per-file ignores for
+intentional import order. The rule offers no fixes.
 `scripts/qualify_ruff_core.py --import-sorting-evidence` records the bounded
 comparison with Ruff 0.17.6.
 

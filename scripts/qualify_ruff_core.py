@@ -285,6 +285,23 @@ _SORT_IMPORTS = {
         "if available:\n    import sys\n    import os\n",
         {"I001"},
     ),
+    "attached_comment_imports": (
+        "import sys\n# platform helpers\nimport os\n",
+        {"I001"},
+    ),
+    "import_sort_split": (
+        "import sys\n\n# isort: split\nimport os\n",
+        set(),
+    ),
+    "import_sort_toggle": (
+        "# isort: off\nimport sys\nimport os\n# isort: on\nimport sys\nimport os\n",
+        {"I001"},
+    ),
+    "type_checking_imports.pyi": (
+        "from typing import TYPE_CHECKING as CHECK\n\nif CHECK:\n    import sys\n    import os\n",
+        {"I001"},
+    ),
+    "namespace_import_groups": ("import external\n\nimport local_namespace.member\n", set()),
 }
 _SORT_IMPORTS_DIFFERENCES = {"commented_and_guarded_imports": {("I001", 1, 1), ("I001", 5, 5)}}
 
@@ -1126,6 +1143,8 @@ def main():
         elif args.import_sorting_evidence:
             codes, fixtures = ("I001",), _SORT_IMPORTS
             (root / "local_fixture.pyi").write_bytes(b"")
+            (root / "local_namespace").mkdir()
+            (root / "local_namespace/member.py").write_bytes(b"")
         elif async_checks:
             codes, fixtures = _ASYNC_CODES, _ASYNC
         elif args.statement_boundaries:
