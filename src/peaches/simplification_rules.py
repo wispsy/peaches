@@ -63,10 +63,6 @@ def _redundant_boolean_returns(context: RuleContext) -> Iterator[Finding]:
                     yield Finding(context.span(node), "Return the condition as a boolean instead of branching")
 
 
-def _is_negation(node: ast.AST) -> bool:
-    return isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not)
-
-
 def _truth_tests(node: ast.AST) -> Iterable[ast.expr]:
     if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
         yield node.test
@@ -79,8 +75,31 @@ def _truth_tests(node: ast.AST) -> Iterable[ast.expr]:
 def _double_negation(context: RuleContext) -> Iterator[Finding]:
     for node in ast.walk(context.tree):
         for test in _truth_tests(node):
-            if _is_negation(test) and _is_negation(test.operand):
-                yield Finding(context.span(test), "Double negation is redundant in a truth test")
+            match test:
+                case ast.UnaryOp(op=ast.Not(), operand=ast.UnaryOp(op=ast.Not())):
+                    yield Finding(context.span(test), "Double negation is redundant in a truth test")
+
+
+def _boolean_conditionals(context: RuleContext, truthy: bool) -> Iterator[ast.IfExp]:
+    for node in ast.walk(context.tree):
+        if (
+            isinstance(node, ast.IfExp)
+            and isinstance(node.body, ast.Constant)
+            and node.body.value is truthy
+            and isinstance(node.orelse, ast.Constant)
+            and node.orelse.value is (not truthy)
+        ):
+            yield node
+
+
+def _boolean_coercion(context: RuleContext) -> Iterator[Finding]:
+    for node in _boolean_conditionals(context, True):
+        yield Finding(context.span(node), "Conditional expression converts its test to a boolean")
+
+
+def _negated_conditional(context: RuleContext) -> Iterator[Finding]:
+    for node in _boolean_conditionals(context, False):
+        yield Finding(context.span(node), "Conditional expression can negate its test directly")
 
 
 SIMPLIFICATION_RULES = (
@@ -88,4 +107,6 @@ SIMPLIFICATION_RULES = (
     Rule("SIM102", _nested_conditions, requires={"tree"}),
     Rule("SIM103", _redundant_boolean_returns, requires={"tree"}),
     Rule("SIM208", _double_negation, requires={"tree"}),
+    Rule("SIM210", _boolean_coercion, requires={"tree"}),
+    Rule("SIM211", _negated_conditional, requires={"tree"}),
 )
