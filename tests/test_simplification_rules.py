@@ -36,6 +36,15 @@ class SimplificationRuleTests(unittest.TestCase):
             "ignored = True if check() else False  # noqa: SIM210\n"
         ), [("SIM210", 1, ()), ("SIM210", 5, ())])
 
+    def test_inverted_boolean_conditionals_in_stubs(self):
+        self.assertEqual(self.findings(
+            "flag = False if check() else True\n"
+            "number = False if check() else 1\n"
+            "same = False if check() else False\n"
+            "ignored = False if check() else True  # noqa: SIM211\n",
+            "sample.pyi",
+        ), [("SIM211", 1, ())])
+
     def test_isinstance_calls_require_adjacent_resolved_checks_of_the_same_name(self):
         self.assertEqual(self.findings(
             "import builtins as basic\n"

@@ -108,11 +108,18 @@ Select `SIM` in the lint configuration or request an individual code with
 | SIM101 | Adjacent resolved `isinstance` calls in an `or` expression that check the same name with name-based type arguments |
 | SIM102 | An `if` whose sole statement is another `if`, with no `else` or `elif` on either |
 | SIM103 | A single boolean literal return in an `if` and the opposite boolean literal in its `else` or immediately following in the same suite |
+| SIM208 | Double negation in a direct truth test, such as an `if` condition or a match guard |
+| SIM210 | `True if test else False`, which coerces the test to a boolean |
+| SIM211 | `False if test else True`, which negates the test |
 
 SIM101 skips calls, attributes, and other expressions as subjects or type
 arguments. It leaves nonadjacent checks alone to preserve their evaluation
 order. SIM103 distinguishes booleans from integers and does not combine
 branches with intervening statements.
+
+SIM208 leaves value-producing expressions such as `flag = not not value`
+alone because the negations produce a `bool`. SIM210 and SIM211 require
+literal `True` and `False`, including in stub files.
 
 ## Custom rules
 
