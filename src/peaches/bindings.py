@@ -73,6 +73,7 @@ class BindingIndex:
     references: tuple[Reference, ...] = ()
     annotation_names: frozenset[str] = frozenset()
     exported_names: frozenset[str] = frozenset()
+    annotation_references: tuple[Reference, ...] = ()
 
     @cached_property
     def read_names(self) -> frozenset[tuple[int, str]]:
@@ -94,11 +95,12 @@ class QualifiedNames:
 
     def __init__(
         self, index: BindingIndex, span: Callable[[LocatedNode], Span], *,
-        assume_static_namespace: bool = False,
+        assume_static_namespace: bool = False, include_annotations: bool = False,
     ):
         self.span = span
         self.bindings = {(item.scope, item.name): item.declarations for item in index.bindings}
-        self.references = {item.span: item for item in index.references if item.owner is not None}
+        references = (*index.references, *index.annotation_references) if include_annotations else index.references
+        self.references = {item.span: item for item in references if item.owner is not None}
         self.ambiguous = (
             any(item.kind == "wildcard_import" for item in index.declarations)
             or (
@@ -147,6 +149,7 @@ class _BindingVisitor(ast.NodeVisitor):
         self.scopes = [BindingScope(0, None, "module", "<module>", module_span)]
         self.sites: list[Declaration] = []
         self.reads: list[Reference] = []
+        self.annotation_reads: list[Reference] = []
         self.annotation_names: set[str] = set()
         self.exported_names: set[str] = set()
         self.in_control_flow = False
@@ -177,12 +180,17 @@ class _BindingVisitor(ast.NodeVisitor):
             )
         )
 
-    def _annotation(self, expression):
+    def _annotation(self, expression, *, lookup_scope=None, type_parameters=()):
         if expression is None:
             return
-        for item in ast.walk(expression):
+        nodes = tuple(ast.walk(expression))
+        scoped_expressions = (ast.Lambda, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp, ast.NamedExpr)
+        resolve = lookup_scope is not None and not any(isinstance(item, scoped_expressions) for item in nodes)
+        for item in nodes:
             if isinstance(item, ast.Name):
                 self.annotation_names.add(item.id)
+                if resolve and item.id not in self.type_parameters and item.id not in type_parameters and not self._mangles(item.id):
+                    self.annotation_reads.append(Reference(item.id, self.span(item), lookup_scope, lookup_scope))
             elif isinstance(item, ast.Constant) and isinstance(item.value, str):
                 self.annotation_names.update(re.findall(r"[^\W\d]\w*", item.value))
 
@@ -300,7 +308,7 @@ class _BindingVisitor(ast.NodeVisitor):
         ):
             if argument is not None:
                 self._declare(argument.arg, "parameter", argument)
-                self._annotation(argument.annotation)
+                self._annotation(argument.annotation, lookup_scope=self.scopes[self.scope].parent)
 
     def visit_FunctionDef(self, node):
         self._declare(
@@ -313,7 +321,7 @@ class _BindingVisitor(ast.NodeVisitor):
         for decorator in node.decorator_list:
             self.visit(decorator)
         self._defaults(node.args)
-        self._annotation(node.returns)
+        self._annotation(node.returns, lookup_scope=self.scope, type_parameters={item.name for item in node.type_params})
         self._nested(
             node, "function", node.name, (*node.type_params, node.args, *node.body)
         )
@@ -431,7 +439,7 @@ class _BindingVisitor(ast.NodeVisitor):
             self._collect_exports(node.target, node.value)
         else:
             self.visit(node.target)
-        self._annotation(node.annotation)
+        self._annotation(node.annotation, lookup_scope=self.scope)
         if node.value is not None:
             self.visit(node.value)
 
@@ -517,6 +525,10 @@ class _BindingVisitor(ast.NodeVisitor):
             replace(read, owner=self._reference_owner(read, directives, local))
             for read in sorted(self.reads, key=lambda item: item.span.start)
         )
+        annotation_references = tuple(
+            replace(read, owner=self._reference_owner(read, directives, local))
+            for read in sorted(self.annotation_reads, key=lambda item: item.span.start)
+        )
         return BindingIndex(
             tuple(self.scopes),
             tuple(declarations),
@@ -524,6 +536,7 @@ class _BindingVisitor(ast.NodeVisitor):
             references,
             frozenset(self.annotation_names),
             frozenset(self.exported_names),
+            annotation_references,
         )
 
     def _reference_owner(self, read, directives, local):
