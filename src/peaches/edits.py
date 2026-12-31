@@ -58,10 +58,13 @@ class EditPlan:
             temporary.unlink(missing_ok=True)
 
     def _check_current(self) -> int:
-        mode = self.path.lstat().st_mode
-        if not stat.S_ISREG(mode) or self.path.read_bytes() != self._original:
-            raise EditError(f"{self.path}: source changed since preview")
-        return mode
+        try:
+            mode = self.path.lstat().st_mode
+            if stat.S_ISREG(mode) and self.path.read_bytes() == self._original:
+                return mode
+        except FileNotFoundError as error:
+            raise EditError(f"{self.path}: source changed since preview") from error
+        raise EditError(f"{self.path}: source changed since preview")
 
 
 @dataclass(frozen=True)
