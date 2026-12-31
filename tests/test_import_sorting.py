@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from peaches import lint
 from peaches.import_sorting import I001
@@ -39,3 +41,26 @@ class ImportSortingTests(unittest.TestCase):
     def test_group_spacing_is_checked_independently_of_name_order(self):
         self.assertEqual(self.findings("import os\nimport third_party\n"), [("I001", 1, 2, ())])
         self.assertEqual(self.findings("import os\n\nimport sys\n"), [("I001", 1, 3, ())])
+
+    def test_configured_roots_classify_first_party_stubs_and_honor_file_overrides(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "pyproject.toml"
+            config.write_text(
+                '[tool.peaches]\nsource-roots = ["lib"]\n[tool.peaches.lint]\nselect = ["I001"]\n'
+                '[tool.peaches.lint.per-file-ignores]\n"lib/generated.pyi" = ["I001"]\n',
+                encoding="utf-8",
+            )
+            library = root / "lib"
+            library.mkdir()
+            (library / "local.pyi").write_text("", encoding="utf-8")
+            wrong = "import local\nimport external\n"
+            for name, source in (
+                ("generated.pyi", wrong), ("unsorted.py", wrong),
+                ("sorted.pyi", "import external\n\nimport local\n\nfrom . import sibling\n"),
+            ):
+                (library / name).write_text(source, encoding="utf-8")
+            report = lint(config=config)
+            self.assertEqual({
+                Path(file.path).name: [item.code for item in file.diagnostics] for file in report.files
+            }, {"generated.pyi": [], "local.pyi": [], "sorted.pyi": [], "unsorted.py": ["I001"]})
