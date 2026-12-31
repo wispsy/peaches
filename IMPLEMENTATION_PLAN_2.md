@@ -151,8 +151,10 @@ annotation because the annotation leaves the shared object intact. Run
 `scripts/qualify_ruff_core.py --bugbear-evidence` with Ruff 0.17.6 for measured
 locations and exits. PEACH-68 adds literal attribute calls (`B009`, `B010`) and
 late reads of explicit loop targets (`B023`). Their [rule scope](docs/rules.md#opt-in-bugbear-checks)
-covers resolved builtins and direct callback captures. Additional Bugbear codes
-remain in the Evok policy inventory for later selection.
+covers resolved builtins and direct callback captures. B013, B014 and B029
+check singleton, repeated, and empty exception tuples. The differential records
+the conservative treatment of dynamic exception types by B014. Additional
+Bugbear codes remain in the Evok policy inventory for later selection.
 
 `S110` and `S112` are opt-in diagnostics for broad exception handlers whose
 only statement is `pass` or `continue`. The checks recognize bare handlers,

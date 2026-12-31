@@ -33,6 +33,15 @@ class BugbearRuleTests(unittest.TestCase):
             "try: work()\nexcept (Error, *types, Error): recover()\n"
         ), [("B014", 2, ()), ("B014", 4, ())])
 
+    def test_empty_exception_tuples_do_not_include_dynamic_types_or_bare_handlers(self):
+        self.assertEqual(self.findings(
+            "try: work()\nexcept (): recover()\n"
+            "try: work()\nexcept* (): recover()\n"
+            "try: work()\nexcept: recover()\n"
+            "try: work()\nexcept errors: recover()\n"
+            "try: work()\nexcept (): recover()  # noqa: B029\n"
+        ), [("B029", 2, ()), ("B029", 4, ())])
+
     def test_constant_attribute_names_require_resolved_builtins_and_exact_arguments(self):
         self.assertEqual(self.findings(
             "import builtins as basic\n"

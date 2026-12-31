@@ -80,7 +80,10 @@ Select `B` in the lint configuration or request an individual code with
 | B006 | Mutable argument defaults, including supported collection constructors |
 | B009 | Resolved `getattr` with exactly two positional arguments and a constant attribute identifier |
 | B010 | Resolved `setattr` with exactly three positional arguments and a constant attribute identifier |
+| B013 | A one-element exception tuple with a regular, non-starred item |
+| B014 | Repeated names in an exception tuple made entirely of bare names |
 | B023 | A directly nested function or lambda reads a `for` or `async for` target from an enclosing scope |
+| B029 | An empty tuple in an `except` or `except*` handler |
 | B039 | Mutable defaults passed to a resolved `ContextVar` constructor |
 
 The attribute checks leave dynamic names, argument unpacking, private-name
@@ -90,6 +93,10 @@ locally bound argument or assignment. It checks direct reads inside callbacks
 defined in the loop body, including tuple and starred targets. It skips loop
 `else` suites, nested comprehension reads, deeper functions, and immediately
 invoked nongenerator lambdas. It does not infer when a named function is called.
+
+The exception-tuple rules check both `except` and `except*`. B014 leaves
+attribute lookups, calls, unpacking, and alias equivalence outside the check.
+The Ruff differential records the narrower treatment of dynamic exceptions.
 
 ## Opt-in simplification checks
 
