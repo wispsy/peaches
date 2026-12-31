@@ -1211,7 +1211,331 @@ def _eager_reduction(file, call, comprehension, name):
     )
 
 
+_LIST_MUTATORS = {"append", "clear", "extend", "insert", "pop", "remove", "reverse", "sort"}
+_COLLECTION_MUTATORS = _LIST_MUTATORS | {
+    "add", "difference_update", "discard", "intersection_update", "popitem", "setdefault",
+    "symmetric_difference_update", "update",
+}
+
+
+def _sequence_change(nodes, calls, matches, methods=_LIST_MUTATORS):
+    """Find explicit changes through the observed receiver, including local calls."""
+    for node in nodes:
+        if isinstance(node, ast.Call) and (invocation := calls.invocation(node)) is not None:
+            written = _sequence_writes(invocation[1], matches, methods)
+        else:
+            written = _sequence_writes((node,), matches, methods)
+        if written is not None:
+            return written
+    return None
+
+
+def _sequence_writes(nodes, matches, methods):
+    for node in nodes:
+        if (
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr in methods and matches(node.func.value)
+        ):
+            return node
+        if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) and matches(node.target):
+            return node.target
+        for target in _explicit_writes((node,)):
+            if isinstance(target, ast.Subscript) and matches(target.value):
+                return target
+    return None
+
+
+def _assess_materialization(context: AdvisoryContext) -> Iterator[Assessment]:
+    file = context._source
+    tree = file._session_tree
+    assert tree is not None
+    names = None
+    calls = _LocalCalls(context, tree)
+    for loop in ast.walk(tree):
+        if not isinstance(loop, ast.For) or not isinstance(loop.iter, ast.Call):
+            continue
+        call = loop.iter
+        if (
+            not isinstance(call.func, ast.Name) or call.func.id not in {"list", "tuple"}
+            or call.keywords or len(call.args) != 1 or isinstance(call.args[0], ast.Starred)
+        ):
+            continue
+        name = call.func.id
+        if names is None:
+            names = QualifiedNames(
+                context.bindings, file.span, assume_static_namespace=_namespace_lookups_only(tree),
+            )
+        if names.resolve(call.func) != f"builtins.{name}":
+            continue
+        source = call.args[0]
+        body = [item for statement in loop.body for item in _body_nodes(statement)]
+        details = []
+        if isinstance(source, ast.Name):
+            binding = calls.references.get(file.span(source))
+
+            if binding is not None:
+                def same_source(receiver):
+                    return (
+                        isinstance(receiver, ast.Name)
+                        and calls.references.get(file.span(receiver)) == binding
+                    )
+
+                change = _sequence_change(
+                    (node for node, _ in body), calls, same_source, _COLLECTION_MUTATORS,
+                )
+                if change is not None:
+                    details.append(Evidence(
+                        "source-change", "This operation can change state through the input binding.",
+                        file.span(change),
+                    ))
+        if (
+            isinstance(source, ast.Call) and isinstance(source.func, ast.Attribute)
+            and source.func.attr in {"items", "keys", "values"} and not (source.args or source.keywords)
+            and any(isinstance(node, ast.Call) for node, _ in body)
+        ):
+            details.append(Evidence(
+                "possible-view", f"The input comes from a {source.func.attr}() call that can supply a live view.",
+                file.span(source),
+            ))
+        early = next((
+            node for node, nested in body
+            if isinstance(node, (ast.Return, ast.Raise)) or isinstance(node, ast.Break) and not nested
+        ), None)
+        if early is not None:
+            details.append(Evidence(
+                "early-exit", "This site can end iteration before every input item is consumed.",
+                file.span(early),
+            ))
+        yield _iteration_materialization(file, loop, call, name, details)
+
+
+def _iteration_materialization(file, loop, call, name, details):
+    conditions = ("builtin", "snapshot", "order", "full-evaluation")
+    risk = Claim(
+        "Direct iteration can interleave input work, exceptions and loop effects. "
+        "An early exit can leave input items unevaluated, and changes to a live container can affect or interrupt traversal.",
+        Certainty.INFERRED, ("conversion", "loop"),
+    )
+    keep = any(item.id in {"source-change", "possible-view"} for item in details)
+    return Assessment(
+        "PCH207",
+        Observation(f"This loop iterates over an explicit {name} conversion.", file.span(call)),
+        evidence=(
+            Evidence("conversion", f"The iterable is passed to built-in {name} in a standard namespace.",
+                     file.span(call)),
+            Evidence("loop", "The loop consumes the result of the conversion directly.", file.span(loop)),
+            *details,
+        ),
+        assumptions=(
+            Assumption("builtin", f"{name} resolves to the standard built-in at runtime."),
+            Assumption("snapshot", "The loop can use a live input iterator without requiring a snapshot."),
+            Assumption("order", "Interleaving iteration with loop work preserves effects and exceptions."),
+            Assumption("full-evaluation", "Finishing input evaluation before the first loop iteration is optional."),
+            Assumption("snapshot-needed", "Iteration needs the original entries even if the underlying input changes."),
+        ),
+        consequences=(Claim(
+            f"With built-in {name}, conversion finishes before the loop body runs.",
+            Certainty.INFERRED, ("conversion", "loop"), ("builtin",),
+        ),),
+        alternatives=(
+            Alternative(
+                "direct", "Iterate over the input expression directly.",
+                advantages=(Claim(
+                    "If conversion creates a new collection, direct iteration can avoid its allocation and item references.",
+                    Certainty.INFERRED, ("conversion",),
+                ),),
+                disadvantages=(Claim(
+                    "The effect on runtime and peak memory depends on the workload.",
+                    Certainty.UNKNOWN,
+                ),),
+                preconditions=conditions,
+                risks=(risk,),
+            ),
+            Alternative(
+                "snapshot", "Keep the eager conversion.",
+                advantages=(Claim(
+                    "A shallow snapshot keeps the original item references in order if the input later changes membership.",
+                    Certainty.INFERRED, ("conversion", "loop"), ("builtin",),
+                ),),
+            ),
+        ),
+        recommendation=(
+            Recommendation("Keep the conversion if the loop can change the underlying input and requires its original entries.",
+                           "snapshot", ("snapshot-needed",))
+            if keep else Recommendation(
+                "Consider direct iteration when a snapshot and eager evaluation are unnecessary.",
+                "direct", conditions,
+            )
+        ),
+    )
+
+
+def _sequence_source(value, file, reaching, assignments):
+    """Follow uniquely reaching local copies to an explicit sequence expression."""
+    seen = set()
+    while isinstance(value, ast.Name):
+        fact = reaching.get(file.span(value))
+        if fact is None or fact.status != "bound" or len(fact.definitions) != 1:
+            return None
+        definition, = fact.definitions
+        if definition in seen:
+            return None
+        seen.add(definition)
+        value = assignments.get(definition)
+    return value if isinstance(value, (ast.List, ast.Tuple, ast.ListComp)) else None
+
+
+def _known_unhashable(value):
+    return (
+        isinstance(value, (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp))
+        or isinstance(value, ast.Tuple) and any(_known_unhashable(item) for item in value.elts)
+    )
+
+
+def _assess_membership(context: AdvisoryContext) -> Iterator[Assessment]:
+    file = context._source
+    tree = file._session_tree
+    assert tree is not None
+    nodes = tuple(ast.walk(tree))
+    calls = _LocalCalls(context, tree)
+    assignments = None
+    seen = set()
+    for loop in reversed(nodes):
+        if isinstance(loop, (ast.For, ast.AsyncFor)):
+            if isinstance(loop.iter, (ast.List, ast.Tuple)) and (
+                len(loop.iter.elts) < 2 and not any(isinstance(item, ast.Starred) for item in loop.iter.elts)
+            ):
+                continue
+            repeated = ()
+        elif isinstance(loop, ast.While):
+            if isinstance(loop.test, ast.Constant) and not loop.test.value:
+                continue
+            repeated = (loop.test,)
+        else:
+            continue
+        body = tuple(node for statement in (*repeated, *loop.body)
+                     for node, _ in _body_nodes(statement))
+        for compare in body:
+            if (
+                not isinstance(compare, ast.Compare) or compare in seen or len(compare.ops) != 1
+                or not isinstance(compare.ops[0], (ast.In, ast.NotIn))
+            ):
+                continue
+            receiver = compare.comparators[0]
+            change = None
+            if isinstance(receiver, ast.Name):
+                if assignments is None:
+                    assignments = {
+                        file.span(node.targets[0]): node.value for node in nodes
+                        if isinstance(node, ast.Assign) and len(node.targets) == 1
+                        and isinstance(node.targets[0], ast.Name)
+                    }
+                sequence = _sequence_source(receiver, file, calls.reaching, assignments)
+                if sequence is None or file.span(sequence).start >= file.span(loop).start:
+                    continue
+                if not isinstance(sequence, ast.Tuple):
+
+                    def same_sequence(value):
+                        return (
+                            isinstance(value, ast.Name)
+                            and _sequence_source(value, file, calls.reaching, assignments) is sequence
+                        )
+
+                    change = _sequence_change(body, calls, same_sequence)
+            elif (
+                isinstance(receiver, (ast.List, ast.Tuple)) and len(receiver.elts) >= 4
+                and all(isinstance(item, ast.Constant) for item in receiver.elts)
+            ):
+                sequence = receiver
+            else:
+                continue
+            if isinstance(sequence, (ast.List, ast.Tuple)) and len(sequence.elts) < 2:
+                if change is None and not any(isinstance(item, ast.Starred) for item in sequence.elts):
+                    continue
+            seen.add(compare)
+            yield _membership_scans(file, loop, compare, sequence, change)
+
+
+def _membership_scans(file, loop, compare, sequence, change):
+    conditions = ("keys", "semantics", "stable", "reuse")
+    items = sequence.elts if isinstance(sequence, (ast.List, ast.Tuple)) else ()
+    unhashable = next(
+        (item for item in (compare.left, *items) if _known_unhashable(item)), None,
+    )
+    details = []
+    if change is not None:
+        details.append(Evidence(
+            "sequence-change", "An operation can change the sequence during the loop.", file.span(change),
+        ))
+    if unhashable is not None:
+        details.append(Evidence(
+            "unhashable-value", "This expression produces an unhashable value if evaluated successfully.",
+            file.span(unhashable),
+        ))
+    return Assessment(
+        "PCH208",
+        Observation("The loop can repeat a membership check against a list or tuple.", file.span(compare)),
+        evidence=(
+            Evidence("sequence", "This expression supplies the membership sequence.", file.span(sequence)),
+            Evidence("probe", "The loop contains this membership test.", file.span(compare)),
+            Evidence("loop", "The membership test is in this loop condition or body.", file.span(loop)),
+            *details,
+        ),
+        assumptions=(
+            Assumption("keys", "Every element and probe is hashable and hashes stay consistent with equality."),
+            Assumption("semantics", "Hashing, comparison order and counts, duplicate handling and exceptions may change "
+                       "without affecting required behavior."),
+            Assumption("stable", "The index stays consistent with the current sequence contents."),
+            Assumption("reuse", "The index can be built once and reused across enough probes to justify construction."),
+            Assumption("sequence-needed", "Comparisons or changing or unhashable values need sequence membership."),
+        ),
+        consequences=(Claim(
+            "Sequence membership scans in order. With stable contents, a miss can inspect all n elements.",
+            Certainty.ESTABLISHED, ("sequence", "probe"),
+        ),),
+        alternatives=(
+            Alternative(
+                "index", "Build a set once for membership and keep the sequence for any ordered uses.",
+                advantages=(Claim(
+                    "With well-distributed hashes and bounded hash and equality costs, a reused set usually takes "
+                    "constant time per probe instead of scanning the sequence.",
+                    Certainty.INFERRED, ("sequence", "probe", "loop"), conditions,
+                ),),
+                disadvantages=(
+                    Claim(
+                        "Index construction processes the items up front and retains an entry per distinct key.",
+                        Certainty.INFERRED, ("sequence",), ("keys",),
+                    ),
+                    Claim("The runtime and memory trade-off on this workload is unmeasured.", Certainty.UNKNOWN),
+                ),
+                preconditions=conditions,
+                risks=(Claim(
+                    "A set can reject unhashable values, call different comparison methods, or become stale when its source changes.",
+                    Certainty.INFERRED, ("sequence", "probe"),
+                ),),
+            ),
+            Alternative(
+                "sequence", "Keep sequence membership.",
+                advantages=(Claim(
+                    "A sequence can test unhashable values and avoids building another collection.",
+                    Certainty.INFERRED, ("sequence", "probe"),
+                ),),
+            ),
+        ),
+        recommendation=(
+            Recommendation("Keep sequence membership when a set cannot represent the values or would go stale.",
+                           "sequence", ("sequence-needed",))
+            if details else Recommendation(
+                "Consider a reusable membership set if it preserves semantics and amortizes construction.",
+                "index", conditions,
+            )
+        ),
+    )
+
+
 BUILTIN_ADVISORIES = (
     Advisory("PCH201", _assess, requires=frozenset({"tree", "bindings", "binding_availability"})),
     Advisory("PCH206", _assess_reductions, requires=frozenset({"tree", "bindings"})),
+    Advisory("PCH207", _assess_materialization, requires=frozenset({"tree", "bindings", "binding_availability"})),
+    Advisory("PCH208", _assess_membership, requires=frozenset({"tree", "bindings", "binding_availability"})),
 )

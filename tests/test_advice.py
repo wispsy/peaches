@@ -1025,6 +1025,187 @@ async def asynchronous(xs):
         with self.assertRaisesRegex(RuntimeError, "generator raised StopIteration"):
             sum(produce(value) for value in values)
 
+    def test_pch207_explains_direct_iteration_and_snapshot_dependence(self):
+        source = """\
+def stream(items, sink):
+    for item in tuple(items):
+        sink(item)
+        break
+
+def snapshot(items):
+    def append_once():
+        items.append(2)
+    seen = []
+    for item in list(items):
+        seen.append(item)
+        if item == 1:
+            append_once()
+    return seen
+
+def mapping_snapshot(items):
+    for item in list(items):
+        items.setdefault(item + 1, None)
+
+def view_snapshot(items, remove):
+    for value in list(items.values()):
+        remove(items, value)
+
+def rebind(items):
+    for item in list(items):
+        items = [item]
+
+def shadowed(items, list):
+    for item in list(items):
+        pass
+
+def unknown(items):
+    for item in tuple(*items):
+        pass
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "iteration.py")
+            path.write_text(source, encoding="utf-8")
+            stream, snapshot, mapping, view, rebind = advise(path).files[0].assessments
+            eager = runpy.run_path(str(path))
+            path.write_text(
+                source.replace("in list(items)", "in items").replace("in tuple(items)", "in items"),
+                encoding="utf-8",
+            )
+            direct = runpy.run_path(str(path))
+        for assessment in (stream, snapshot, mapping, view, rebind):
+            self.assertEqual(assessment.code, "PCH207")
+            self.assertTrue(all(not alternative.edits for alternative in assessment.alternatives))
+        self.assertIn("early-exit", {site.id for site in stream.evidence})
+        self.assertEqual(stream.recommendation.alternative, "direct")
+        self.assertIn("source-change", {site.id for site in snapshot.evidence})
+        self.assertEqual(snapshot.recommendation.alternative, "snapshot")
+        self.assertEqual(mapping.recommendation.alternative, "snapshot")
+        self.assertIn("possible-view", {site.id for site in view.evidence})
+        self.assertEqual(view.recommendation.alternative, "snapshot")
+        self.assertEqual(rebind.recommendation.alternative, "direct")
+        items = {1: None}
+        eager["mapping_snapshot"](items)
+        self.assertEqual(items, {1: None, 2: None})
+        with self.assertRaisesRegex(RuntimeError, "dictionary changed size during iteration"):
+            direct["mapping_snapshot"]({1: None})
+        self.assertEqual(eager["snapshot"]([1]), [1])
+        self.assertEqual(direct["snapshot"]([1]), [1, 2])
+
+        def values():
+            yield "first"
+            raise ValueError("late")
+
+        observed = []
+        with self.assertRaisesRegex(ValueError, "late"):
+            eager["stream"](values(), observed.append)
+        self.assertEqual(observed, [])
+        direct["stream"](values(), observed.append)
+        self.assertEqual(observed, ["first"])
+
+    def test_pch208_tracks_stable_membership_aliases_and_keeps_mutating_lists(self):
+        source = """\
+def stable(probes):
+    members = [1, 2, 3]
+    alias = members
+    for probe in probes:
+        if probe not in alias:
+            yield probe
+
+def mutating(probes):
+    members = [0, 1]
+    alias = members
+    for probe in probes:
+        if probe in alias:
+            yield probe
+        members.append(probe)
+
+def unhashable(probes):
+    members = [[0], [1]]
+    for probe in probes:
+        if probe in members:
+            yield probe
+
+def inline(probes):
+    for probe in probes:
+        while probe in ("a", "b", "c", "d"):
+            yield probe
+            break
+
+def small_inline(probes):
+    for probe in probes:
+        if probe in ("a", "b", "c"):
+            yield probe
+
+def unknown(probes, collection):
+    for probe in probes:
+        if probe in collection:
+            yield probe
+
+def rebuilt(probes, build):
+    for probe in probes:
+        collection = [build(), build()]
+        if probe in collection:
+            yield probe
+
+def ambiguous(probes, replace):
+    collection = [1, 2]
+    if replace:
+        collection = [3, 4]
+    for probe in probes:
+        if probe in collection:
+            yield probe
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "membership.py")
+            path.write_text(source, encoding="utf-8")
+            stable, mutating, unhashable, inline = advise(path).files[0].assessments
+            sequence = runpy.run_path(str(path))
+            path.write_text(source.replace("alias = members", "alias = set(members)"), encoding="utf-8")
+            indexed = runpy.run_path(str(path))
+        for assessment in (stable, mutating, unhashable, inline):
+            self.assertEqual(assessment.code, "PCH208")
+            self.assertTrue(all(not alternative.edits for alternative in assessment.alternatives))
+        self.assertEqual(stable.recommendation.alternative, "index")
+        self.assertEqual(inline.recommendation.alternative, "index")
+        self.assertEqual(
+            stable.recommendation.when, stable.alternatives[0].preconditions,
+        )
+        self.assertIn("sequence-change", {site.id for site in mutating.evidence})
+        self.assertEqual(mutating.recommendation.alternative, "sequence")
+        self.assertIn("unhashable-value", {site.id for site in unhashable.evidence})
+        self.assertEqual(unhashable.recommendation.alternative, "sequence")
+        self.assertEqual(list(sequence["stable"]([0, 1, 4])), list(indexed["stable"]([0, 1, 4])))
+        self.assertEqual(list(sequence["mutating"]([2, 2])), [2])
+        self.assertEqual(list(indexed["mutating"]([2, 2])), [])
+        self.assertEqual(list(sequence["unhashable"]([[1], [2]])), [[1]])
+        with self.assertRaises(TypeError):
+            set([[0], [1]])
+
+    def test_pch208_distinguishes_sequence_comparisons_from_set_hashing(self):
+        events = []
+
+        class Key:
+            def __init__(self, name):
+                self.name = name
+
+            def __eq__(self, other):
+                events.append(("compare", self.name, other.name))
+                return self.name == other.name
+
+            def __hash__(self):
+                events.append(("hash", self.name))
+                return 1 if self.name == "first" else 2
+
+        keys = [Key("first"), Key("match")]
+        probe = Key("match")
+        self.assertIn(probe, keys)
+        self.assertEqual(events, [("compare", "first", "match"), ("compare", "match", "match")])
+        events.clear()
+        index = set(keys)
+        self.assertIn(probe, index)
+        self.assertEqual(events[:3], [("hash", "first"), ("hash", "match"), ("hash", "match")])
+        self.assertNotIn(("compare", "first", "match"), events)
+
     def test_registered_advisories_share_facts_and_receive_isolated_trees(self):
         indexes = []
 

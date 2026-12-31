@@ -218,3 +218,40 @@ produces items. A `StopIteration` escaping the generator body becomes a
 `RuntimeError`. The advisory offers conditional alternatives and leaves
 the source untouched. Measure runtime and overall peak memory on the
 actual workload.
+
+## Eager conversion before iteration
+
+`PCH207` reports a synchronous `for` loop that uses a direct built-in
+`list(iterable)` or `tuple(iterable)` conversion. For example,
+`for record in list(fetch_records()):` can avoid an intermediate collection
+by iterating over `fetch_records()` directly. A tuple conversion may already
+reuse its input when it is an exact tuple.
+
+Consider keeping the conversion when the loop needs a shallow snapshot or
+when input consumption must finish before the loop starts. An early exit
+can skip later effects or exceptions under direct iteration. The advisory
+highlights explicit changes through a named input, including supported local
+calls, and marks exit sites. When a loop calls other code while consuming
+a possible mapping view from `keys()`, `items()` or `values()`, the advice
+highlights when to keep the snapshot. Reassigning the input name alone leaves the
+original iterator in place. Copies also retain references to the original
+items, so changes within those objects can still be visible.
+
+## Repeated membership checks
+
+`PCH208` reports `in` and `not in` inside loop bodies or `while` conditions
+when it recognizes an inline sequence of at least four constants or a list
+or tuple uniquely bound before the loop. The inline threshold keeps small
+dispatch conditions quiet. The analysis follows simple local copies to the
+original sequence. A sequence can scan all n items per miss. With suitable
+keys and enough repeated probes, a set built once can reduce lookup work.
+Construction costs time and stores one entry per distinct key, and the
+existing sequence can still serve callers that need its order or duplicates.
+
+Keep sequence membership when keys or probes can be unhashable, when ordered
+comparisons or exceptions matter, or when an index could become stale. The
+advisory identifies explicit mutation sites and visible unhashable expressions
+when it has that evidence. A set relies on consistent hashing and equality
+and can change the order and number of comparisons. Small sequences or
+occasional probes may be cheaper to scan. Measure actual runtime and peak
+memory on the workload. Both advisories provide conditional alternatives for review.
