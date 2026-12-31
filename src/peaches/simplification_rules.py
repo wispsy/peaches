@@ -1,7 +1,7 @@
-"""Opt-in simplification diagnostics for selected control-flow shapes."""
+"""Opt-in simplification diagnostics for control flow and boolean expressions."""
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from .bindings import QualifiedNames
 from .rules import Finding, Rule, RuleContext
@@ -63,8 +63,29 @@ def _redundant_boolean_returns(context: RuleContext) -> Iterator[Finding]:
                     yield Finding(context.span(node), "Return the condition as a boolean instead of branching")
 
 
+def _is_negation(node: ast.AST) -> bool:
+    return isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not)
+
+
+def _truth_tests(node: ast.AST) -> Iterable[ast.expr]:
+    if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
+        yield node.test
+    elif isinstance(node, ast.comprehension):
+        yield from node.ifs
+    elif isinstance(node, ast.match_case) and node.guard is not None:
+        yield node.guard
+
+
+def _double_negation(context: RuleContext) -> Iterator[Finding]:
+    for node in ast.walk(context.tree):
+        for test in _truth_tests(node):
+            if _is_negation(test) and _is_negation(test.operand):
+                yield Finding(context.span(test), "Double negation is redundant in a truth test")
+
+
 SIMPLIFICATION_RULES = (
     Rule("SIM101", _repeated_isinstance, requires={"tree", "bindings"}),
     Rule("SIM102", _nested_conditions, requires={"tree"}),
     Rule("SIM103", _redundant_boolean_returns, requires={"tree"}),
+    Rule("SIM208", _double_negation, requires={"tree"}),
 )

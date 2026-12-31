@@ -14,6 +14,19 @@ class SimplificationRuleTests(unittest.TestCase):
             file, = lint(path, isolated=True, rules=SIMPLIFICATION_RULES).files
         return [(item.code, item.span.start.line, item.edits) for item in file.diagnostics]
 
+    def test_double_negation_reports_only_direct_truth_tests(self):
+        self.assertEqual(self.findings(
+            "if not not value: process()\n"
+            "while not (not next_item()): process()\n"
+            "assert not not ready\n"
+            "result = left if not not ready else right\n"
+            "items = [item for item in source if not not item]\n"
+            "match value:\n    case _ if not not ready: process()\n"
+            "flag = not not value\n"
+            "if not (not ready and waiting): process()\n"
+            "if not not ready: process()  # noqa: SIM208\n"
+        ), [("SIM208", line, ()) for line in (1, 2, 3, 4, 5, 7)])
+
     def test_isinstance_calls_require_adjacent_resolved_checks_of_the_same_name(self):
         self.assertEqual(self.findings(
             "import builtins as basic\n"
