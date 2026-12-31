@@ -92,13 +92,19 @@ class BindingIndex:
 class QualifiedNames:
     """Resolve unambiguous built-in and import spellings for lint rules."""
 
-    def __init__(self, index: BindingIndex, span: Callable[[LocatedNode], Span]):
+    def __init__(
+        self, index: BindingIndex, span: Callable[[LocatedNode], Span], *,
+        assume_static_namespace: bool = False,
+    ):
         self.span = span
         self.bindings = {(item.scope, item.name): item.declarations for item in index.bindings}
         self.references = {item.span: item for item in index.references if item.owner is not None}
         self.ambiguous = (
             any(item.kind == "wildcard_import" for item in index.declarations)
-            or any(item.name in {"exec", "eval", "globals", "locals", "vars"} for item in index.references)
+            or (
+                not assume_static_namespace
+                and any(item.name in {"exec", "eval", "globals", "locals", "vars"} for item in index.references)
+            )
         )
 
     def resolve(self, expression: ast.expr) -> str | None:

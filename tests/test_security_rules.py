@@ -3,9 +3,33 @@ import unittest
 from pathlib import Path
 
 from peaches import lint
+from peaches.security_rules import SECURITY_RULES
 
 
 class SecurityRuleTests(unittest.TestCase):
+    def test_exec_calls_resolve_static_names_and_respect_shadowing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "worker.py"
+            path.write_text(
+                "import builtins as basic\n"
+                "from builtins import exec as run_code\n"
+                "exec('pass')\n"
+                "basic.exec('pass')\n"
+                "run_code('pass')\n"
+                "reference = exec\n"
+                "worker.exec('pass')\n"
+                "def shadow(exec, basic, run_code):\n"
+                "    exec('pass')\n"
+                "    basic.exec('pass')\n"
+                "    run_code('pass')\n",
+                encoding="utf-8",
+            )
+            file, = lint(path, isolated=True, rules=SECURITY_RULES).files
+            self.assertEqual(
+                [(item.code, item.span.start.line, item.edits) for item in file.diagnostics],
+                [("S102", line, ()) for line in (3, 4, 5)],
+            )
+
     def test_broad_handlers_resolve_aliases_and_respect_file_policy(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
