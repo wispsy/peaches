@@ -26,7 +26,7 @@ from .assessment import (
     Observation,
     Recommendation,
 )
-from .bindings import BindingIndex
+from .bindings import BindingIndex, QualifiedNames
 from .diagnostics import Diagnostic
 from .discovery import select_sources
 from .flow import BindingAvailability
@@ -221,6 +221,7 @@ def _materialized_loops(
 ) -> Iterator[Assessment]:
     file = context._source
     bindings = None
+    parents = None
     for parent in ast.walk(tree):
         for _, body in ast.iter_fields(parent):
             if not isinstance(body, list):
@@ -235,15 +236,8 @@ def _materialized_loops(
                 ):
                     continue
                 target = assignment.targets[0]
-                loops = []
-                for following in body[position + 1 :]:
-                    if not (
-                        isinstance(following, ast.For) and isinstance(following.iter, ast.Name)
-                        and following.iter.id == target.id
-                    ):
-                        break
-                    loops.append(following)
-                if not loops:
+                following = body[position + 1 :]
+                if not following or not isinstance(following[0], (ast.Assign, ast.For)):
                     continue
                 if bindings is None:
                     index = context.bindings
@@ -257,21 +251,112 @@ def _materialized_loops(
                     reads_by_name = defaultdict(set)
                     for read in index.references:
                         reads_by_name[read.owner, read.name].add(read.span)
-                binding = bindings.get(file.span(target))
+                target_span = file.span(target)
+                binding = bindings.get(target_span)
                 if binding is None or index.scopes[binding.scope].kind != "function":
                     continue
-                traversals = {file.span(loop.iter) for loop in loops}
-                reads = reads_by_name[binding.scope, binding.name]
-                if not traversals <= reads:
+
+                definitions = {target_span}
+                names = {binding.name}
+                copies = []
+                loops = []
+                for statement in following:
+                    if (
+                        not loops
+                        and isinstance(statement, ast.Assign)
+                        and len(statement.targets) == 1
+                        and isinstance(statement.targets[0], ast.Name)
+                        and isinstance(statement.value, ast.Name)
+                        and _reaches_collection(file.span(statement.value), reaching, definitions)
+                    ):
+                        alias_span = file.span(statement.targets[0])
+                        alias = bindings.get(alias_span)
+                        if alias is None or alias.scope != binding.scope:
+                            break
+                        definitions.add(alias_span)
+                        names.add(alias.name)
+                        copies.append(statement)
+                    elif (
+                        isinstance(statement, ast.For)
+                        and isinstance(statement.iter, ast.Name)
+                        and _reaches_collection(file.span(statement.iter), reaching, definitions)
+                    ):
+                        loops.append(statement)
+                    else:
+                        break
+                if not loops:
                     continue
+
+                traversals = {file.span(loop.iter) for loop in loops}
+                copy_reads = {file.span(copy.value) for copy in copies}
+                reads = {span for name in names for span in reads_by_name[binding.scope, name]}
+                unresolved = {span for name in names for span in reads_by_name[None, name]}
                 other_reads = sorted(
-                    (reads - traversals) | reads_by_name[None, binding.name],
-                    key=lambda span: span.start,
+                    (reads - traversals - copy_reads) | unresolved, key=lambda span: span.start,
                 )
+                details = []
+                if copies:
+                    details.append(Evidence(
+                        "collection-alias", "This local assignment copies a reference to the same list.",
+                        file.span(copies[0]),
+                    ))
+                if other_reads:
+                    if parents is None:
+                        parents = {
+                            file.span(child): (child, owner)
+                            for owner in ast.walk(tree) for child in ast.iter_child_nodes(owner)
+                            if isinstance(child, ast.Attribute)
+                            or isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load)
+                        }
+                    details.extend(_collection_uses(file, parents, other_reads, reaching, definitions))
                 yield _eager_loop(
-                    file, loops[0], references, reaching,
-                    materialized=assignment.value, traversals=loops, other_reads=other_reads,
+                    file, loops[0], references, reaching, materialized=assignment.value,
+                    traversals=loops, other_reads=other_reads, collection_details=details,
                 )
+
+
+def _reaches_collection(span, reaching, definitions):
+    fact = reaching.get(span)
+    return (
+        fact is not None and fact.status == "bound" and len(fact.definitions) == 1
+        and fact.definitions[0] in definitions
+    )
+
+
+def _collection_uses(file, parents, reads, reaching, definitions):
+    """Record observed uses of a list at sites with a unique reaching copy."""
+    list_methods = {"append", "clear", "extend", "insert", "pop", "remove", "reverse", "sort"}
+    found = {}
+    for span in reads:
+        if not _reaches_collection(span, reaching, definitions) or span not in parents:
+            continue
+        value, owner = parents[span]
+        if (
+            isinstance(owner, ast.Subscript) and owner.value is value
+            and isinstance(owner.ctx, (ast.Store, ast.Del))
+        ):
+            found.setdefault("collection-write", Evidence(
+                "collection-write", "This statement can write or delete an item in the same list.",
+                file.span(owner),
+            ))
+        elif isinstance(owner, ast.Attribute) and owner.attr in list_methods:
+            # A method reference alone does not mutate the collection.
+            call = parents.get(file.span(owner))
+            if call is not None and isinstance(call[1], ast.Call) and call[1].func is owner:
+                found.setdefault("collection-write", Evidence(
+                    "collection-write", "This call can mutate the same list.", file.span(call[1]),
+                ))
+        elif isinstance(owner, (ast.Return, ast.Yield)):
+            found.setdefault("collection-escape", Evidence(
+                "collection-escape", "This site can expose the same list to the caller.",
+                file.span(owner),
+            ))
+        elif isinstance(owner, ast.keyword) or isinstance(owner, ast.Call) and value in owner.args:
+            found.setdefault("collection-escape", Evidence(
+                "collection-escape", "A call receives the same list and may retain or mutate it.",
+                span,
+            ))
+    return found.values()
 
 
 def _lambda_defaults(node: ast.Lambda) -> Iterator[ast.expr]:
@@ -605,11 +690,12 @@ def _eager_loop(
     materialized: ast.ListComp | None = None,
     traversals: Sequence[ast.For] = (),
     other_reads: Sequence[Span] = (),
+    collection_details: Sequence[Evidence] = (),
 ) -> Assessment:
     comprehension = loop.iter if materialized is None else materialized
     assert isinstance(comprehension, ast.ListComp)
     span = file.span(comprehension)
-    details = list(_loop_evidence(file, loop, comprehension, references, reaching))
+    details = [*_loop_evidence(file, loop, comprehension, references, reaching), *collection_details]
     conditions = ("order", "early-exit", "retention")
     assumptions = []
     generator_risks = []
@@ -664,7 +750,7 @@ def _eager_loop(
         ))
         if len(traversals) > 1:
             details.append(Evidence(
-                "repeated-traversal", "Another loop reads the same materialized binding.",
+                "repeated-traversal", "Another loop reads the same materialized list.",
                 file.span(traversals[1].iter),
             ))
             generator_risks.append(Claim(
@@ -673,7 +759,7 @@ def _eager_loop(
             ))
         if other_reads:
             details.append(Evidence(
-                "other-use", "The binding is read outside these traversals. Check for retention or escape.",
+                "other-use", "The list or one of its aliases is read outside these traversals. Check how that use depends on the list.",
                 other_reads[0],
             ))
     recommendation = Recommendation(
@@ -792,6 +878,145 @@ def _eager_loop(
     )
 
 
+def _assess_reductions(context: AdvisoryContext) -> Iterator[Assessment]:
+    file = context._source
+    tree = file._session_tree
+    assert tree is not None
+    reducers = {"sum", "min", "max", "any", "all"}
+    names = None
+    for call in ast.walk(tree):
+        if (
+            not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
+            or call.func.id not in reducers or not call.args
+            or not isinstance(call.args[0], ast.ListComp) or not _synchronous(call.args[0])
+        ):
+            continue
+        name = call.func.id
+        keywords = {argument.arg for argument in call.keywords}
+        allowed = {"start"} if name == "sum" else {"key", "default"} if name in {"min", "max"} else set()
+        if (
+            len(keywords) != len(call.keywords) or not keywords <= allowed
+            or (len(call.args) != 1 and not (
+                name == "sum" and len(call.args) == 2 and not keywords
+                and not isinstance(call.args[1], ast.Starred)
+            ))
+        ):
+            continue
+        if names is None:
+            names = QualifiedNames(
+                context.bindings, file.span, assume_static_namespace=_namespace_lookups_only(tree),
+            )
+        if names.resolve(call.func) == f"builtins.{name}":
+            yield _eager_reduction(file, call, call.args[0], name)
+
+
+def _namespace_lookups_only(tree):
+    """Allow a direct read through globals() while refusing namespace access in other forms."""
+    lookups = {
+        node.value.func
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)
+        and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+        and node.value.func.id == "globals" and not (node.value.args or node.value.keywords)
+    }
+    return all(
+        node in lookups
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        and node.id in {"eval", "exec", "globals", "locals", "vars"}
+    )
+
+
+def _eager_reduction(file, call, comprehension, name):
+    span = file.span(comprehension)
+    conditions = ("builtin", "order", "exceptions")
+    assumptions = [
+        Assumption("builtin", f"{name} resolves to the standard built-in at runtime."),
+        Assumption(
+            "order",
+            "Interleaving item production with reduction, including user-defined operations, preserves required behavior.",
+        ),
+        Assumption("exceptions", "The change preserves required exception types, timing and side effects."),
+    ]
+    risks = [
+        Claim(
+            "With a generator, later items can be produced after earlier reduction operations.",
+            Certainty.INFERRED, ("list", "reducer"),
+        ),
+        Claim(
+            "If StopIteration escapes item production inside the generator it becomes RuntimeError.",
+            Certainty.ESTABLISHED, ("list",),
+        ),
+    ]
+    if call.keywords or len(call.args) > 1:
+        risks.append(Claim(
+            "Later arguments are evaluated before the generator produces items. The list form produces the items first.",
+            Certainty.ESTABLISHED, ("list", "reducer"),
+        ))
+    if name in {"any", "all"}:
+        conditions += ("short-circuit",)
+        assumptions.append(Assumption(
+            "short-circuit", "Skipping later producer calls after the result is known is acceptable.",
+        ))
+        risks.append(Claim(
+            f"{name} can stop on an item and leave later effects or errors unobserved.",
+            Certainty.INFERRED, ("list", "reducer"),
+        ))
+    elif name in {"min", "max"}:
+        risks.append(Claim(
+            "Comparisons and any key callbacks can run before later items are produced.",
+            Certainty.INFERRED, ("list", "reducer"),
+        ))
+    else:
+        risks.append(Claim(
+            "Addition can call user-defined code or raise before later items are produced.",
+            Certainty.INFERRED, ("list", "reducer"),
+        ))
+    return Assessment(
+        "PCH206",
+        Observation(f"{name} receives an eagerly built list comprehension.", span),
+        evidence=(
+            Evidence("list", "The comprehension stores each produced item in an intermediate list.", span),
+            Evidence("reducer", f"This name is lexically unshadowed and refers to built-in {name} in a standard namespace.",
+                     file.span(call.func)),
+        ),
+        assumptions=(*assumptions, Assumption(
+            "eager-required", "Item production must finish before reduction starts.",
+        )),
+        consequences=(Claim(
+            "Producing n items stores n references in the intermediate list before the call starts.",
+            Certainty.ESTABLISHED, ("list", "reducer"),
+        ),),
+        alternatives=(
+            Alternative(
+                "generator", "Pass a generator expression to the reducer.",
+                advantages=(Claim(
+                    "A generator can avoid the intermediate list storage.",
+                    Certainty.INFERRED, ("list",),
+                ),),
+                disadvantages=(Claim(
+                    "Runtime and overall peak memory depend on the workload and require measurement.",
+                    Certainty.UNKNOWN,
+                ),),
+                preconditions=conditions,
+                risks=tuple(risks),
+            ),
+            Alternative(
+                "eager", "Keep the list comprehension.",
+                advantages=(Claim(
+                    "If list construction succeeds, all items are ready before the reduction starts.",
+                    Certainty.ESTABLISHED, ("list", "reducer"),
+                ),),
+            ),
+        ),
+        recommendation=Recommendation(
+            "Consider a generator if the change preserves required behavior. Keep eager evaluation when production must finish first.",
+            "generator", conditions,
+        ),
+    )
+
+
 BUILTIN_ADVISORIES = (
     Advisory("PCH201", _assess, requires=frozenset({"tree", "bindings", "binding_availability"})),
+    Advisory("PCH206", _assess_reductions, requires=frozenset({"tree", "bindings"})),
 )

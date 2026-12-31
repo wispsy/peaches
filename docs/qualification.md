@@ -480,3 +480,23 @@ configuration:
 uv run --no-project --with-requirements docs/requirements.txt \
   sphinx-build -W --keep-going -b html docs /tmp/peaches-docs
 ```
+
+## Qualification for collection advice
+
+Run the affected tests locally before submitting a task. For example,
+`python scripts/qualify_impact.py task src/peaches/advice.py` runs advice,
+reporting and verification tests alongside the syntax and assessment
+invariants. Pass each changed path for working-tree checks.
+
+The private batch checks the integrated tree on Ubuntu, macOS and Windows
+using `scripts/qualify_impact.py batch --base <reviewed-base>`. The
+receipt records the paths, selected groups, discovered IDs, actual
+results and worker elapsed time. An empty diff, an unmapped path or a
+change to shared analysis, bindings, execution or coverage runs the full
+suite. The map starts with advice and its direct dependents.
+
+At checkpoints, build the wheel and sdist and run `scripts/qualify.py`
+against both installed artifacts. Use the receipt durations to compare
+selection with full runs on each platform. Coverage history may inform
+future mappings. Qualification relies on explicit dependencies and a
+full-suite fallback.

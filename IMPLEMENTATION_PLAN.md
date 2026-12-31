@@ -249,3 +249,28 @@ reports to distinguish findings, advisories, and verified properties.
 - Check project discovery on the supported operating systems, including overlapping roots, symlinks, ordering, and file exclusions. Pin report examples so JSON coordinates and exit behavior stay predictable.
 - Use a representative Wispsy repository as the architectural linting pilot. Start with explained, advisory findings and promote a policy to required CI after its false positives have been reviewed.
 - Run repeatable adoption measurements with each milestone. Treat performance goals as provisional until equivalent workloads, rules, and hardware establish a comparison. Qualify changed-file and persistent-session performance independently.
+
+## Reasoned collection and iteration optimization
+
+The next milestone extends `peaches advise` with evidence about when
+materializing a collection pays off. [PEACH-37](https://github.com/wispsy/peaches/issues/62)
+owns the semantic facts. The Peaches project tracks acceptance and
+dependencies under the milestone.
+
+1. [PEACH-81](https://github.com/wispsy/peaches/issues/295) defines task,
+   private batch and installed-artifact qualification.
+2. [PEACH-82](https://github.com/wispsy/peaches/issues/296) extends PCH201
+   with local alias, mutation and retention evidence.
+3. [PEACH-83](https://github.com/wispsy/peaches/issues/297) covers reducer
+   calls, with CPython checks for results, order, short-circuiting and errors.
+4. [PEACH-84](https://github.com/wispsy/peaches/issues/298) extends facts
+   for bounded local calls and closures. [PEACH-85](https://github.com/wispsy/peaches/issues/299)
+   uses the facts to assess redundant materialization and membership.
+5. [PEACH-86](https://github.com/wispsy/peaches/issues/300) connects the
+   advice to conditional previews under #205, with independent behavior
+   checks and representative runtime and peak-memory measurements.
+
+Use real source examples to qualify the explanations, including a reused
+collection in Evok and a character-count reduction in PrettyNB. The
+formatter, broad Ruff expansion and full branch or process-tree coverage
+remain separate work.
