@@ -34,9 +34,44 @@ _BINDINGS = {
     "suppressed_replacement": ("import json\nimport json  # noqa: F811\nprint(json)\n", set()),
     "dynamic_namespace": ("import os\nprint(globals())\n", {"F401"}),
     "unused_import": ("import json\n", {"F401"}),
+    "guarded_import_used": (
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pathlib import Path\n"
+        "def load(path: 'Path'): ...\n",
+        set(),
+    ),
+    "guarded_import_unused": (
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pathlib import Path\n",
+        {"F401"},
+    ),
+    "stub_reexport_and_unused_import.pyi": (
+        "from pathlib import Path as Path\nfrom uuid import UUID\n__all__ = ['Path']\n",
+        {"F401"},
+    ),
+    "stub_replacement.pyi": (
+        "from pathlib import Path\nfrom pathlib import Path as Path\n__all__ = ['Path']\n",
+        {"F811"},
+    ),
     "defined_names": ("from sample import present\nprint(present)\n", set()),
     "undefined_name": ("print(missing)\n", {"F821"}),
     "undefined_export": ("__all__ = ['missing']\n", {"F822"}),
+    "literal_exports": ("exported = 1\n__all__ = ['exported', 'missing']\n", {"F822"}),
+    "quoted_forward_annotation": (
+        "from __future__ import annotations\n"
+        "def create() -> 'Later': ...\nclass Later: ...\n",
+        set(),
+    ),
+    "late_module_and_missing_read": (
+        "def read():\n    return later, absent\nlater = 1\n",
+        {"F821"},
+    ),
+    "annotation_then_local_read": (
+        "value = 1\ndef read():\n    value: int\n    print(value)\n    value = 2\n",
+        {"F821"},
+    ),
+    "annotation_then_local_assignment": (
+        "value = 1\ndef read():\n    value: int\n    value = 2\n    return value\n",
+        set(),
+    ),
     "defined_export": ("name = 1\n__all__ = ['name']\n", set()),
     "local_read_before_binding": (
         "name = 1\ndef sample():\n    print(name)\n    name = 2\n    return name\n", {"F823"},
@@ -48,7 +83,12 @@ _BINDINGS = {
 }
 # Dynamic namespace inspection could use any import. Peaches deliberately
 # declines to diagnose an unused import in this case.
-_BINDING_DIFFERENCES = {"dynamic_namespace": {("F401", 1, 8)}}
+_BINDING_DIFFERENCES = {
+    "dynamic_namespace": {("F401", 1, 8)},
+    "guarded_import_unused": {("F401", 3, 25)},
+    "stub_replacement.pyi": {("F811", 2, 29)},
+    "annotation_then_local_read": {("F821", 4, 11)},
+}
 
 _BUGBEAR_CODES = ("B006", "B009", "B010", "B013", "B014", "B023", "B029", "B039")
 _BUGBEAR = {
