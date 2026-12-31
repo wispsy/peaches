@@ -253,6 +253,7 @@ def _plan(
     allow_unsafe: bool,
     require_idempotence: bool,
     inline: IgnoreDirectives | None = None,
+    source_roots: tuple[Path, ...] = (),
 ) -> EditPlan:
     if any(edit.safety not in ("safe", "unsafe") for edit in edits):
         raise EditError(f"{file.path}: unknown edit safety")
@@ -276,7 +277,7 @@ def _plan(
     candidate, revised = _candidate_source(file, updated, encoding, feature_version)
     if len(safe_edits) == len(edits):
         _require_unchanged_ast(file, revised)
-    after = tuple(evaluate_file(revised, rules))
+    after = tuple(evaluate_file(revised, rules, source_roots=source_roots))
     if _findings(after) - _findings(before, changes):
         raise EditError(f"{file.path}: proposed edits introduce new findings")
     if inline is not None:
@@ -353,7 +354,7 @@ def preview_fixes(
         _valid_source(file)
         ordered = policy.rules_for(file.path)
         inline = inline_ignores(file)
-        before = tuple(evaluate_file(file, ordered))
+        before = tuple(evaluate_file(file, ordered, source_roots=policy.source_roots))
         edits = _edits(tuple(visible_findings(before, inline)), allow_unsafe)
         if edits:
             plan = _plan(
@@ -367,6 +368,7 @@ def preview_fixes(
                 allow_unsafe=allow_unsafe,
                 require_idempotence=True,
                 inline=inline,
+                source_roots=policy.source_roots,
             )
             if plan.diff:
                 plans.append(plan)
