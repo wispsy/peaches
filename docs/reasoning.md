@@ -81,16 +81,28 @@ Fresh list literals at these sites can carry items, including when nested
 inside tuples. The same applies to values of fresh dictionaries with
 distinct constant keys. Mutable containers assigned to names require
 separate mutation analysis.
-A lambda default can capture an item when the lambda is created. Evidence
-for a lambda passed to a call or returned follows the literal expression.
-Defaults on an existing callable can be replaced. PCH201 also points to a
-late-bound read in a lambda or nested function, including a callable created
-inside another closure, when it resolves to the loop target or a local binding
-that can hold a copy of the item. The read can see
-a later value assigned to the same cell. A nested comprehension can bind
-the same spelling independently. A single comprehension clause over
-an unstarred tuple literal gives a static upper bound on the number of items
-produced.
+A default argument can capture an item when a callable is created. A
+closure body can read the same cell after the loop assigns a later value.
+PCH201 identifies the call and source of each fact for a direct zero-argument
+call inside the loop or in the statement immediately after it. It follows
+inline lambdas and uniquely resolved local definitions or lambda assignments.
+For a direct return or yield that can expose a closure, it also identifies the
+escape site.
+
+When a supported call in the loop can write or delete through a lexical
+binding used by item production, the advisory points to the call, the write,
+and the producer read. Subsequent production can observe the changed state
+under lazy evaluation. Decorated, asynchronous, generator and ambiguous
+callees stay opaque. Indirect references to a named callable, including
+exposures and attribute access, prevent invocation analysis. Calls with
+explicit arguments remain outside this analysis. An explicit write is evidence
+of a possible effect. Other calls, operators and runtime behavior can still
+matter.
+
+The advisory also points to deferred reads in nested closures that resolve to
+the loop target or a local copy. A nested comprehension can bind the same
+spelling independently. A single comprehension clause over an unstarred
+tuple literal gives a static upper bound on the number of items produced.
 
 ```python
 from peaches import advise

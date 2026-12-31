@@ -596,6 +596,148 @@ def global_lookup(items):
         self.assertIs(shadow_factory(replacement)(), replacement)
         self.assertIsNone(namespace["global_lookup"]([first]).__closure__)
 
+    def test_pch201_tracks_default_and_cell_reads_at_direct_invocations(self):
+        source = """\
+def read_in_loop(items, replacement):
+    for item in [value for value in items]:
+        def captured(value=item):
+            return value
+        read_cell = lambda: item
+        item = replacement
+        return captured(), read_cell(), (lambda *, value=item: value)()
+
+def read_after_loop(items):
+    def read():
+        return item
+    for item in [value for value in items]:
+        pass
+    return read()
+
+def escaped(items):
+    for item in [value for value in items]:
+        def read():
+            return item
+        return read
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "invocations.py")
+            path.write_text(source, encoding="utf-8")
+            inside, after, escape = advise(path).files[0].assessments
+            functions = runpy.run_path(str(path))
+
+        sites = {detail.id: detail.span.start.line for detail in inside.evidence}
+        self.assertEqual(sites["local-default-source"], 3)
+        self.assertEqual(sites["local-default-call"], 7)
+        self.assertEqual(sites["local-cell-source"], 5)
+        self.assertEqual(sites["local-cell-call"], 7)
+        sites = {detail.id: detail.span.start.line for detail in after.evidence}
+        self.assertEqual(sites["local-cell-source"], 11)
+        self.assertEqual(sites["local-cell-call"], 14)
+        sites = {detail.id: detail.span.start.line for detail in escape.evidence}
+        self.assertEqual(sites["local-closure-escape"], 20)
+        self.assertNotIn("local-cell-call", sites)
+
+        first, last, replacement = object(), object(), object()
+        self.assertEqual(
+            functions["read_in_loop"]([first], replacement), (first, replacement, replacement),
+        )
+        self.assertIs(functions["read_after_loop"]([first, last]), last)
+        with self.assertRaises(NameError):
+            functions["read_after_loop"]([])
+        self.assertIs(functions["escaped"]([first])(), first)
+
+    def test_pch201_explains_a_local_writer_and_leaves_opaque_calls_open(self):
+        source = """\
+def local(cell):
+    def update():
+        cell[0] += 1
+    seen = []
+    for item in [cell[0] for _ in (0, 1, 2)]:
+        seen.append(item)
+        update()
+    return seen
+
+def opaque(cell, update):
+    for item in [cell[0] for _ in (0, 1, 2)]:
+        update()
+
+def rebound(cell, replacement, flag):
+    def update():
+        cell[0] += 1
+    if flag:
+        update = replacement
+    for item in [cell[0] for _ in (0, 1, 2)]:
+        update()
+
+def replaced_from_closure(cell, replacement):
+    def update():
+        cell[0] += 1
+    def rebind():
+        nonlocal update
+        update = replacement
+    rebind()
+    for item in [cell[0] for _ in (0, 1, 2)]:
+        update()
+
+def decorated(cell, decorate):
+    @decorate
+    def update():
+        cell[0] += 1
+    for item in [cell[0] for _ in (0, 1, 2)]:
+        update()
+
+def async_or_lazy(cell):
+    async def asynchronous():
+        cell[0] += 1
+    def lazy():
+        cell[0] += 1
+        yield 0
+    for item in [cell[0] for _ in (0, 1, 2)]:
+        asynchronous()
+        lazy()
+
+def generator_default(cell):
+    def update():
+        def nested(value=(yield 0)):
+            return value
+        cell[0] += 1
+    for item in [cell[0] for _ in (0, 1, 2)]:
+        update()
+
+def exposed(cell, expose):
+    def update():
+        cell[0] += 1
+    expose(update)
+    for item in [cell[0] for _ in (0, 1, 2)]:
+        update()
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "writers.py")
+            path.write_text(source, encoding="utf-8")
+            local, *controls = advise(path).files[0].assessments
+            eager = runpy.run_path(str(path))["local"]
+            lazy_path = Path(temporary, "generator.py")
+            lazy_path.write_text(source.replace(
+                "[cell[0] for _ in (0, 1, 2)]", "(cell[0] for _ in (0, 1, 2))",
+            ), encoding="utf-8")
+            lazy = runpy.run_path(str(lazy_path))["local"]
+
+        evidence = {item.id: item.span.start.line for item in local.evidence}
+        self.assertEqual(evidence["local-call-write"], 3)
+        self.assertEqual(evidence["local-call-producer"], 5)
+        self.assertEqual(evidence["local-call-site"], 7)
+        self.assertTrue(any(
+            claim.evidence == ("local-call-producer", "local-call-site", "local-call-write")
+            for claim in local.alternatives[0].risks
+        ))
+        for control in controls:
+            identifiers = {item.id for item in control.evidence}
+            self.assertIn("consumer-call", identifiers)
+            self.assertNotIn("local-call-write", identifiers)
+
+        self.assertEqual(eager([0]), [0, 0, 0])
+        self.assertEqual(lazy([0]), [0, 1, 2])
+
     def test_pch201_effect_order_and_exception_timing_against_cpython(self):
         eager_source = """\
 def execute(input_values, produce, consume):
