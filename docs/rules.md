@@ -70,6 +70,23 @@ to exclude the Python 3.11 `asyncio` timeout APIs. ASYNC115 and ASYNC116
 analyze a single positional delay or `delay=` and leave dynamic values
 and argument unpacking alone.
 
+## Opt-in security checks
+
+Select `S` in lint configuration or request an individual code with
+`peaches lint --rule S102`. The checks emit diagnostics without edits.
+
+| Rule | Scope |
+| --- | --- |
+| S102 | Calls to the built-in `exec`, including statically resolved imports and aliases |
+| S110 | Broad exception handlers containing only `pass` |
+| S112 | Broad exception handlers containing only `continue` |
+
+S102 uses lexical bindings. A shadowed name, a reference that does not call
+`exec`, a conditional alias, and a wildcard-import namespace stay outside its
+scope. The check does not infer where executed source comes from. The
+`--security-evidence` qualification records locations and exit status alongside
+Ruff 0.17.6 for all three rules.
+
 ## Opt-in Bugbear checks
 
 Select `B` in the lint configuration or request an individual code with
