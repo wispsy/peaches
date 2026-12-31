@@ -22,6 +22,7 @@ Peaches requires Python 3.12 or newer.
 
 ```sh
 python -m pip install peaches
+peaches --help
 ```
 
 ### Homebrew
@@ -37,7 +38,7 @@ On macOS and Linux, install with Python 3.12 or newer. The installer links
 `peaches` under `~/.local/bin`. Set `PYTHON` to select another interpreter.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/wispsy/peaches/v0.18.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/wispsy/peaches/v0.20.0/install.sh | sh
 ```
 
 ## Quickstart
@@ -47,8 +48,9 @@ printf 'print("hello")\n' > hello.py
 peaches check hello.py
 ```
 
-For development, install a local environment using [Evok](https://github.com/wispsy/evok) or `uv sync`.
-Build the declared distribution with `uvx --from "evok==0.8.0" ev build --backend declared`.
+For development, use [Evok](https://github.com/wispsy/evok) 0.19.0 or
+`uv sync --locked`. Build the declared wheel and source distribution with
+`ev build --backend declared` or `uv build --no-sources`.
 
     peaches check src tests
     peaches inspect src --json
@@ -66,7 +68,8 @@ Build the declared distribution with `uvx --from "evok==0.8.0" ev build --backen
         print(file.path, file.diagnostics, file.imports)
 
 Peaches reads and compiles syntax for static verification without executing
-target code. It uses the first-party parse-py3 library. For static report commands,
+target code. It uses parse-py3 for Python and parse-toml for project metadata. Metadata
+checks reuse Evok's packaging primitives. For static report commands,
 exit 1 indicates an error diagnostic and exit 2 indicates an invocation
 failure. JSON uses UTF-8 byte coordinates. `check` and `inspect` default to
 schema 1, while `lint` and `arch` default to schema 2.
@@ -93,7 +96,7 @@ ev build
 See the [development workflow](docs/qualification.md#develop-with-evok) for
 bootstrapping Evok or developing independently with uv.
 
-See the [implementation plan](IMPLEMENTATION_PLAN.md) and [Peaches GitHub Project](https://github.com/orgs/wispsy/projects/33) for the roadmap.
+See the [documentation](docs/index.md), [implementation plans](IMPLEMENTATION_PLAN.md), and [Peaches GitHub Project](https://github.com/orgs/wispsy/projects/33) for the roadmap.
 
 ## Source selection and target Python
 
@@ -158,8 +161,11 @@ Undecodable files have a decoding diagnostic and empty source facts. Files
 with syntax or compile errors have no AST or scope; compile-only failures
 retain the tokens from parsing.
 
-For rule selection, severity, suppressions, and fixes, see
-[Python rules](docs/rules.md).
+Select Core v2 explicitly with `peaches lint --profile wispsy-core-v2`.
+Additional opt-in rules cover async correctness, Bugbear, security,
+simplification, import sorting, and typing modernization. See
+[Python rules](docs/rules.md) for rule selection, severity, suppressions, and
+edit previews.
 
 Use [the project import graph](docs/architecture.md) to trace static imports,
 including unresolved and ambiguous dependencies across source roots.

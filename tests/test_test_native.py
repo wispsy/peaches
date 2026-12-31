@@ -17,6 +17,25 @@ class NativeTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(dedent(source), encoding="utf-8")
 
+    def test_monkeypatch_delenv_restores_an_empty_value_and_missing_state(self):
+        self.write("test_env.py", """
+            import os
+            from peaches.testing import raises
+
+            def test_remove(monkeypatch):
+                key = '_PEACHES_DELENV_FIXTURE'
+                monkeypatch.setenv(key, '')
+                with monkeypatch.context() as scoped:
+                    scoped.delenv(key)
+                    assert key not in os.environ
+                    scoped.delenv(key, raising=False)
+                    with raises(KeyError):
+                        scoped.delenv(key)
+                assert os.environ[key] == ''
+        """)
+        report = run_tests(self.directory, backend="native")
+        self.assertTrue(report.passed, report.to_dict())
+
     def test_collects_expanded_cases_and_selects_exact_parameter_id(self):
         self.write(
             "test_sample.py",

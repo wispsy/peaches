@@ -107,6 +107,16 @@ class _MonkeyPatch:
         )
         self._stack.callback(self._restore_env, name, previous)
 
+    def delenv(self, name: str, *, raising: bool = True) -> None:
+        """Remove a variable and restore its prior value at scope exit."""
+        try:
+            previous = os.environ.pop(name)
+        except KeyError:
+            if raising:
+                raise
+        else:
+            self._stack.callback(self._restore_env, name, previous)
+
     @staticmethod
     def _restore_env(name: str, previous: str | None):
         if previous is None:

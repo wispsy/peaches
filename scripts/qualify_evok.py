@@ -54,6 +54,9 @@ def test_subprocess_failure():
 
 def test_remaining_case():
     Path(__file__).with_name("remaining-case").write_text("released", encoding="utf-8")
+
+def test_conditional_skip():
+    pytest.skip("intentional qualification skip")
 """
 
 _CONTROL_MARKERS = ("cleaned", "setup-dependency-cleaned", "teardown-reached", "remaining-case")
@@ -104,6 +107,13 @@ def _convert(path: Path) -> None:
                 "pytest.raises": b"pt.raises",
                 "pytest.mark.parametrize": b"pt.parametrize",
             }.get(qualifier)
+        elif (
+            isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+            and ast.unparse(node.value.func) == "pytest.skip"
+            and len(node.value.args) == 1 and not node.value.keywords
+        ):
+            node = node.value.func
+            replacement = b"raise __import__('unittest').SkipTest"
         if replacement is not None:
             start = offsets[node.lineno - 1] + node.col_offset
             end = offsets[node.end_lineno - 1] + node.end_col_offset

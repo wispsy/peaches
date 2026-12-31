@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.20.0
+
+- Use Evok 0.19.0 packaging primitives for project versions, requirements,
+  markers, and distribution names. Project lint keeps parse-toml source
+  locations and local SPDX validation.
+- Add the selected async cancellation, discarded coroutine, blocking call,
+  and literal sleep diagnostics. Expand opt-in Bugbear checks for literal
+  attributes, callback captures, and exception tuples.
+- Add boolean simplification, dynamic execution diagnostics, import block
+  ordering, and selected version-aware typing and stub rules. These checks
+  are available for explicit selection.
+- Validate suppression anchors in explicit edits and reject stale plans
+  when their input has been deleted. Qualify edit previews against exact
+  bytes and independent compiler and tokenizer checks.
+- Compare both coverage workers and explicit child collection with
+  coverage.py. Refresh installation and development instructions and add
+  a Sphinx documentation site configuration.
+
 ## 0.19.0
 
 - Add the opt-in `wispsy-core-v2` lint profile with 23 selected rules and
