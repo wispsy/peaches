@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tokenize
 from pathlib import Path
 
 from peaches.async_rules import ASYNC_RULES
@@ -81,8 +82,7 @@ def setting(settings, name):
     return match[1]
 
 
-def audit(root, ruff):
-    root = root.resolve()
+def reference_policy(root, ruff):
     version = run([ruff, "--version"], root).strip()
     if version != RUFF_VERSION:
         raise ValueError(f"Expected {RUFF_VERSION}, got {version}")
@@ -95,6 +95,55 @@ def audit(root, ruff):
     enabled = set(re.findall(r"\(([A-Z]+\d+)\),?$", rule_rows, re.MULTILINE))
     if not enabled:
         raise ValueError("Empty Ruff rule inventory")
+    reference_files = {
+        relative(root, path) for path in run([*command, "--show-files", "."], root).splitlines()
+    }
+    return command, settings, enabled, reference_files
+
+
+def write_snapshot(root, ruff):
+    root = root.resolve()
+    if run(["git", "status", "--porcelain", "--untracked-files=all"], root):
+        raise ValueError("An Evok snapshot requires a clean checkout")
+    command, settings, enabled, files = reference_policy(root, ruff)
+    list_settings = (
+        "file_resolver.exclude", "file_resolver.extend_exclude", "file_resolver.include", "file_resolver.extend_include",
+    )
+    resolved = {}
+    for key in list_settings:
+        match = re.search(rf"^{re.escape(key)} = \[(.*?)\]", settings, re.MULTILINE | re.DOTALL)
+        if match is None:
+            raise ValueError(f"Missing Ruff setting {key}")
+        resolved[key] = re.findall(r'"([^"\n]*)"', match[1])
+    for key in (
+        "file_resolver.force_exclude", "file_resolver.respect_gitignore", "linter.per_file_ignores",
+        "linter.per_file_target_version", "linter.line_length",
+    ):
+        resolved[key] = json.loads(setting(settings, key))
+    key = "linter.unresolved_target_version"
+    resolved[key] = setting(settings, key)
+    findings = json.loads(run([*command, "--output-format", "json", "."], root, (0, 1)))
+    suppressions = []
+    for path in sorted(files):
+        if Path(path).suffix in PYTHON_SUFFIXES:
+            with tokenize.open(root / path) as stream:
+                suppressions.extend(
+                    {"path": path, "line": token.start[0], "comment": token.string}
+                    for token in tokenize.generate_tokens(stream.readline)
+                    if token.type == tokenize.COMMENT and re.search(r"\bnoqa\b", token.string, re.IGNORECASE)
+                )
+    return {
+        "evok_revision": run(["git", "rev-parse", "HEAD"], root).strip(),
+        "reference": RUFF_VERSION, "settings_path": "pyproject.toml", "ci_command": "ruff check .",
+        "settings": resolved, "enabled_rules": sorted(enabled), "discovered_files": sorted(files),
+        "findings": [{**item, "filename": relative(root, item["filename"])} for item in findings],
+        "source_suppressions": suppressions,
+    }
+
+
+def audit(root, ruff):
+    root = root.resolve()
+    command, settings, enabled, reference_files = reference_policy(root, ruff)
     target = setting(settings, "linter.unresolved_target_version")
     if not re.fullmatch(r"3\.\d+", target):
         raise ValueError(f"Unsupported Ruff target version {target}")
@@ -102,9 +151,6 @@ def audit(root, ruff):
         "per_file_ignores", "per_file_target_version",
     )):
         raise ValueError("The Evok comparison requires a single effective rule set")
-    reference_files = {
-        relative(root, path) for path in run([*command, "--show-files", "."], root).splitlines()
-    }
     inventory = coverage(enabled, reference_files)
     overlap = set(inventory["active_implemented_rules"]) | (
         enabled & PYTHON_PARTIAL_MAPPINGS.keys()
@@ -150,7 +196,7 @@ def audit(root, ruff):
     return {
         "revision": run(["git", "rev-parse", "HEAD"], root).strip(),
         "tree_clean": not run(["git", "status", "--porcelain", "--untracked-files=all"], root),
-        "reference": version,
+        "reference": RUFF_VERSION,
         "target_version": target,
         "enabled_rules": sorted(enabled),
         "compared_rules": sorted(overlap),
@@ -373,9 +419,14 @@ def main():
     options.add_argument("--metadata", action="store_true", help="Compare static project metadata")
     options.add_argument("--controls", action="store_true", help="Use a disposable comparison fixture")
     options.add_argument("--inventory", type=Path, help="Classify a recorded Ruff policy without executing Ruff")
+    options.add_argument("--snapshot", type=Path, help="Record Ruff policy for a clean Evok checkout")
     args = parser.parse_args()
-    if sum((args.evok is not None, args.controls, args.metadata, args.inventory is not None, args.project_inputs is not None)) != 1:
-        parser.error("Select an Evok checkout, --project-inputs, --controls, --metadata or --inventory")
+    if sum((args.evok is not None, args.controls, args.metadata, args.inventory is not None,
+            args.project_inputs is not None, args.snapshot is not None)) != 1:
+        parser.error("Select an Evok checkout or exactly one comparison mode")
+    if args.snapshot is not None:
+        print(json.dumps(write_snapshot(args.snapshot, args.ruff), indent=2))
+        return 0
     if args.project_inputs is not None:
         print(json.dumps(project_inputs(args.project_inputs), indent=2))
         return 0

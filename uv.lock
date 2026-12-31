@@ -8,14 +8,14 @@ resolution-markers = [
 
 [[package]]
 name = "evok"
-version = "0.18.1"
+version = "0.19.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "evok-build" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f9/3a/43f167c8ce13399af0e1493e98219540f79a0d356b9dfe6b26472fb1c9a7/evok-0.18.1.tar.gz", hash = "sha256:48705c868c52f218a17ae885bf049d3cffb62ed40bc6952a008a0fd8e87dcb40", size = 228541, upload-time = "2026-12-29T09:39:11.833Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/24/86/2e43a4beacecac504bcde01303eb34f8ad2d1d9ba67ff3f49c969c3c3905/evok-0.19.0.tar.gz", hash = "sha256:ebdd28e246ccb21527eaf7c7701ad4de09f6a0c3d8939bcd11f6c0188d173ec3", size = 240237, upload-time = "2026-12-31T11:55:25.804Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b1/45/58f036a6bc11004f7abcd380e9d38808a6f314689ccf10fb92c6f552fa4f/evok-0.18.1-py3-none-any.whl", hash = "sha256:12f5d52fa07db348b58c5f10685f72bea945990bab3ac7bf7564117f842b2e05", size = 150212, upload-time = "2026-12-29T09:39:10.727Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/e7/379b8c46a35712f73ea7dacf7a57a14af67b47a473e2891ca53889c11ec4/evok-0.19.0-py3-none-any.whl", hash = "sha256:d7f2ab500fb2544b7087b0cba7e3a205c60e07450b53be622d3903c790e38088", size = 156912, upload-time = "2026-12-31T11:55:24.011Z" },
 ]
 
 [[package]]
@@ -57,7 +57,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "evok", specifier = ">=0.18.1,<0.19" },
+    { name = "evok", specifier = ">=0.19.0,<0.20" },
     { name = "parse-py3", specifier = ">=0.1.0,<0.2" },
     { name = "parse-toml", specifier = ">=0.1.2,<0.2" },
 ]
