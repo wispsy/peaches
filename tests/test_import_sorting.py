@@ -42,6 +42,17 @@ class ImportSortingTests(unittest.TestCase):
         self.assertEqual(self.findings("import os\nimport third_party\n"), [("I001", 1, 2, ())])
         self.assertEqual(self.findings("import os\n\nimport sys\n"), [("I001", 1, 3, ())])
 
+    def test_comment_attachment_and_directive_boundaries(self):
+        self.assertEqual(self.findings(
+            "import sys\n# platform helpers\nimport os\n"
+            "# isort: split\nimport os\nimport sys\n"
+            "# isort: off\nimport sys\nimport os\n"
+            "# ruff: isort: on\nimport sys\nimport os\n"
+            "import sys  # isort: skip\nimport os\n"
+        ), [("I001", 1, 3, ()), ("I001", 11, 12, ())])
+        self.assertEqual(self.findings("import sys\nimport os\n# isort: skip_file\n"), [])
+        self.assertEqual(self.findings("import os\n\n# third party\nimport external\n"), [])
+
     def test_configured_roots_classify_first_party_stubs_and_honor_file_overrides(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
