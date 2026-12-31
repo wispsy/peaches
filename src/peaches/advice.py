@@ -26,7 +26,7 @@ from .assessment import (
     Observation,
     Recommendation,
 )
-from .bindings import BindingIndex
+from .bindings import BindingIndex, QualifiedNames
 from .diagnostics import Diagnostic
 from .discovery import select_sources
 from .flow import BindingAvailability
@@ -878,6 +878,126 @@ def _eager_loop(
     )
 
 
+def _assess_reductions(context: AdvisoryContext) -> Iterator[Assessment]:
+    file = context._source
+    tree = file._session_tree
+    assert tree is not None
+    reducers = {"sum", "min", "max", "any", "all"}
+    names = None
+    for call in ast.walk(tree):
+        if (
+            not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
+            or call.func.id not in reducers or not call.args
+            or not isinstance(call.args[0], ast.ListComp) or not _synchronous(call.args[0])
+        ):
+            continue
+        name = call.func.id
+        keywords = {argument.arg for argument in call.keywords}
+        allowed = {"start"} if name == "sum" else {"key", "default"} if name in {"min", "max"} else set()
+        if (
+            len(keywords) != len(call.keywords) or not keywords <= allowed
+            or (len(call.args) != 1 and not (
+                name == "sum" and len(call.args) == 2 and not keywords
+                and not isinstance(call.args[1], ast.Starred)
+            ))
+        ):
+            continue
+        if names is None:
+            names = QualifiedNames(context.bindings, file.span)
+        if names.resolve(call.func) == f"builtins.{name}":
+            yield _eager_reduction(file, call, call.args[0], name)
+
+
+def _eager_reduction(file, call, comprehension, name):
+    span = file.span(comprehension)
+    conditions = ("builtin", "order", "exceptions")
+    assumptions = [
+        Assumption("builtin", f"{name} resolves to the standard built-in at runtime."),
+        Assumption(
+            "order",
+            "Interleaving item production with reduction, including user-defined operations, preserves required behavior.",
+        ),
+        Assumption("exceptions", "The change preserves required exception types, timing and side effects."),
+    ]
+    risks = [
+        Claim(
+            "With a generator, later items can be produced after earlier reduction operations.",
+            Certainty.INFERRED, ("list", "reducer"),
+        ),
+        Claim(
+            "If StopIteration escapes item production inside the generator it becomes RuntimeError.",
+            Certainty.ESTABLISHED, ("list",),
+        ),
+    ]
+    if call.keywords or len(call.args) > 1:
+        risks.append(Claim(
+            "Later arguments are evaluated before the generator produces items. The list form produces the items first.",
+            Certainty.ESTABLISHED, ("list", "reducer"),
+        ))
+    if name in {"any", "all"}:
+        conditions += ("short-circuit",)
+        assumptions.append(Assumption(
+            "short-circuit", "Skipping later producer calls after the result is known is acceptable.",
+        ))
+        risks.append(Claim(
+            f"{name} can stop on an item and leave later effects or errors unobserved.",
+            Certainty.INFERRED, ("list", "reducer"),
+        ))
+    elif name in {"min", "max"}:
+        risks.append(Claim(
+            "Comparisons and any key callbacks can run before later items are produced.",
+            Certainty.INFERRED, ("list", "reducer"),
+        ))
+    else:
+        risks.append(Claim(
+            "Addition can call user-defined code or raise before later items are produced.",
+            Certainty.INFERRED, ("list", "reducer"),
+        ))
+    return Assessment(
+        "PCH206",
+        Observation(f"{name} receives an eagerly built list comprehension.", span),
+        evidence=(
+            Evidence("list", "The comprehension stores each produced item in an intermediate list.", span),
+            Evidence("reducer", f"This name is lexically unshadowed and refers to built-in {name} in a standard namespace.",
+                     file.span(call.func)),
+        ),
+        assumptions=(*assumptions, Assumption(
+            "eager-required", "Item production must finish before reduction starts.",
+        )),
+        consequences=(Claim(
+            "Producing n items stores n references in the intermediate list before the call starts.",
+            Certainty.ESTABLISHED, ("list", "reducer"),
+        ),),
+        alternatives=(
+            Alternative(
+                "generator", "Pass a generator expression to the reducer.",
+                advantages=(Claim(
+                    "A generator can avoid the intermediate list storage.",
+                    Certainty.INFERRED, ("list",),
+                ),),
+                disadvantages=(Claim(
+                    "Runtime and overall peak memory depend on the workload and require measurement.",
+                    Certainty.UNKNOWN,
+                ),),
+                preconditions=conditions,
+                risks=tuple(risks),
+            ),
+            Alternative(
+                "eager", "Keep the list comprehension.",
+                advantages=(Claim(
+                    "If list construction succeeds, all items are ready before the reduction starts.",
+                    Certainty.ESTABLISHED, ("list", "reducer"),
+                ),),
+            ),
+        ),
+        recommendation=Recommendation(
+            "Consider a generator if the change preserves required behavior. Keep eager evaluation when production must finish first.",
+            "generator", conditions,
+        ),
+    )
+
+
 BUILTIN_ADVISORIES = (
     Advisory("PCH201", _assess, requires=frozenset({"tree", "bindings", "binding_availability"})),
+    Advisory("PCH206", _assess_reductions, requires=frozenset({"tree", "bindings"})),
 )

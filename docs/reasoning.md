@@ -186,3 +186,21 @@ report = advise("src", advisories=[*BUILTIN_ADVISORIES, assertions])
 `tokens`, `imports`, `scope`, and `bindings`). Each public `tree` access
 returns an isolated snapshot. Immutable facts such as bindings can be
 shared by evaluators in the same run.
+
+## Eager list construction before a reduction
+
+`PCH206` reports a synchronous list comprehension passed directly to a
+lexically unshadowed `sum`, `min`, `max`, `any` or `all` with a supported
+argument shape. For example, `sum([len(line) for line in lines])` builds
+a list holding one reference per produced length. A generator can avoid
+that storage. Review whether calls, iteration, comparisons or errors
+make eager evaluation necessary.
+
+With `any` or `all`, the generator can skip later production after the
+result is known. With `min`, `max` and `sum`, comparisons, key functions
+and addition can run between steps of item production. A later call
+argument such as `start` or `key` can also evaluate before the generator
+produces items. A `StopIteration` escaping the generator body becomes a
+`RuntimeError`. The advisory offers conditional alternatives and leaves
+the source untouched. Measure runtime and overall peak memory on the
+actual workload.

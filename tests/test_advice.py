@@ -786,6 +786,86 @@ def method_reference(source):
         self.assertIn("other-use", evidence)
         self.assertNotIn("collection-write", evidence)
 
+    def test_pch206_reports_supported_builtins_and_skips_shadowed_calls(self):
+        source = """\
+def builtin(xs):
+    return (
+        sum([v for v in xs], start=10),
+        min([v for v in xs], default=0),
+        max([v for v in xs], key=str),
+        any([v for v in xs]),
+        all([v for v in xs]),
+    )
+
+def shadowed(xs, sum):
+    sum([v for v in xs])
+    min([v for v in xs], 10)
+    max([v for v in xs], **options)
+    any([v for v in xs], unexpected=True)
+    all([v for v in xs], 1)
+
+async def asynchronous(xs):
+    return any([v async for v in xs])
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "reducers.py")
+            path.write_text(source, encoding="utf-8")
+            findings = advise(path).files[0].assessments
+        self.assertEqual(len(findings), 5)
+        for name, finding in zip(("sum", "min", "max", "any", "all"), findings, strict=True):
+            with self.subTest(reducer=name):
+                self.assertEqual(finding.code, "PCH206")
+                self.assertIn(name, finding.observation.statement)
+                self.assertEqual(finding.consequences[0].certainty, Certainty.ESTABLISHED)
+                generator = finding.alternatives[0]
+                self.assertEqual(finding.recommendation.when, generator.preconditions)
+                self.assertEqual("short-circuit" in generator.preconditions, name in {"any", "all"})
+                self.assertFalse(generator.edits)
+
+    def test_pch206_cpython_controls_for_order_and_exceptions(self):
+        events = []
+
+        def produce(value):
+            events.append(("produce", value))
+            if value == 3:
+                raise StopIteration("producer exhausted")
+            return value
+
+        def key(value):
+            events.append(("key", value))
+            return value
+
+        values = (1, 2)
+        eager = max([produce(value) for value in values], key=key)
+        self.assertEqual(events, [("produce", 1), ("produce", 2), ("key", 1), ("key", 2)])
+        events.clear()
+        lazy = max((produce(value) for value in values), key=key)
+        self.assertEqual(eager, lazy)
+        self.assertEqual(events, [("produce", 1), ("key", 1), ("produce", 2), ("key", 2)])
+        events.clear()
+
+        def start():
+            events.append(("start", 10))
+            return 10
+
+        eager = sum([produce(value) for value in values], start())
+        self.assertEqual(events, [("produce", 1), ("produce", 2), ("start", 10)])
+        events.clear()
+        lazy = sum((produce(value) for value in values), start())
+        self.assertEqual(eager, lazy)
+        self.assertEqual(events, [("start", 10), ("produce", 1), ("produce", 2)])
+        events.clear()
+
+        values = (1, 3)
+        with self.assertRaisesRegex(StopIteration, "producer exhausted"):
+            any([produce(value) for value in values])
+        self.assertEqual(events, [("produce", 1), ("produce", 3)])
+        events.clear()
+        self.assertTrue(any(produce(value) for value in values))
+        self.assertEqual(events, [("produce", 1)])
+        with self.assertRaisesRegex(RuntimeError, "generator raised StopIteration"):
+            sum(produce(value) for value in values)
+
     def test_registered_advisories_share_facts_and_receive_isolated_trees(self):
         indexes = []
 
