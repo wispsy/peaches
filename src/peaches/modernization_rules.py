@@ -17,4 +17,14 @@ def _utc_alias(context: RuleContext) -> Iterator[Finding]:
             yield Finding(context.span(node), "Use datetime.UTC for the UTC timezone singleton")
 
 
+def _typing_text(context: RuleContext) -> Iterator[Finding]:
+    names = QualifiedNames(context.bindings, context.span, include_annotations=True)
+    for node in ast.walk(context.tree):
+        if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load):
+            qualified = names.resolve(node)
+            if qualified in {"typing.Text", "typing_extensions.Text"}:
+                yield Finding(context.span(node), f"{qualified} is a deprecated alias for str")
+
+
 UP017 = Rule("UP017", _utc_alias, category="style", requires={"tree", "bindings"})
+UP019 = Rule("UP019", _typing_text, category="style", requires={"tree", "bindings"})
