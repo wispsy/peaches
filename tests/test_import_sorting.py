@@ -53,6 +53,19 @@ class ImportSortingTests(unittest.TestCase):
         self.assertEqual(self.findings("import sys\nimport os\n# isort: skip_file\n"), [])
         self.assertEqual(self.findings("import os\n\n# third party\nimport external\n"), [])
 
+    def test_only_resolved_type_checking_guards_expand_the_scope(self):
+        self.assertEqual(self.findings(
+            "from typing import TYPE_CHECKING as CHECK\n"
+            "if CHECK:\n    import sys\n    import os\n"
+            "else:\n    import sys\n    import os\n"
+            "if runtime:\n    import sys\n    import os\n"
+            "def inner():\n    if CHECK:\n        import sys\n        import os\n"
+        ), [("I001", 3, 4, ())])
+        self.assertEqual(self.findings(
+            "from typing import TYPE_CHECKING\nTYPE_CHECKING = runtime\n"
+            "if TYPE_CHECKING:\n    import sys\n    import os\n"
+        ), [])
+
     def test_configured_roots_classify_first_party_stubs_and_honor_file_overrides(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -65,13 +78,15 @@ class ImportSortingTests(unittest.TestCase):
             library = root / "lib"
             library.mkdir()
             (library / "local.pyi").write_text("", encoding="utf-8")
+            (library / "namespace").mkdir()
+            (library / "namespace/member.py").write_text("", encoding="utf-8")
             wrong = "import local\nimport external\n"
             for name, source in (
                 ("generated.pyi", wrong), ("unsorted.py", wrong),
-                ("sorted.pyi", "import external\n\nimport local\n\nfrom . import sibling\n"),
+                ("sorted.pyi", "import external\n\nimport local\nimport namespace.member\n\nfrom . import sibling\n"),
             ):
                 (library / name).write_text(source, encoding="utf-8")
             report = lint(config=config)
             self.assertEqual({
                 Path(file.path).name: [item.code for item in file.diagnostics] for file in report.files
-            }, {"generated.pyi": [], "local.pyi": [], "sorted.pyi": [], "unsorted.py": ["I001"]})
+            }, {"generated.pyi": [], "local.pyi": [], "member.py": [], "sorted.pyi": [], "unsorted.py": ["I001"]})

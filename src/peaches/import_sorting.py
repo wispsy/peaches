@@ -9,6 +9,7 @@ from itertools import groupby, pairwise
 
 from parse_py3 import Span
 
+from .bindings import QualifiedNames
 from .rules import Finding, Rule, RuleContext
 
 _DIRECTIVE = re.compile(r"#\s*(?:ruff:\s*)?isort:\s*(off|on|skip_file|skip|split)\b")
@@ -72,7 +73,7 @@ def _whole_line(context: RuleContext, node: ast.Import | ast.ImportFrom) -> bool
     return not tail.strip()
 
 
-def _import_blocks(context, suite, lines_with_comments, directives):
+def _protected_lines(context, directives):
     protected = set()
     disabled = False
     for line in range(1, len(context.lines) + 1):
@@ -83,7 +84,10 @@ def _import_blocks(context, suite, lines_with_comments, directives):
             disabled = False
         if disabled or directive == "skip":
             protected.add(line)
+    return protected
 
+
+def _import_blocks(context, suite, lines_with_comments, directives, protected):
     for imports, run in groupby(suite, lambda node: isinstance(node, (ast.Import, ast.ImportFrom))):
         if not imports:
             continue
@@ -117,19 +121,26 @@ def _import_order(context: RuleContext) -> Iterator[Finding]:
     directives = {line: match[1] for line, text in comments.items() if (match := _DIRECTIVE.match(text))}
     if "skip_file" in directives.values():
         return
+    protected = _protected_lines(context, directives)
 
     @cache
     def first_party(module: str) -> bool:
         return any(
-            (root / relative).is_file()
+            (root / module).is_dir() or (root / f"{module}.py").is_file()
+            or (root / f"{module}.pyi").is_file()
             for root in context.source_roots
-            for relative in (f"{module}.py", f"{module}.pyi", f"{module}/__init__.py", f"{module}/__init__.pyi")
         )
 
-    for block, starts in _import_blocks(context, context.tree.body, comments, directives):
-        if not _ordered(block, [_section(node, first_party) for node in block], starts):
-            span = Span(context.span(block[0]).start, context.span(block[-1]).end)
-            yield Finding(span, "Import block is out of order or has inconsistent group spacing")
+    tree = context.tree
+    suites = [tree.body]
+    if guards := [node for node in tree.body if isinstance(node, ast.If)]:
+        names = QualifiedNames(context.bindings, context.span)
+        suites.extend(node.body for node in guards if names.resolve(node.test) == "typing.TYPE_CHECKING")
+    for suite in suites:
+        for block, starts in _import_blocks(context, suite, comments, directives, protected):
+            if not _ordered(block, [_section(node, first_party) for node in block], starts):
+                span = Span(context.span(block[0]).start, context.span(block[-1]).end)
+                yield Finding(span, "Import block is out of order or has inconsistent group spacing")
 
 
-I001 = Rule("I001", _import_order, category="style", requires={"tree", "tokens"})
+I001 = Rule("I001", _import_order, category="style", requires={"tree", "tokens", "bindings"})
