@@ -16,6 +16,20 @@ def span(start, end):
 
 
 class EditTests(unittest.TestCase):
+    def test_explicit_edits_validate_existing_suppression_anchors(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.py"
+            source = "pass  # noqa: F401\n"
+            path.write_text(source, encoding="utf-8")
+            detach = SourceEdit(span(6, 6), "\n", "", "safe")
+            with self.assertRaisesRegex(EditError, "edits change lint suppressions"):
+                plan_edits(path, [detach])
+            self.assertEqual(path.read_text(encoding="utf-8"), source)
+
+            prepend = SourceEdit(span(0, 0), "# heading\n", "", "safe")
+            plan_edits(path, [prepend]).apply()
+            self.assertEqual(path.read_text(encoding="utf-8"), "# heading\n" + source)
+
     def test_rule_fix_cannot_add_an_inline_suppression(self):
         def rule(context):
             point = context.position(1, 5)
@@ -149,6 +163,16 @@ class EditTests(unittest.TestCase):
             )
             plan.apply()
             self.assertEqual(path.read_bytes(), b"x = 3  \n")
+
+    def test_deleted_preview_target_does_not_reappear(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.py"
+            path.write_bytes(b"pass  \n")
+            plan, = preview_fixes(path)
+            path.unlink()
+            with self.assertRaisesRegex(EditError, "source changed since preview"):
+                plan.apply()
+            self.assertEqual(list(path.parent.iterdir()), [])
 
     def test_mixed_edits_validate_the_safe_subset_and_complete_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:

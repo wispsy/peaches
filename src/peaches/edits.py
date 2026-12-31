@@ -58,10 +58,13 @@ class EditPlan:
             temporary.unlink(missing_ok=True)
 
     def _check_current(self) -> int:
-        mode = self.path.lstat().st_mode
-        if not stat.S_ISREG(mode) or self.path.read_bytes() != self._original:
-            raise EditError(f"{self.path}: source changed since preview")
-        return mode
+        try:
+            mode = self.path.lstat().st_mode
+            if stat.S_ISREG(mode) and self.path.read_bytes() == self._original:
+                return mode
+        except FileNotFoundError as error:
+            raise EditError(f"{self.path}: source changed since preview") from error
+        raise EditError(f"{self.path}: source changed since preview")
 
 
 @dataclass(frozen=True)
@@ -311,6 +314,7 @@ def plan_edits(
     file = analyse_source(source, raw, feature_version)
     _valid_source(file)
     ordered = selected_rules(rules)
+    inline = inline_ignores(file)
     before = tuple(evaluate_file(file, ordered))
     return _plan(
         source.absolute(),
@@ -322,6 +326,7 @@ def plan_edits(
         feature_version,
         allow_unsafe=allow_unsafe,
         require_idempotence=False,
+        inline=inline,
     )
 
 
