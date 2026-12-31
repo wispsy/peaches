@@ -14,6 +14,15 @@ class BugbearRuleTests(unittest.TestCase):
             file, = lint(path, isolated=True, rules=BUGBEAR_RULES).files
         return [(item.code, item.span.start.line, item.edits) for item in file.diagnostics]
 
+    def test_singleton_exception_tuple_excludes_starred_items(self):
+        self.assertEqual(self.findings(
+            "try: work()\nexcept (ValueError,) as error: handle(error)\n"
+            "try: work()\nexcept* (TypeError,): recover()\n"
+            "try: work()\nexcept (*errors,): recover()\n"
+            "try: work()\nexcept (ValueError, TypeError): recover()\n"
+            "try: work()\nexcept (ValueError,): recover()  # noqa: B013\n"
+        ), [("B013", 2, ()), ("B013", 4, ())])
+
     def test_constant_attribute_names_require_resolved_builtins_and_exact_arguments(self):
         self.assertEqual(self.findings(
             "import builtins as basic\n"

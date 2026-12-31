@@ -73,6 +73,18 @@ def _literal_setattr(context: RuleContext) -> Iterator[Finding]:
     return _literal_attribute_calls(context, "setattr", 3)
 
 
+def _exception_tuples(context: RuleContext) -> Iterator[tuple[ast.ExceptHandler, ast.Tuple]]:
+    for node in ast.walk(context.tree):
+        if isinstance(node, ast.ExceptHandler) and isinstance(node.type, ast.Tuple):
+            yield node, node.type
+
+
+def _singleton_exception_tuple(context: RuleContext) -> Iterator[Finding]:
+    for _, exceptions in _exception_tuples(context):
+        if len(exceptions.elts) == 1 and not isinstance(exceptions.elts[0], ast.Starred):
+            yield Finding(context.span(exceptions), "Redundant one-element tuple in exception handler")
+
+
 def _loop_captures(context: RuleContext) -> Iterator[Finding]:
     loops = []
     immediate_lambdas = set()
@@ -116,6 +128,7 @@ BUGBEAR_RULES = (
     Rule("B006", _mutable_argument_defaults, requires={"tree", "bindings"}),
     Rule("B009", _literal_getattr, requires={"tree", "bindings"}),
     Rule("B010", _literal_setattr, requires={"tree", "bindings"}),
+    Rule("B013", _singleton_exception_tuple, requires={"tree"}),
     Rule("B023", _loop_captures, requires={"tree", "bindings"}),
     Rule("B039", _mutable_context_defaults, requires={"tree", "bindings"}),
 )
