@@ -191,7 +191,9 @@ shared by evaluators in the same run.
 
 `PCH206` reports a synchronous list comprehension passed directly to a
 lexically unshadowed `sum`, `min`, `max`, `any` or `all` with a supported
-argument shape. For example, `sum([len(line) for line in lines])` builds
+argument shape. Dynamic namespace manipulation suppresses this check. A
+direct lookup such as `globals()[collector_name]` still permits advice
+conditional on the standard built-in. For example, `sum([len(line) for line in lines])` builds
 a list holding one reference per produced length. A generator can avoid
 that storage. Review whether calls, iteration, comparisons or errors
 make eager evaluation necessary.

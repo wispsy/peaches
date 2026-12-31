@@ -903,9 +903,28 @@ def _assess_reductions(context: AdvisoryContext) -> Iterator[Assessment]:
         ):
             continue
         if names is None:
-            names = QualifiedNames(context.bindings, file.span)
+            names = QualifiedNames(
+                context.bindings, file.span, assume_static_namespace=_namespace_lookups_only(tree),
+            )
         if names.resolve(call.func) == f"builtins.{name}":
             yield _eager_reduction(file, call, call.args[0], name)
+
+
+def _namespace_lookups_only(tree):
+    """Allow a direct read through globals() while refusing namespace access in other forms."""
+    lookups = {
+        node.value.func
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load)
+        and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+        and node.value.func.id == "globals" and not (node.value.args or node.value.keywords)
+    }
+    return all(
+        node in lookups
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        and node.id in {"eval", "exec", "globals", "locals", "vars"}
+    )
 
 
 def _eager_reduction(file, call, comprehension, name):

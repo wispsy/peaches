@@ -822,6 +822,23 @@ async def asynchronous(xs):
                 self.assertEqual("short-circuit" in generator.preconditions, name in {"any", "all"})
                 self.assertFalse(generator.edits)
 
+    def test_pch206_distinguishes_a_namespace_lookup_from_dynamic_binding(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "reducers.py")
+            for namespace_use, expected in (
+                ("collector = globals()[name]", 1),
+                ("globals()['sum'] = custom_reduce", 0),
+                ("namespace = globals()", 0),
+                ("exec(config)", 0),
+                ("from custom import *", 0),
+            ):
+                with self.subTest(namespace_use=namespace_use):
+                    path.write_text(
+                        f"def collect(xs): return sum([v for v in xs])\n{namespace_use}\n",
+                        encoding="utf-8",
+                    )
+                    self.assertEqual(len(advise(path).files[0].assessments), expected)
+
     def test_pch206_cpython_controls_for_order_and_exceptions(self):
         events = []
 
