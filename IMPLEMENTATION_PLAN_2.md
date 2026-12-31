@@ -174,11 +174,13 @@ See [the rule reference](docs/rules.md#opt-in-async-checks) for the supported AP
 PEACH-60 includes the measured [async evidence](docs/qualification.md#async-rule-evidence)
 and reports the implemented slice separately from the Core profile roster.
 
-PEACH-71 starts simplification with `SIM101`–`SIM103`. The
+PEACH-71 starts simplification with `SIM101`–`SIM103`, `SIM208`, `SIM210`,
+and `SIM211`. The
 [rule scope](docs/rules.md#opt-in-simplification-checks) covers adjacent
-type checks, nested conditions, and boolean returns. Run
+type checks, nested conditions, boolean returns, and boolean expressions. Run
 `scripts/qualify_ruff_core.py --simplification-evidence` with Ruff 0.17.6 for
-the measured controls and the intentional difference for call expressions.
+the measured controls and intentional differences for dynamic type-check
+subjects and double negation in value-producing expressions.
 
 ## Complete the policy contract
 
