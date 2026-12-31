@@ -508,3 +508,17 @@ compiler and tokenizer and compares the resulting bytes with explicit
 expectations. The fixture covers BOM, Latin-1, mixed newlines and missing
 final newlines, plus stale revisions, overlapping edits, unsafe opt-in,
 suppression anchoring, and an idempotent replay.
+
+## Opt-in modernization and stub checks
+
+UP017 reports resolved `datetime.timezone.utc` uses for Python 3.11 and
+newer, where `datetime.UTC` is available. UP019 reports resolved
+`typing.Text` and `typing_extensions.Text` references, including unquoted
+annotations in supported lexical scopes. Quoted and ambiguous annotations
+stay outside the check.
+
+PYI001 checks public module-level names assigned to known `TypeVar`,
+`ParamSpec`, and `TypeVarTuple` factories in stubs. Select it per file or
+family when applying stub naming conventions. The checks emit diagnostics
+without edits. Run `scripts/qualify_ruff_core.py --modernization-evidence`
+for the Python target, alias, shadowing, and stub controls.

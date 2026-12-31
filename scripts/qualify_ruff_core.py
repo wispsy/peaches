@@ -305,6 +305,29 @@ _SORT_IMPORTS = {
 }
 _SORT_IMPORTS_DIFFERENCES = {"commented_and_guarded_imports": {("I001", 1, 1), ("I001", 5, 5)}}
 
+_MODERNIZATION = {
+    "utc_aliases": (
+        "import datetime as dt\nfrom datetime import timezone as zone\na = dt.timezone.utc\nb = zone.utc\n",
+        {"UP017"},
+    ),
+    "utc_before_python_311": ("import datetime as dt\na = dt.timezone.utc\n", set()),
+    "typing_aliases": (
+        "import typing as t\nfrom typing_extensions import Text as TextAlias\n"
+        "def show(first: t.Text, second: TextAlias) -> TextAlias: ...\n",
+        {"UP019"},
+    ),
+    "private_stub_parameters.pyi": (
+        "from typing import TypeVar as TV, ParamSpec\nimport typing_extensions as te\n"
+        "T = TV('T')\nP = ParamSpec('P')\nParams = te.TypeVarTuple('Params')\n_T = TV('_T')\n",
+        {"PYI001"},
+    ),
+    "shadowed_names": (
+        "from typing import TypeVar as TV\nT = TV('T')\n"
+        "def custom(datetime, typing):\n    return datetime.timezone.utc, typing.Text\n",
+        set(),
+    ),
+}
+
 _ASYNC_CODES = (
     "ASYNC100", "ASYNC105", "ASYNC115", "ASYNC116", "ASYNC210", "ASYNC220", "ASYNC221", "ASYNC222",
     "ASYNC230", "ASYNC251",
@@ -1088,6 +1111,7 @@ def main():
     mode.add_argument("--discovery", action="store_true", help="Compare source selection")
     mode.add_argument("--imports", action="store_true", help="Compare import correctness and recovery")
     mode.add_argument("--import-sorting-evidence", action="store_true", help="Emit measured import order evidence as JSON")
+    mode.add_argument("--modernization-evidence", action="store_true", help="Emit measured modernization and stub evidence")
     mode.add_argument("--statement-boundaries", action="store_true", help="Compare compiler-invalid statements")
     mode.add_argument("--formats", action="store_true", help="Compare literal format strings")
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
@@ -1111,7 +1135,7 @@ def main():
     security_checks = args.security or args.security_evidence
     family_evidence = any((
         args.async_evidence, args.bugbear_evidence, args.simplification_evidence,
-        args.security_evidence, args.import_sorting_evidence,
+        args.security_evidence, args.import_sorting_evidence, args.modernization_evidence,
     ))
     if (family_evidence or bugbear_checks or security_checks or async_checks) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
         parser.error("Expected ruff 0.17.6")
@@ -1145,6 +1169,8 @@ def main():
             (root / "local_fixture.pyi").write_bytes(b"")
             (root / "local_namespace").mkdir()
             (root / "local_namespace/member.py").write_bytes(b"")
+        elif args.modernization_evidence:
+            codes, fixtures = ("PYI001", "UP017", "UP019"), _MODERNIZATION
         elif async_checks:
             codes, fixtures = _ASYNC_CODES, _ASYNC
         elif args.statement_boundaries:
@@ -1166,6 +1192,8 @@ def main():
             path = root / (name if name.endswith(".pyi") else f"{name}.py")
             path.write_bytes(source.encode("utf-8"))
             target = _ASYNC_TARGETS.get(name, "3.12") if async_checks else "3.12"
+            if args.modernization_evidence:
+                target = "3.10" if name == "utc_before_python_311" else "3.11"
             ruff_status, reference = _run(
                 [
                     args.ruff,
