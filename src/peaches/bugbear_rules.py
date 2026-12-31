@@ -100,6 +100,12 @@ def _duplicate_exceptions(context: RuleContext) -> Iterator[Finding]:
             yield Finding(context.span(exceptions), f"Duplicate exception names in handler: {names}")
 
 
+def _empty_exception_tuple(context: RuleContext) -> Iterator[Finding]:
+    for handler, exceptions in _exception_tuples(context):
+        if not exceptions.elts:
+            yield Finding(context.span(handler), "Empty exception tuple never catches an exception")
+
+
 def _loop_captures(context: RuleContext) -> Iterator[Finding]:
     loops = []
     immediate_lambdas = set()
@@ -146,5 +152,6 @@ BUGBEAR_RULES = (
     Rule("B013", _singleton_exception_tuple, requires={"tree"}),
     Rule("B014", _duplicate_exceptions, requires={"tree"}),
     Rule("B023", _loop_captures, requires={"tree", "bindings"}),
+    Rule("B029", _empty_exception_tuple, requires={"tree"}),
     Rule("B039", _mutable_context_defaults, requires={"tree", "bindings"}),
 )
