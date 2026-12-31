@@ -1,10 +1,23 @@
 import unittest
 
 from peaches import lint
-from peaches.modernization_rules import UP017, UP019
+from peaches.modernization_rules import PYI001, UP017, UP019
 
 
 class ModernizationTests(unittest.TestCase):
+    def test_private_stub_parameters_require_a_resolved_module_assignment(self):
+        source = (
+            "from typing import TypeVar as TV, ParamSpec\nimport typing_extensions as ext\n"
+            "T = TV('T')\nP = ParamSpec('P')\nTs = ext.TypeVarTuple('Ts')\n"
+            "_T = TV('_T')\nCustom = fake('Custom')\n"
+            "def helper(TV):\n    return TV('unknown')\n"
+        ).encode()
+        stub, = lint(isolated=True, rules=(PYI001,), stdin_source=source, stdin_filename="types.pyi").files
+        self.assertEqual([(item.code, item.span.start.line, item.edits) for item in stub.diagnostics],
+                         [("PYI001", line, ()) for line in (3, 4, 5)])
+        python, = lint(isolated=True, rules=(PYI001,), stdin_source=source).files
+        self.assertEqual(python.diagnostics, ())
+
     def test_typing_text_uses_exclude_string_annotations_and_shadowing(self):
         source = (
             "import typing as types\nfrom typing_extensions import Text as Legacy\n"

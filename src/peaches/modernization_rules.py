@@ -7,6 +7,12 @@ from collections.abc import Iterator
 from .bindings import QualifiedNames
 from .rules import Finding, Rule, RuleContext
 
+_TYPE_PARAMETER_FACTORIES = {
+    f"{module}.{name}"
+    for module in ("typing", "typing_extensions")
+    for name in ("TypeVar", "ParamSpec", "TypeVarTuple")
+}
+
 
 def _utc_alias(context: RuleContext) -> Iterator[Finding]:
     if (context.feature_version or sys.version_info.minor) < 11:
@@ -26,5 +32,17 @@ def _typing_text(context: RuleContext) -> Iterator[Finding]:
                 yield Finding(context.span(node), f"{qualified} is a deprecated alias for str")
 
 
+def _private_stub_parameter(context: RuleContext) -> Iterator[Finding]:
+    if not context.path.endswith(".pyi"):
+        return
+    names = QualifiedNames(context.bindings, context.span)
+    for node in context.tree.body:
+        match node:
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Call(func=factory)) if not name.startswith("_"):
+                if names.resolve(factory) in _TYPE_PARAMETER_FACTORIES:
+                    yield Finding(context.span(factory), f"Stub type parameter {name!r} should start with an underscore")
+
+
 UP017 = Rule("UP017", _utc_alias, category="style", requires={"tree", "bindings"})
 UP019 = Rule("UP019", _typing_text, category="style", requires={"tree", "bindings"})
+PYI001 = Rule("PYI001", _private_stub_parameter, category="style", requires={"tree", "bindings"})
