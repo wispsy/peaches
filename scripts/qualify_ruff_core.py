@@ -161,7 +161,7 @@ _BUGBEAR_DIFFERENCES = {
     "dynamic_exception_types": {("B014", 2, 8), ("B014", 4, 8)},
 }
 
-_SIMPLIFICATION_CODES = ("SIM101", "SIM102", "SIM103")
+_SIMPLIFICATION_CODES = ("SIM101", "SIM102", "SIM103", "SIM208", "SIM210", "SIM211")
 _SIMPLIFICATION = {
     "repeated_instance_checks": (
         "import builtins as basic\nfrom builtins import isinstance as check\n"
@@ -197,8 +197,29 @@ _SIMPLIFICATION = {
         "    if ready:  # noqa: SIM103\n        return True\n    return False\n",
         set(),
     ),
+    "boolean_expressions": (
+        "if not not café: process()\n"
+        "while not (not next_item()): process()\n"
+        "value = True if café else False\n"
+        "value = False if café else True\n",
+        {"SIM208", "SIM210", "SIM211"},
+    ),
+    "boolean_expression_controls.pyi": (
+        "numeric = 1 if ready else 0\n"
+        "non_boolean = False if ready else 1\n"
+        "same = True if ready else True\n"
+        "ignored = False if ready else True  # noqa: SIM211\n",
+        set(),
+    ),
+    "double_negation_value": (
+        "flag = not not value\n",
+        {"SIM208"},
+    ),
 }
-_SIMPLIFICATION_DIFFERENCES = {"instance_check_dynamic_receiver": {("SIM101", 1, 8)}}
+_SIMPLIFICATION_DIFFERENCES = {
+    "instance_check_dynamic_receiver": {("SIM101", 1, 8)},
+    "double_negation_value": {("SIM208", 1, 8)},
+}
 
 _SECURITY_CODES = ("S110", "S112")
 _SECURITY = {
