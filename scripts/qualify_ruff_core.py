@@ -50,7 +50,7 @@ _BINDINGS = {
 # declines to diagnose an unused import in this case.
 _BINDING_DIFFERENCES = {"dynamic_namespace": {("F401", 1, 8)}}
 
-_BUGBEAR_CODES = ("B006", "B009", "B010", "B023", "B039")
+_BUGBEAR_CODES = ("B006", "B009", "B010", "B013", "B014", "B023", "B029", "B039")
 _BUGBEAR = {
     "mutable_defaults": (
         "from collections import deque as queue\n"
@@ -129,6 +129,26 @@ _BUGBEAR = {
         "    keep(lambda: item)\n",
         {"B023"},
     ),
+    "exception_tuples": (
+        "try: work()\nexcept (ValueError,) as error: recover(error)\n"
+        "try: work()\nexcept* (TypeError,): recover()\n"
+        "try: work()\nexcept (ValueError, TypeError, ValueError): recover()\n"
+        "try: work()\nexcept (): recover()\n"
+        "try: work()\nexcept* (): recover()\n",
+        {"B013", "B014", "B029"},
+    ),
+    "exception_tuple_controls": (
+        "try: work()\nexcept: recover()\n"
+        "try: work()\nexcept (ValueError, TypeError): recover()\n"
+        "try: work()\nexcept (*types,): recover()\n"
+        "try: work()\nexcept (): recover()  # noqa: B029\n",
+        set(),
+    ),
+    "dynamic_exception_types": (
+        "try: work()\nexcept (pkg.Error, pkg.Error): recover()\n"
+        "try: work()\nexcept (Error, *types, Error): recover()\n",
+        {"B014"},
+    ),
 }
 # A read-only interface annotation does not change the shared object.
 _BUGBEAR_ADDITIONS = {
@@ -138,6 +158,7 @@ _BUGBEAR_ADDITIONS = {
 _BUGBEAR_DIFFERENCES = {
     "attribute_rewrite_boundaries": {("B009", 1, 1), ("B010", 2, 1)},
     "loop_capture_boundaries": {("B023", 3, 19), ("B023", 5, 18)},
+    "dynamic_exception_types": {("B014", 2, 8), ("B014", 4, 8)},
 }
 
 _SIMPLIFICATION_CODES = ("SIM101", "SIM102", "SIM103")

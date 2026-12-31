@@ -23,6 +23,25 @@ class BugbearRuleTests(unittest.TestCase):
             "try: work()\nexcept (ValueError,): recover()  # noqa: B013\n"
         ), [("B013", 2, ()), ("B013", 4, ())])
 
+    def test_duplicate_exceptions_are_limited_to_plain_names(self):
+        self.assertEqual(self.findings(
+            "try: work()\nexcept (ValueError, TypeError, ValueError): recover()\n"
+            "try: work()\nexcept* (Error, Error, Other, Other): recover()\n"
+            "try: work()\nexcept (Error, TypeError): recover()\n"
+            "try: work()\nexcept (Error, choose_error(), Error): recover()\n"
+            "try: work()\nexcept (pkg.Error, pkg.Error): recover()\n"
+            "try: work()\nexcept (Error, *types, Error): recover()\n"
+        ), [("B014", 2, ()), ("B014", 4, ())])
+
+    def test_empty_exception_tuples_do_not_include_dynamic_types_or_bare_handlers(self):
+        self.assertEqual(self.findings(
+            "try: work()\nexcept (): recover()\n"
+            "try: work()\nexcept* (): recover()\n"
+            "try: work()\nexcept: recover()\n"
+            "try: work()\nexcept errors: recover()\n"
+            "try: work()\nexcept (): recover()  # noqa: B029\n"
+        ), [("B029", 2, ()), ("B029", 4, ())])
+
     def test_constant_attribute_names_require_resolved_builtins_and_exact_arguments(self):
         self.assertEqual(self.findings(
             "import builtins as basic\n"

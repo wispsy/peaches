@@ -85,6 +85,27 @@ def _singleton_exception_tuple(context: RuleContext) -> Iterator[Finding]:
             yield Finding(context.span(exceptions), "Redundant one-element tuple in exception handler")
 
 
+def _duplicate_exceptions(context: RuleContext) -> Iterator[Finding]:
+    for _, exceptions in _exception_tuples(context):
+        if not all(isinstance(item, ast.Name) for item in exceptions.elts):
+            continue
+        seen = set()
+        duplicates = set()
+        for item in exceptions.elts:
+            if item.id in seen:
+                duplicates.add(item.id)
+            seen.add(item.id)
+        if duplicates:
+            names = ", ".join(sorted(duplicates))
+            yield Finding(context.span(exceptions), f"Duplicate exception names in handler: {names}")
+
+
+def _empty_exception_tuple(context: RuleContext) -> Iterator[Finding]:
+    for handler, exceptions in _exception_tuples(context):
+        if not exceptions.elts:
+            yield Finding(context.span(handler), "Empty exception tuple never catches an exception")
+
+
 def _loop_captures(context: RuleContext) -> Iterator[Finding]:
     loops = []
     immediate_lambdas = set()
@@ -129,6 +150,8 @@ BUGBEAR_RULES = (
     Rule("B009", _literal_getattr, requires={"tree", "bindings"}),
     Rule("B010", _literal_setattr, requires={"tree", "bindings"}),
     Rule("B013", _singleton_exception_tuple, requires={"tree"}),
+    Rule("B014", _duplicate_exceptions, requires={"tree"}),
     Rule("B023", _loop_captures, requires={"tree", "bindings"}),
+    Rule("B029", _empty_exception_tuple, requires={"tree"}),
     Rule("B039", _mutable_context_defaults, requires={"tree", "bindings"}),
 )
