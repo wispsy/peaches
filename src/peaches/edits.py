@@ -311,6 +311,7 @@ def plan_edits(
     file = analyse_source(source, raw, feature_version)
     _valid_source(file)
     ordered = selected_rules(rules)
+    inline = inline_ignores(file)
     before = tuple(evaluate_file(file, ordered))
     return _plan(
         source.absolute(),
@@ -322,6 +323,7 @@ def plan_edits(
         feature_version,
         allow_unsafe=allow_unsafe,
         require_idempotence=False,
+        inline=inline,
     )
 
 
