@@ -1,5 +1,5 @@
 {
-  "evok_revision": "5527e88834e49602fea026d0309aed998ca1143e",
+  "evok_revision": "eb08dbb22b6c1d5b5cc8e9c65d063fe6dbe7304f",
   "reference": "ruff 0.17.6",
   "settings_path": "pyproject.toml",
   "ci_command": "ruff check .",
@@ -32,7 +32,6 @@
       "venv"
     ],
     "file_resolver.extend_exclude": [],
-    "file_resolver.force_exclude": false,
     "file_resolver.include": [
       "*.py",
       "*.pyi",
@@ -43,11 +42,12 @@
       "*.md"
     ],
     "file_resolver.extend_include": [],
+    "file_resolver.force_exclude": false,
     "file_resolver.respect_gitignore": true,
     "linter.per_file_ignores": {},
     "linter.per_file_target_version": {},
-    "linter.unresolved_target_version": "3.12",
-    "linter.line_length": 100
+    "linter.line_length": 100,
+    "linter.unresolved_target_version": "3.11"
   },
   "enabled_rules": [
     "ASYNC100",
@@ -459,8 +459,10 @@
     "YTT303"
   ],
   "discovered_files": [
+    "docs/conf.py",
     "packages/evok-build/pyproject.toml",
     "packages/evok-build/src/evok_build/__init__.py",
+    "packages/evok-build/src/evok_build/_paths.py",
     "packages/evok-build/src/evok_build/backend.py",
     "packages/evok-build/src/evok_build/builder.py",
     "packages/evok-build/src/evok_build/macos.py",
@@ -468,11 +470,13 @@
     "packages/evok-build/src/evok_build/project.py",
     "pyproject.toml",
     "scripts/benchmark_install.py",
+    "scripts/benchmark_toolchains.py",
     "scripts/check_release.py",
     "scripts/publish_homebrew.py",
     "scripts/qualify.py",
     "scripts/qualify_build.py",
     "scripts/qualify_clownfish.py",
+    "scripts/qualify_managed_python.py",
     "scripts/qualify_native.py",
     "scripts/qualify_peaches.py",
     "scripts/qualify_pip.py",
@@ -481,6 +485,7 @@
     "src/evok/__init__.py",
     "src/evok/__main__.py",
     "src/evok/_build_worker.py",
+    "src/evok/_windows.py",
     "src/evok/artifact_cache.py",
     "src/evok/ast_scanner.py",
     "src/evok/build_cache.py",
@@ -489,13 +494,22 @@
     "src/evok/cli.py",
     "src/evok/declared_build.py",
     "src/evok/dependency_groups.py",
+    "src/evok/editable_lock.py",
     "src/evok/environment.py",
     "src/evok/environment_integrity.py",
     "src/evok/execution.py",
+    "src/evok/filesystem.py",
+    "src/evok/git_source.py",
     "src/evok/importer.py",
     "src/evok/index.py",
+    "src/evok/inline_script.py",
     "src/evok/install.py",
+    "src/evok/interpreters.py",
+    "src/evok/isolated_cache.py",
+    "src/evok/lock_export.py",
     "src/evok/lockfile.py",
+    "src/evok/managed_python.py",
+    "src/evok/managed_tools.py",
     "src/evok/markers.py",
     "src/evok/metadata.py",
     "src/evok/pep440.py",
@@ -503,8 +517,16 @@
     "src/evok/project_edit.py",
     "src/evok/project_env.py",
     "src/evok/project_files.py",
+    "src/evok/publish.py",
+    "src/evok/python_releases.py",
+    "src/evok/requirements.py",
     "src/evok/resolver.py",
+    "src/evok/source_build.py",
+    "src/evok/standalone_env.py",
     "src/evok/targets.py",
+    "src/evok/tool_wrappers.py",
+    "src/evok/tools.py",
+    "src/evok/venv_paths.py",
     "src/evok/wheel_install.py",
     "src/evok/wheel_tags.py",
     "src/evok/workspace.py",
@@ -518,26 +540,41 @@
     "tests/test_cli.py",
     "tests/test_declared_build.py",
     "tests/test_environment.py",
+    "tests/test_git_source.py",
     "tests/test_install.py",
+    "tests/test_isolated_cache.py",
     "tests/test_lockfile.py",
+    "tests/test_managed_python.py",
     "tests/test_metadata.py",
     "tests/test_packaging.py",
     "tests/test_pep440.py",
     "tests/test_project.py",
     "tests/test_project_edit.py",
     "tests/test_project_env.py",
+    "tests/test_publish.py",
     "tests/test_resolver.py",
     "tests/test_run.py",
+    "tests/test_venv.py",
     "tests/test_wheel_install.py",
     "tests/test_wheel_tags.py",
     "tests/test_workspace.py"
   ],
+  "findings": [],
   "source_suppressions": [
     {
       "path": "src/evok/importer.py",
       "line": 37,
       "comment": "# noqa: S102"
+    },
+    {
+      "path": "src/evok/resolver.py",
+      "line": 11,
+      "comment": "# noqa: F401"
+    },
+    {
+      "path": "src/evok/resolver.py",
+      "line": 12,
+      "comment": "# noqa: F401"
     }
-  ],
-  "findings": []
+  ]
 }
