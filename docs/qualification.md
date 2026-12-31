@@ -72,7 +72,7 @@ measurement includes tracing, source inventory, and report serialization.
 | Profile | Current workflow |
 | --- | --- |
 | Bootstrap | Install Peaches with a standard Python installer. Build Evok and Evok Build from their checked-in PEP 517 backend using a standard frontend. Each project can bootstrap independently. |
-| Native development | Evok manages the locked environment, tool execution, builds, and verification. Peaches runs its required tests in reciprocal CI, and published Peaches verifies Evok syntax on Python 3.12–3.14. Evok retains Ruff, pytest, and pytest-cov for its required lint and test jobs while the remaining capability gates are open. |
+| Native development | Evok manages the locked environment, tool execution, builds, and verification. Peaches runs its required tests in reciprocal CI, and Evok uses the published Peaches Core v2 lint profile. Ruff remains a separate policy audit, with pytest and pytest-cov retained for independent test and coverage comparisons. |
 | Independent reference | Use standard Python installers, uv, unittest, Ruff, pytest, pytest-cov, and coverage.py for the relevant compatibility and differential checks. The Peaches sdist declares Evok Build as its PEP 517 backend. |
 
 Peaches is the root of an Evok workspace, so installation makes the source
@@ -92,9 +92,10 @@ ev exec peaches test tests --json
 ev build
 ```
 
-Use the published Evok 0.8.0 and Evok Build 0.2.0 in a separate tool
-environment. The reciprocal CI job also records the exact comparison
-revision and builds its wheels through PEP 517. Use `uv sync` and
+Use published Evok 0.19.0 as a separate development tool. The distribution
+build uses the pinned Evok Build backend declared in `pyproject.toml`.
+The reciprocal qualification records the exact inputs and builds wheels
+through PEP 517. Use `uv sync --locked` and
 `uv run peaches test tests` for the standard frontend development path.
 
 The reciprocal CI job exercises lock replay, successful and deliberately
@@ -468,3 +469,14 @@ Advice produced no assessments, architecture passed for both package
 roots, and Ruff 0.17.4 reported zero findings. Evok's own workspace
 graph resolved the Evok Build dependency, and its workspace build
 produced a wheel and sdist for each distribution.
+
+
+## Documentation build
+
+From the repository root, build the same HTML used by the Read the Docs
+configuration:
+
+```sh
+uv run --no-project --with-requirements docs/requirements.txt \
+  sphinx-build -W --keep-going -b html docs /tmp/peaches-docs
+```

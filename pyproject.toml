@@ -1,6 +1,6 @@
 [project]
 name = "peaches"
-version = "0.19.0"
+version = "0.20.0"
 description = "Programmable Python source verification, advice, and test execution"
 keywords = ["architecture-linting", "cli", "linter", "static-analysis", "syntax-checker", "test-runner"]
 readme = "README.md"
@@ -19,6 +19,7 @@ peaches = "peaches.cli:main"
 
 [project.urls]
 Source = "https://github.com/wispsy/peaches"
+Documentation = "https://github.com/wispsy/peaches/blob/main/docs/index.md"
 Issues = "https://github.com/wispsy/peaches/issues"
 Project = "https://github.com/orgs/wispsy/projects/33"
 

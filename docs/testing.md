@@ -191,8 +191,9 @@ threads. Descendants of that interpreter are outside its scope.
 
 The accepted measurement options are `--coverage-kind line` and
 `--coverage-process-scope worker-only`. Branch and process-tree requests
-exit 2. Keep coverage.py or pytest-cov for branch measurement and any
-subprocess measurement. The collector rejects detected trace replacement,
+exit 2. Use coverage.py or pytest-cov for branch measurement and automatic
+process-tree attribution. Use the explicit script collector for selected
+child interpreters. The collector rejects detected trace replacement,
 added, removed, or modified sources in the selected inventory, incomplete
 worker output, and unfinished threads.
 
@@ -201,3 +202,18 @@ source arcs for partial and complete loop and exception paths. The same
 paths qualify Peaches line attribution through `continue`, `break`, loop
 `else`, and `finally`. The fixture checks that `# pragma: no branch` can
 remove a missing branch while retaining the corresponding missing line.
+
+
+### Worker and child-process qualification
+
+Run `scripts/qualify_coverage_workers.py --evok-release 0.19.0` with
+coverage.py 7.17.2 and the released Evok installed. The harness drives the
+same workload through both Peaches workers, checks repeated worker line
+reports and explicit child collection against coverage.py, and confirms an
+interrupted run has no complete coverage record. It also captures the
+reference branch transitions before and after the child process. The Evok
+fixture uses the installed release's distribution-name normalization
+function, including its invalid-name branch.
+
+The reference branch records establish a baseline for future branch
+collection. The Peaches worker report continues to measure line coverage.
