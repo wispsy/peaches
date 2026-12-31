@@ -30,6 +30,23 @@ class SecurityRuleTests(unittest.TestCase):
                 [("S102", line, ()) for line in (3, 4, 5)],
             )
 
+    def test_exec_policy_overrides_and_inline_suppression(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "pyproject.toml"
+            config.write_text(
+                '[tool.peaches.lint]\nselect = ["S102"]\nunused-suppressions = "warning"\n'
+                '[tool.peaches.lint.per-file-ignores]\n"test_*.py" = ["S102"]\n',
+                encoding="utf-8",
+            )
+            (root / "worker.py").write_text("exec('pass')\nexec('pass')  # noqa: S102\n", encoding="utf-8")
+            (root / "test_worker.py").write_text("exec('pass')\n", encoding="utf-8")
+            reports = {Path(file.path).name: file for file in lint(config=config).files}
+            self.assertEqual([item.code for item in reports["worker.py"].diagnostics], ["S102"])
+            self.assertEqual([item.code for item in reports["worker.py"].suppressed], ["S102"])
+            self.assertEqual(reports["test_worker.py"].diagnostics, ())
+            self.assertEqual(lint(root / "worker.py", isolated=True).files[0].diagnostics, ())
+
     def test_broad_handlers_resolve_aliases_and_respect_file_policy(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
