@@ -156,13 +156,16 @@ check singleton, repeated, and empty exception tuples. The differential records
 the conservative treatment of dynamic exception types by B014. Additional
 Bugbear codes remain in the Evok policy inventory for later selection.
 
-`S110` and `S112` are opt-in diagnostics for broad exception handlers whose
+`S102` diagnoses statically resolved calls to built-in `exec`, including
+explicit aliases. Dynamic namespace and conditional import boundaries are
+recorded in `scripts/qualify_ruff_core.py --security-evidence`. `S110` and
+`S112` are opt-in diagnostics for broad exception handlers whose
 only statement is `pass` or `continue`. The checks recognize bare handlers,
 built-in `Exception` and `BaseException`, and resolved aliases in exception
 tuples. Narrow handlers and handlers that log, raise or otherwise act stay
 outside the check. Run `scripts/qualify_ruff_core.py --security` with Ruff
-0.17.6 for the diagnostic and passing controls. The wider S family remains
-tracked by PEACH-69.
+0.17.6 for the diagnostic and passing controls. Together these three codes
+cover the S-family roster in the pinned Evok policy.
 
 PEACH-70 implements opt-in diagnostics for the ten ASYNC codes in the pinned
 Evok policy. The rules cover cancellation scopes, selected discarded Trio
