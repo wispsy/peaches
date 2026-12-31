@@ -221,7 +221,7 @@ _SIMPLIFICATION_DIFFERENCES = {
     "double_negation_value": {("SIM208", 1, 8)},
 }
 
-_SECURITY_CODES = ("S110", "S112")
+_SECURITY_CODES = ("S102", "S110", "S112")
 _SECURITY = {
     "discard_broad_exceptions": (
         "import builtins as basic\nfrom builtins import BaseException as Broad\n"
@@ -238,7 +238,23 @@ _SECURITY = {
         "for item in items:\n    try: work()\n    except ValueError: continue\n",
         set(),
     ),
+    "resolved_exec_calls": (
+        "import builtins as basic\nfrom builtins import exec as run_code\n"
+        "exec('pass')\nbasic.exec('pass')\nrun_code('pass')\n",
+        {"S102"},
+    ),
+    "exec_call_controls": (
+        "def custom(exec, basic):\n    exec('pass')\n    basic.exec('pass')\n"
+        "reference = exec\nexec('pass')  # noqa: S102\n",
+        set(),
+    ),
+    "uncertain_exec_identity": (
+        "from other import *\nexec('pass')\n"
+        "if allowed:\n    from builtins import exec as run_code\nrun_code('pass')\n",
+        {"S102"},
+    ),
 }
+_SECURITY_DIFFERENCES = {"uncertain_exec_identity": {("S102", 2, 1), ("S102", 5, 1)}}
 
 _ASYNC_CODES = (
     "ASYNC100", "ASYNC105", "ASYNC115", "ASYNC116", "ASYNC210", "ASYNC220", "ASYNC221", "ASYNC222",
@@ -1030,6 +1046,7 @@ def main():
     mode.add_argument("--bugbear-evidence", action="store_true", help="Emit measured Bugbear evidence as JSON")
     mode.add_argument("--simplification-evidence", action="store_true", help="Emit measured simplification evidence as JSON")
     mode.add_argument("--security", action="store_true", help="Compare broad exception handling")
+    mode.add_argument("--security-evidence", action="store_true", help="Emit measured security evidence as JSON")
     mode.add_argument("--async-calls", action="store_true", help="Compare selected async call diagnostics")
     mode.add_argument("--async-evidence", action="store_true", help="Emit the measured async rule evidence as JSON")
     parser.add_argument("--admit", action="append", metavar="CODE", help="Require bounded binding evidence for a rule")
@@ -1041,8 +1058,9 @@ def main():
     evidence = None
     async_checks = args.async_calls or args.async_evidence
     bugbear_checks = args.bugbear or args.bugbear_evidence
-    family_evidence = args.async_evidence or args.bugbear_evidence or args.simplification_evidence
-    if (family_evidence or bugbear_checks or args.security or async_checks) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
+    security_checks = args.security or args.security_evidence
+    family_evidence = args.async_evidence or args.bugbear_evidence or args.simplification_evidence or args.security_evidence
+    if (family_evidence or bugbear_checks or security_checks or async_checks) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
         parser.error("Expected ruff 0.17.6")
     if args.admit:
         if not args.bindings:
@@ -1067,7 +1085,7 @@ def main():
             codes, fixtures = _BUGBEAR_CODES, _BUGBEAR
         elif args.simplification_evidence:
             codes, fixtures = _SIMPLIFICATION_CODES, _SIMPLIFICATION
-        elif args.security:
+        elif security_checks:
             codes, fixtures = _SECURITY_CODES, _SECURITY
         elif async_checks:
             codes, fixtures = _ASYNC_CODES, _ASYNC
@@ -1153,6 +1171,8 @@ def main():
                 differences, additions_by_fixture = _BUGBEAR_DIFFERENCES, _BUGBEAR_ADDITIONS
             elif args.simplification_evidence:
                 differences, additions_by_fixture = _SIMPLIFICATION_DIFFERENCES, {}
+            elif security_checks:
+                differences, additions_by_fixture = _SECURITY_DIFFERENCES, {}
             else:
                 differences, additions_by_fixture = _BINDING_DIFFERENCES, {}
             difference = differences.get(name, set())
