@@ -1130,6 +1130,8 @@ def binding_evidence(path: Path, codes: list[str]) -> dict:
             for fixture in fixtures:
                 if fixture not in _BINDINGS or (code in _BINDINGS[fixture][1]) != defective:
                     raise ValueError(f"{code}: invalid {field} fixture {fixture!r}")
+                if fixtures.count(fixture) != 1:
+                    raise ValueError(f"{code}: duplicate {field} fixture {fixture!r}")
                 if any(item[0] == code for item in _BINDING_DIFFERENCES.get(fixture, ())):
                     raise ValueError(f"{code}: intentional difference cannot serve as a parity fixture")
         observed_differences = {
