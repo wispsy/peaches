@@ -496,3 +496,12 @@ the rules the caller supplies.
 All files are validated before the command writes. Each file is replaced
 atomically after Peaches confirms that the on-disk bytes still match the
 preview. A write failure can leave earlier files in the batch applied.
+
+
+## Edit qualification
+
+`scripts/qualify_edits.py` checks the installed edit API against Python's
+compiler and tokenizer and compares the resulting bytes with explicit
+expectations. The fixture covers BOM, Latin-1, mixed newlines and missing
+final newlines, plus stale revisions, overlapping edits, unsafe opt-in,
+suppression anchoring, and an idempotent replay.
