@@ -164,6 +164,16 @@ class EditTests(unittest.TestCase):
             plan.apply()
             self.assertEqual(path.read_bytes(), b"x = 3  \n")
 
+    def test_deleted_preview_target_does_not_reappear(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.py"
+            path.write_bytes(b"pass  \n")
+            plan, = preview_fixes(path)
+            path.unlink()
+            with self.assertRaisesRegex(EditError, "source changed since preview"):
+                plan.apply()
+            self.assertEqual(list(path.parent.iterdir()), [])
+
     def test_mixed_edits_validate_the_safe_subset_and_complete_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "source.py"
