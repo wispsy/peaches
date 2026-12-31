@@ -714,6 +714,78 @@ def escape(source):
         self.assertEqual(escape.recommendation.alternative, "eager")
         self.assertIn("other-use", {item.id for item in escape.evidence})
 
+    def test_pch201_tracks_local_collection_copies_and_exposure(self):
+        source = """\
+def collect(source, observer):
+    values = [item for item in source]
+    alias = values
+    second = alias
+    for item in second:
+        if item == 0:
+            alias.append(2)
+            second[1] = 3
+        observer(item)
+    for item in values:
+        observer(item)
+    return second
+
+def single(source, observer):
+    values = [item for item in source]
+    alias = values
+    for item in alias:
+        observer(item)
+    def unrelated(alias):
+        alias.clear()
+        return alias
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text(source, encoding="utf-8")
+            changed, single = advise(path).files[0].assessments
+            collect = runpy.run_path(str(path))["collect"]
+            seen = []
+            self.assertEqual(collect((0, 1), seen.append), [0, 3, 2])
+            self.assertEqual(seen, [0, 3, 2, 0, 3, 2])
+
+        evidence = {item.id: item.span.start.line for item in changed.evidence}
+        self.assertEqual(evidence["collection-alias"], 3)
+        self.assertEqual(evidence["collection-write"], 7)
+        self.assertEqual(evidence["repeated-traversal"], 10)
+        self.assertEqual(evidence["collection-escape"], 12)
+        self.assertEqual(changed.recommendation.alternative, "eager")
+        self.assertEqual(single.recommendation.alternative, "generator")
+        self.assertFalse(
+            {"collection-write", "collection-escape", "other-use"}
+            & {item.id for item in single.evidence}
+        )
+
+    def test_pch201_does_not_treat_ambiguous_copies_as_proven_storage(self):
+        source = """\
+def rebind(source, flag):
+    values = [item for item in source]
+    alias = values
+    for item in values:
+        pass
+    if flag:
+        alias = []
+    alias.append(42)
+    return alias
+
+def method_reference(source):
+    values = [item for item in source]
+    alias = values
+    for item in alias:
+        pass
+    return alias.append
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "loop.py")
+            path.write_text(source, encoding="utf-8")
+            method_reference, = advise(path).files[0].assessments
+        evidence = {item.id for item in method_reference.evidence}
+        self.assertIn("other-use", evidence)
+        self.assertNotIn("collection-write", evidence)
+
     def test_registered_advisories_share_facts_and_receive_isolated_trees(self):
         indexes = []
 

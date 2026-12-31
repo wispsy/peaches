@@ -102,10 +102,12 @@ for file in report.files:
 ```
 
 The advisory covers direct iteration and a function-local list comprehension
-assignment followed immediately by one or more loops over that binding.
-It uses lexical references to distinguish a single traversal site from
-repeated traversals and other reads, such as a return that can retain the
-list. With no other observed use, considering a generator still assumes
+assignment, optional adjacent copies to local names, and one or more
+loops over those names. Each recognized copy and traversal needs a unique
+reaching definition. The advisory distinguishes one traversal site from
+repeated sites. It points out a recognized list method call or indexed
+write, and direct returns or arguments that allow the list to escape.
+It reports other reads separately when their effects are unresolved. With no other observed use, considering a generator still assumes
 that the collection is consumed once and that evaluation order is safe.
 Expressions containing async comprehensions or `await` are skipped.
 `advise` uses the
