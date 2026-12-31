@@ -27,6 +27,15 @@ class SimplificationRuleTests(unittest.TestCase):
             "if not not ready: process()  # noqa: SIM208\n"
         ), [("SIM208", line, ()) for line in (1, 2, 3, 4, 5, 7)])
 
+    def test_boolean_coercion_requires_literal_booleans_in_order(self):
+        self.assertEqual(self.findings(
+            "value = True if check() else False\n"
+            "number = 1 if check() else 0\n"
+            "same = True if check() else True\n"
+            "def custom(bool):\n    return True if value else False\n"
+            "ignored = True if check() else False  # noqa: SIM210\n"
+        ), [("SIM210", 1, ()), ("SIM210", 5, ())])
+
     def test_isinstance_calls_require_adjacent_resolved_checks_of_the_same_name(self):
         self.assertEqual(self.findings(
             "import builtins as basic\n"
