@@ -142,6 +142,13 @@ ease of suppression and whether the behavior already has a required syntax
 diagnostic. Use a family to organize delivery and select individual codes
 for the versioned gate.
 
+PEACH-67 adds opt-in `I001` checks for module-level import blocks, including
+group spacing, aliases, explicit first-party source roots, and relative
+imports. The first slice provides diagnostics only. The
+[rule scope](docs/rules.md#opt-in-import-sorting) and pinned Ruff comparison
+record the boundaries for comments and guarded blocks. Edit admission
+remains tracked by PEACH-74.
+
 `B006` and `B039` are opt-in diagnostics for direct mutable argument and
 `ContextVar` defaults. The selected scope covers mutable literals,
 comprehensions, and known built-in and `collections` constructor identities.

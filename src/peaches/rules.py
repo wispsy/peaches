@@ -59,6 +59,7 @@ class Finding:
 
 @dataclass(frozen=True)
 class RuleContext(_AnalysisContext):
+    source_roots: tuple[Path, ...] = ()
     _consumer = "Rule"
     _error_type = RuleError
 
@@ -240,6 +241,7 @@ class LintPolicy:
     targets: _FileSettings[int]
     unused_suppressions: Severity | None
     profile: str | None = None
+    source_roots: tuple[Path, ...] = ()
 
     @classmethod
     def from_selection(
@@ -291,7 +293,7 @@ class LintPolicy:
             available, ignored, per_file,
             _FileSettings(selections.root, ()) if explicit_rules else selections,
             targets, audit,
-            profile,
+            profile, selection.roots,
         )
 
     def rules_for(self, path: str) -> tuple[Rule, ...]:
@@ -409,9 +411,9 @@ def _unused_suppressions(
             yield Diagnostic("PCH002", message, Span(comment.start, comment.start), severity, "style")
 
 
-def _evaluate(file: SourceContext, rule: Rule) -> Iterable[Diagnostic]:
+def _evaluate(file: SourceContext, rule: Rule, source_roots: tuple[Path, ...] = ()) -> Iterable[Diagnostic]:
     try:
-        context = RuleContext(file, rule.requires)
+        context = RuleContext(file, rule.requires, source_roots)
         for finding in rule.evaluate(context):
             span = finding.span
             if span.start > span.end or any(
@@ -535,7 +537,7 @@ def _lint_source(path: Path, raw: bytes, feature_version: int | None, policy: Li
 def lint_file(file: SourceContext, policy: LintPolicy) -> FileReport:
     ignored = inline_ignores(file)
     rules = policy.rules_for(file.path)
-    findings = tuple(evaluate_file(file, rules))
+    findings = tuple(evaluate_file(file, rules, source_roots=policy.source_roots))
     visible = tuple(visible_findings(findings, ignored))
     if policy.unused_suppressions and not file.diagnostics:
         visible += tuple(_unused_suppressions(ignored, rules, findings, policy.unused_suppressions))
@@ -591,9 +593,11 @@ def rule_inventory(
     }
 
 
-def evaluate_file(file: SourceContext, rules: tuple[Rule, ...]) -> Iterable[Diagnostic]:
+def evaluate_file(
+    file: SourceContext, rules: tuple[Rule, ...], *, source_roots: tuple[Path, ...] = (),
+) -> Iterable[Diagnostic]:
     for rule in rules:
         if not rule.project_file and (
             not file.diagnostics or file._rejected_tree is not None and "parsed_tree" in rule.requires
         ):
-            yield from _evaluate(file, rule)
+            yield from _evaluate(file, rule, source_roots)

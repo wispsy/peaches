@@ -70,6 +70,22 @@ to exclude the Python 3.11 `asyncio` timeout APIs. ASYNC115 and ASYNC116
 analyze a single positional delay or `delay=` and leave dynamic values
 and argument unpacking alone.
 
+## Opt-in import sorting
+
+`peaches lint --rule I001` checks import ordering and blank-line separation
+in module-level import blocks in Python source and stubs. It distinguishes
+future, standard library, third-party, first-party, and relative imports.
+First-party classification looks for modules or regular packages, including
+stubs, under the configured Peaches source roots. Standard library names
+come from the interpreter running Peaches.
+
+The rule leaves conditional and nested imports, wildcard imports, statements
+sharing a line, and blocks with comments outside its scope. A file containing
+an `isort: off` or `isort: skip_file` comment is also skipped. Use per-file
+ignores for files with intentional import order. The rule offers no fixes.
+`scripts/qualify_ruff_core.py --import-sorting-evidence` records the bounded
+comparison with Ruff 0.17.6.
+
 ## Opt-in security checks
 
 Select `S` in lint configuration or request an individual code with

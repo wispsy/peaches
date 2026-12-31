@@ -8,6 +8,7 @@ from .analysis import LexicalScope
 from .async_rules import ASYNC_RULES
 from .bugbear_rules import BUGBEAR_RULES
 from .diagnostics import SourceEdit
+from .import_sorting import I001
 from .project_toml import RUF200
 from .ruff_profile import RUFF_CORE_RULES, RUFF_STATEMENT_RULES, RUFF_WILDCARD_RULE
 from .rules import Finding, Rule, RuleContext
@@ -68,7 +69,7 @@ GLOBAL_IN_FUNCTION = Rule("PCH101", _global_in_function, requires={"scope"})
 BUILTIN_RULES = (TRAILING_WHITESPACE, GLOBAL_IN_FUNCTION)
 RULE_CATALOG = (
     *BUILTIN_RULES, *RUFF_CORE_RULES, *RUFF_STATEMENT_RULES, RUFF_WILDCARD_RULE,
-    RUF200, *ASYNC_RULES, *BUGBEAR_RULES, *SECURITY_RULES, *SIMPLIFICATION_RULES,
+    RUF200, I001, *ASYNC_RULES, *BUGBEAR_RULES, *SECURITY_RULES, *SIMPLIFICATION_RULES,
 )
 WISPSY_CORE_V1 = "wispsy-core-v1"
 WISPSY_CORE_V2 = "wispsy-core-v2"
