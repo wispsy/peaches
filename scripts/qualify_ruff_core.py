@@ -256,6 +256,38 @@ _SECURITY = {
 }
 _SECURITY_DIFFERENCES = {"uncertain_exec_identity": {("S102", 2, 1), ("S102", 5, 1)}}
 
+_SORT_IMPORTS = {
+    "out_of_order_imports": (
+        "import sample10 as ten\nimport sample2 as two\nimport sys\n"
+        "from sample2 import lower, Class, CONST\n",
+        {"I001"},
+    ),
+    "ordered_import_groups.pyi": (
+        "from __future__ import annotations\n\nimport sys\n\n"
+        "import external\nfrom external import CONST, Class, lower\n\n"
+        "import local_fixture\n\nfrom ..parent import function\nfrom . import sibling\n",
+        set(),
+    ),
+    "first_party_group_spacing": (
+        "import external\nimport local_fixture\n",
+        {"I001"},
+    ),
+    "continued_from_import": (
+        "from external import (\n    lower,\n    CONST,\n)\n",
+        {"I001"},
+    ),
+    "import_sorting_disable": (
+        "# isort: off\nimport sys\nimport os\n",
+        set(),
+    ),
+    "commented_and_guarded_imports": (
+        "import sys  # chosen order\nimport os\n\n"
+        "if available:\n    import sys\n    import os\n",
+        {"I001"},
+    ),
+}
+_SORT_IMPORTS_DIFFERENCES = {"commented_and_guarded_imports": {("I001", 1, 1), ("I001", 5, 5)}}
+
 _ASYNC_CODES = (
     "ASYNC100", "ASYNC105", "ASYNC115", "ASYNC116", "ASYNC210", "ASYNC220", "ASYNC221", "ASYNC222",
     "ASYNC230", "ASYNC251",
@@ -1038,6 +1070,7 @@ def main():
     mode.add_argument("--statements", action="store_true", help="Compare opt-in statement rules")
     mode.add_argument("--discovery", action="store_true", help="Compare source selection")
     mode.add_argument("--imports", action="store_true", help="Compare import correctness and recovery")
+    mode.add_argument("--import-sorting-evidence", action="store_true", help="Emit measured import order evidence as JSON")
     mode.add_argument("--statement-boundaries", action="store_true", help="Compare compiler-invalid statements")
     mode.add_argument("--formats", action="store_true", help="Compare literal format strings")
     mode.add_argument("--wildcard", action="store_true", help="Compare wildcard references")
@@ -1059,7 +1092,10 @@ def main():
     async_checks = args.async_calls or args.async_evidence
     bugbear_checks = args.bugbear or args.bugbear_evidence
     security_checks = args.security or args.security_evidence
-    family_evidence = args.async_evidence or args.bugbear_evidence or args.simplification_evidence or args.security_evidence
+    family_evidence = any((
+        args.async_evidence, args.bugbear_evidence, args.simplification_evidence,
+        args.security_evidence, args.import_sorting_evidence,
+    ))
     if (family_evidence or bugbear_checks or security_checks or async_checks) and subprocess.check_output([args.ruff, "--version"], text=True).strip() != "ruff 0.17.6":
         parser.error("Expected ruff 0.17.6")
     if args.admit:
@@ -1087,6 +1123,9 @@ def main():
             codes, fixtures = _SIMPLIFICATION_CODES, _SIMPLIFICATION
         elif security_checks:
             codes, fixtures = _SECURITY_CODES, _SECURITY
+        elif args.import_sorting_evidence:
+            codes, fixtures = ("I001",), _SORT_IMPORTS
+            (root / "local_fixture.pyi").write_bytes(b"")
         elif async_checks:
             codes, fixtures = _ASYNC_CODES, _ASYNC
         elif args.statement_boundaries:
@@ -1120,6 +1159,7 @@ def main():
                     "py" + target.replace(".", ""),
                     "--output-format",
                     "json",
+                    *(["--config", 'src = ["."]'] if args.import_sorting_evidence else ()),
                     path.name,
                 ],
                 root,
@@ -1173,6 +1213,8 @@ def main():
                 differences, additions_by_fixture = _SIMPLIFICATION_DIFFERENCES, {}
             elif security_checks:
                 differences, additions_by_fixture = _SECURITY_DIFFERENCES, {}
+            elif args.import_sorting_evidence:
+                differences, additions_by_fixture = _SORT_IMPORTS_DIFFERENCES, {}
             else:
                 differences, additions_by_fixture = _BINDING_DIFFERENCES, {}
             difference = differences.get(name, set())

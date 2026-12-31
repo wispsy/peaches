@@ -3,7 +3,8 @@
 import ast
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from functools import cache
 from itertools import groupby, pairwise
 
 from parse_py3 import Span
@@ -24,16 +25,19 @@ def _member_key(alias: ast.alias) -> tuple:
     return kind, _natural_key(name), _natural_key(alias.asname or "")
 
 
-def _section(node: ast.Import | ast.ImportFrom) -> int:
+def _section(node: ast.Import | ast.ImportFrom, first_party: Callable[[str], bool]) -> int:
     if isinstance(node, ast.ImportFrom):
         if node.level:
             return 4
         if node.module == "__future__":
             return 0
-        module = node.module
+        module = node.module or ""
     else:
         module = node.names[0].name
-    return 1 if module.partition(".")[0] in sys.stdlib_module_names else 2
+    top_level = module.partition(".")[0]
+    if top_level in sys.stdlib_module_names:
+        return 1
+    return 3 if first_party(top_level) else 2
 
 
 def _statement_key(node: ast.Import | ast.ImportFrom, section: int) -> tuple:
@@ -69,6 +73,15 @@ def _import_order(context: RuleContext) -> Iterator[Finding]:
     comments = {token.span.start.line: token.text for token in context.tokens if token.kind == "COMMENT"}
     if any(re.search(r"\bisort:\s*(?:off|skip_file)\b", comment) for comment in comments.values()):
         return
+
+    @cache
+    def first_party(module: str) -> bool:
+        return any(
+            (root / relative).is_file()
+            for root in context.source_roots
+            for relative in (f"{module}.py", f"{module}.pyi", f"{module}/__init__.py", f"{module}/__init__.pyi")
+        )
+
     for imports, statements in groupby(context.tree.body, lambda node: isinstance(node, (ast.Import, ast.ImportFrom))):
         if not imports:
             continue
@@ -77,7 +90,7 @@ def _import_order(context: RuleContext) -> Iterator[Finding]:
             continue
         if any(not _whole_line(context, node) or any(name.name == "*" for name in node.names) for node in block):
             continue
-        if not _ordered(block, [_section(node) for node in block]):
+        if not _ordered(block, [_section(node, first_party) for node in block]):
             span = Span(context.span(block[0]).start, context.span(block[-1]).end)
             yield Finding(span, "Import block is out of order or has inconsistent group spacing")
 
