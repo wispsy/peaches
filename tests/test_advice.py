@@ -1226,6 +1226,7 @@ def reused(inputs):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary, "proposal.py")
             path.write_text(source, encoding="utf-8")
+            raw = path.read_bytes()
             ordinary = advise(path).files[0].assessments
             loop, reducer, shared = advise(path, include_proposals=True).files[0].assessments
 
@@ -1237,7 +1238,6 @@ def reused(inputs):
             self.assertEqual(opening.span.start, item.observation.span.start)
             self.assertEqual(closing.span.end, item.observation.span.end)
             for edit, expected, replacement in ((opening, "[", "("), (closing, "]", ")")):
-                raw = source.encode("utf-8")
                 self.assertEqual(raw[edit.span.start.byte_offset:edit.span.end.byte_offset].decode(), expected)
                 self.assertEqual((edit.expected, edit.replacement, edit.safety), (expected, replacement, "unsafe"))
         self.assertEqual(loop.alternatives[0].edits[0].span.start.byte_column, len("for entrée in ".encode()))
