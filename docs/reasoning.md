@@ -255,3 +255,20 @@ when it has that evidence. A set relies on consistent hashing and equality
 and can change the order and number of comparisons. Small sequences or
 occasional probes may be cheaper to scan. Measure actual runtime and peak
 memory on the workload. Both advisories provide conditional alternatives for review.
+
+## Preview a conditional generator alternative
+
+Run `peaches advise src --preview` to see validated diffs for supported
+PCH201 direct loops and PCH206 reducer calls. For Python callers,
+`advise("src", preview=True).previews` returns the same diffs and any
+rejection reasons. Each preview validates independently against the
+original source, including grammar, encoding, suppression anchors and
+whether the file changed during validation. A rejected preview makes the
+command exit with status 1.
+
+The generator can change when item production happens, which items are
+produced and which exceptions reach the caller. Review the accompanying
+conditions and test the proposed behavior on your workload. The command
+prints previews without writing source files. For raw proposal coordinates,
+use `advise("src", include_proposals=True)`. These edits are marked unsafe
+and require explicit opt-in when using the low-level edit API.
