@@ -3,7 +3,7 @@
 import ast
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
 
@@ -28,8 +28,9 @@ from .assessment import (
     Recommendation,
 )
 from .bindings import BindingIndex, QualifiedNames
-from .diagnostics import Diagnostic
+from .diagnostics import Diagnostic, SourceEdit
 from .discovery import select_sources
+from .edits import _plan_explicit
 from .flow import BindingAvailability
 from .python_versions import PythonVersionAdvice
 
@@ -41,6 +42,8 @@ class AdvisoryError(RuntimeError):
 @dataclass(frozen=True)
 class AdvisoryContext(_AnalysisContext):
     """Source facts available to a trusted advisory evaluator."""
+
+    include_proposals: bool = False
 
     _consumer = "Advisory"
     _error_type = AdvisoryError
@@ -72,8 +75,21 @@ class FileAdvice:
 
 
 @dataclass(frozen=True)
+class AdvicePreview:
+    """A conditional alternative checked against its original source."""
+
+    path: str
+    code: str
+    span: Span
+    alternative: str
+    diff: str | None
+    problem: str | None = None
+
+
+@dataclass(frozen=True)
 class AdviceReport:
     files: tuple[FileAdvice, ...]
+    previews: tuple[AdvicePreview, ...] | None = None
 
     @property
     def passed(self) -> bool:
@@ -81,13 +97,16 @@ class AdviceReport:
             diagnostic.severity != "error"
             for file in self.files
             for diagnostic in file.diagnostics
-        )
+        ) and all(preview.problem is None for preview in self.previews or ())
 
     def to_dict(self, *, schema: int = 1) -> dict:
         """Serialize the versioned advice report."""
         if schema != 1:
             raise ValueError(f"Unsupported advice report schema: {schema}")
-        return {"schema": schema, "passed": self.passed, "files": asdict(self)["files"]}
+        payload = {"schema": schema, "passed": self.passed, "files": tuple(map(asdict, self.files))}
+        if self.previews is not None:
+            payload["previews"] = tuple(map(asdict, self.previews))
+        return payload
 
 
 def advise(
@@ -98,6 +117,8 @@ def advise(
     source_roots: Iterable[str | Path] | None = None,
     exclude: Iterable[str] | None = None,
     config: str | Path | None = None,
+    include_proposals: bool = False,
+    preview: bool = False,
 ) -> AdviceReport:
     """Return evidence and conditional alternatives without executing source."""
     selected = tuple(
@@ -116,8 +137,33 @@ def advise(
         config=config,
     )
     versions = PythonVersionAdvice.from_selection(selection) if advisories is None else None
+    session = AnalysisSession(selection)
+    if preview:
+        files = []
+        previews = []
+        for path, raw, file in session.files_for_editing():
+            findings = advise_file(file, selected, versions, include_proposals=True)
+            files.append(findings)
+            for assessment in findings.assessments:
+                for alternative in assessment.alternatives:
+                    if alternative.edits:
+                        diff = problem = None
+                        try:
+                            plan = _plan_explicit(path, raw, file, alternative.edits, allow_unsafe=True)
+                            plan._check_current()
+                            diff = plan.diff
+                        except (ValueError, OSError) as error:
+                            problem = str(error)
+                        previews.append(AdvicePreview(
+                            file.path, assessment.code, assessment.observation.span,
+                            alternative.id, diff, problem,
+                        ))
+        return replace(advice_report(files, versions), previews=tuple(previews))
     return advice_report(
-        (advise_file(file, selected, versions) for file in AnalysisSession(selection).files()),
+        (
+            advise_file(file, selected, versions, include_proposals=include_proposals)
+            for file in session.files()
+        ),
         versions,
     )
 
@@ -137,8 +183,10 @@ def advise_file(
     file: SourceContext,
     selected: tuple[Advisory, ...],
     versions: PythonVersionAdvice | None = None,
+    *,
+    include_proposals: bool = False,
 ) -> FileAdvice:
-    assessments = list(_evaluate_advisories(file, selected))
+    assessments = list(_evaluate_advisories(file, selected, include_proposals))
     if versions is not None:
         assessments.extend(versions.for_source(file))
     assessments = sorted(
@@ -149,13 +197,13 @@ def advise_file(
 
 
 def _evaluate_advisories(
-    file: SourceContext, advisories: tuple[Advisory, ...]
+    file: SourceContext, advisories: tuple[Advisory, ...], include_proposals: bool,
 ) -> Iterator[Assessment]:
     if file.diagnostics:
         return
     for advisory in advisories:
         try:
-            context = AdvisoryContext(file, advisory.requires)
+            context = AdvisoryContext(file, advisory.requires, include_proposals)
             for assessment in advisory.evaluate(context):
                 if (
                     not isinstance(assessment, Assessment)
@@ -268,7 +316,7 @@ def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
     calls = _LocalCalls(context, tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.For) and isinstance(node.iter, ast.ListComp) and _synchronous(node.iter):
-            yield _eager_loop(file, node, calls)
+            yield _eager_loop(file, node, calls, propose_generator=context.include_proposals)
     yield from _materialized_loops(context, tree, calls)
 
 
@@ -867,6 +915,15 @@ def _item_escape_evidence(
     yield from escapes.values()
 
 
+def _generator_proposal(file: SourceContext, span: Span) -> tuple[SourceEdit, ...]:
+    opening = file.position(span.start.line, span.start.byte_column + 1)
+    closing = file.position(span.end.line, span.end.byte_column - 1)
+    return (
+        SourceEdit(Span(span.start, opening), "(", "[", "unsafe"),
+        SourceEdit(Span(closing, span.end), ")", "]", "unsafe"),
+    )
+
+
 def _eager_loop(
     file: SourceContext,
     loop: ast.For,
@@ -876,6 +933,7 @@ def _eager_loop(
     traversals: Sequence[ast.For] = (),
     other_reads: Sequence[Span] = (),
     collection_details: Sequence[Evidence] = (),
+    propose_generator: bool = False,
 ) -> Assessment:
     comprehension = loop.iter if materialized is None else materialized
     assert isinstance(comprehension, ast.ListComp)
@@ -1049,6 +1107,7 @@ def _eager_loop(
                     ),
                     *generator_risks,
                 ),
+                edits=_generator_proposal(file, span) if propose_generator else (),
             ),
             Alternative(
                 "eager",
@@ -1102,7 +1161,7 @@ def _assess_reductions(context: AdvisoryContext) -> Iterator[Assessment]:
                 context.bindings, file.span, assume_static_namespace=_namespace_lookups_only(tree),
             )
         if names.resolve(call.func) == f"builtins.{name}":
-            yield _eager_reduction(file, call, call.args[0], name)
+            yield _eager_reduction(file, call, call.args[0], name, context.include_proposals)
 
 
 def _namespace_lookups_only(tree):
@@ -1122,7 +1181,7 @@ def _namespace_lookups_only(tree):
     )
 
 
-def _eager_reduction(file, call, comprehension, name):
+def _eager_reduction(file, call, comprehension, name, propose_generator):
     span = file.span(comprehension)
     conditions = ("builtin", "order", "exceptions")
     assumptions = [
@@ -1195,6 +1254,7 @@ def _eager_reduction(file, call, comprehension, name):
                 ),),
                 preconditions=conditions,
                 risks=tuple(risks),
+                edits=_generator_proposal(file, span) if propose_generator else (),
             ),
             Alternative(
                 "eager", "Keep the list comprehension.",

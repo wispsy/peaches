@@ -101,6 +101,28 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(run("--json", "missing.py").returncode, 2)
             self.assertEqual(run("--json-schema", "2", "loop.py").returncode, 2)
 
+    def test_advice_preview_cli_outputs_diff_without_writing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "example.py")
+            original = b"total = sum([n for n in values])\r\n"
+            path.write_bytes(original)
+
+            def run(*flags):
+                return subprocess.run(
+                    [sys.executable, "-m", "peaches", "advise", *flags, str(path)],
+                    capture_output=True, timeout=10, check=True,
+                ).stdout
+
+            text = run("--preview")
+            self.assertIn(b"[conditional preview]", text)
+            self.assertIn(b"+total = sum((n for n in values))", text)
+            self.assertNotIn("previews", json.loads(run("--json")))
+            preview, = json.loads(run("--preview", "--json"))["previews"]
+            self.assertEqual(preview["code"], "PCH206")
+            self.assertIsNone(preview["problem"])
+            self.assertIn("+total = sum((n for n in values))", preview["diff"])
+            self.assertEqual(path.read_bytes(), original)
+
     def test_report_fixtures_and_exit_status(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
