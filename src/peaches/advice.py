@@ -28,7 +28,7 @@ from .assessment import (
     Recommendation,
 )
 from .bindings import BindingIndex, QualifiedNames
-from .diagnostics import Diagnostic
+from .diagnostics import Diagnostic, SourceEdit
 from .discovery import select_sources
 from .flow import BindingAvailability
 from .python_versions import PythonVersionAdvice
@@ -41,6 +41,8 @@ class AdvisoryError(RuntimeError):
 @dataclass(frozen=True)
 class AdvisoryContext(_AnalysisContext):
     """Source facts available to a trusted advisory evaluator."""
+
+    include_proposals: bool = False
 
     _consumer = "Advisory"
     _error_type = AdvisoryError
@@ -98,6 +100,7 @@ def advise(
     source_roots: Iterable[str | Path] | None = None,
     exclude: Iterable[str] | None = None,
     config: str | Path | None = None,
+    include_proposals: bool = False,
 ) -> AdviceReport:
     """Return evidence and conditional alternatives without executing source."""
     selected = tuple(
@@ -117,7 +120,10 @@ def advise(
     )
     versions = PythonVersionAdvice.from_selection(selection) if advisories is None else None
     return advice_report(
-        (advise_file(file, selected, versions) for file in AnalysisSession(selection).files()),
+        (
+            advise_file(file, selected, versions, include_proposals=include_proposals)
+            for file in AnalysisSession(selection).files()
+        ),
         versions,
     )
 
@@ -137,8 +143,10 @@ def advise_file(
     file: SourceContext,
     selected: tuple[Advisory, ...],
     versions: PythonVersionAdvice | None = None,
+    *,
+    include_proposals: bool = False,
 ) -> FileAdvice:
-    assessments = list(_evaluate_advisories(file, selected))
+    assessments = list(_evaluate_advisories(file, selected, include_proposals))
     if versions is not None:
         assessments.extend(versions.for_source(file))
     assessments = sorted(
@@ -149,13 +157,13 @@ def advise_file(
 
 
 def _evaluate_advisories(
-    file: SourceContext, advisories: tuple[Advisory, ...]
+    file: SourceContext, advisories: tuple[Advisory, ...], include_proposals: bool,
 ) -> Iterator[Assessment]:
     if file.diagnostics:
         return
     for advisory in advisories:
         try:
-            context = AdvisoryContext(file, advisory.requires)
+            context = AdvisoryContext(file, advisory.requires, include_proposals)
             for assessment in advisory.evaluate(context):
                 if (
                     not isinstance(assessment, Assessment)
@@ -268,7 +276,7 @@ def _assess(context: AdvisoryContext) -> Iterator[Assessment]:
     calls = _LocalCalls(context, tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.For) and isinstance(node.iter, ast.ListComp) and _synchronous(node.iter):
-            yield _eager_loop(file, node, calls)
+            yield _eager_loop(file, node, calls, propose_generator=context.include_proposals)
     yield from _materialized_loops(context, tree, calls)
 
 
@@ -867,6 +875,15 @@ def _item_escape_evidence(
     yield from escapes.values()
 
 
+def _generator_proposal(file: SourceContext, span: Span) -> tuple[SourceEdit, ...]:
+    opening = file.position(span.start.line, span.start.byte_column + 1)
+    closing = file.position(span.end.line, span.end.byte_column - 1)
+    return (
+        SourceEdit(Span(span.start, opening), "(", "[", "unsafe"),
+        SourceEdit(Span(closing, span.end), ")", "]", "unsafe"),
+    )
+
+
 def _eager_loop(
     file: SourceContext,
     loop: ast.For,
@@ -876,6 +893,7 @@ def _eager_loop(
     traversals: Sequence[ast.For] = (),
     other_reads: Sequence[Span] = (),
     collection_details: Sequence[Evidence] = (),
+    propose_generator: bool = False,
 ) -> Assessment:
     comprehension = loop.iter if materialized is None else materialized
     assert isinstance(comprehension, ast.ListComp)
@@ -1049,6 +1067,7 @@ def _eager_loop(
                     ),
                     *generator_risks,
                 ),
+                edits=_generator_proposal(file, span) if propose_generator else (),
             ),
             Alternative(
                 "eager",
@@ -1102,7 +1121,7 @@ def _assess_reductions(context: AdvisoryContext) -> Iterator[Assessment]:
                 context.bindings, file.span, assume_static_namespace=_namespace_lookups_only(tree),
             )
         if names.resolve(call.func) == f"builtins.{name}":
-            yield _eager_reduction(file, call, call.args[0], name)
+            yield _eager_reduction(file, call, call.args[0], name, context.include_proposals)
 
 
 def _namespace_lookups_only(tree):
@@ -1122,7 +1141,7 @@ def _namespace_lookups_only(tree):
     )
 
 
-def _eager_reduction(file, call, comprehension, name):
+def _eager_reduction(file, call, comprehension, name, propose_generator):
     span = file.span(comprehension)
     conditions = ("builtin", "order", "exceptions")
     assumptions = [
@@ -1195,6 +1214,7 @@ def _eager_reduction(file, call, comprehension, name):
                 ),),
                 preconditions=conditions,
                 risks=tuple(risks),
+                edits=_generator_proposal(file, span) if propose_generator else (),
             ),
             Alternative(
                 "eager", "Keep the list comprehension.",

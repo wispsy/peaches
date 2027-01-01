@@ -1206,6 +1206,40 @@ def ambiguous(probes, replace):
         self.assertEqual(events[:3], [("hash", "first"), ("hash", "match"), ("hash", "match")])
         self.assertNotIn(("compare", "first", "match"), events)
 
+    def test_collection_proposals_are_opt_in_and_use_utf8_coordinates(self):
+        source = """\
+for entrée in [
+    item  # retain this comment
+    for item in inputs
+]:
+    consume(entrée)
+total = sum([len(v) for v in inputs], start=1)
+
+def reused(inputs):
+    saved = [item for item in inputs]
+    for item in saved:
+        consume(item)
+    return saved
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "proposal.py")
+            path.write_text(source, encoding="utf-8")
+            ordinary = advise(path).files[0].assessments
+            loop, reducer, shared = advise(path, include_proposals=True).files[0].assessments
+
+        self.assertTrue(all(not alt.edits for item in ordinary for alt in item.alternatives))
+        self.assertEqual([loop.code, reducer.code, shared.code], ["PCH201", "PCH206", "PCH201"])
+        self.assertFalse(shared.alternatives[0].edits)
+        for item in (loop, reducer):
+            opening, closing = item.alternatives[0].edits
+            self.assertEqual(opening.span.start, item.observation.span.start)
+            self.assertEqual(closing.span.end, item.observation.span.end)
+            for edit, expected, replacement in ((opening, "[", "("), (closing, "]", ")")):
+                raw = source.encode("utf-8")
+                self.assertEqual(raw[edit.span.start.byte_offset:edit.span.end.byte_offset].decode(), expected)
+                self.assertEqual((edit.expected, edit.replacement, edit.safety), (expected, replacement, "unsafe"))
+        self.assertEqual(loop.alternatives[0].edits[0].span.start.byte_column, len("for entrée in ".encode()))
+
     def test_registered_advisories_share_facts_and_receive_isolated_trees(self):
         indexes = []
 
