@@ -70,6 +70,11 @@ source diagnostics, with the same input-error behavior as `check`. See the
 [advice JSON fixture](advice-v1.json) for `loop.py` containing
 `for i in [n for n in items]: pass` followed by a newline.
 
+With `--preview`, the report also has a `previews` array. Each record names
+the `path`, advisory `code`, observation `span`, and `alternative` ID.
+A successful preview includes a unified `diff`. A rejected preview has
+a `problem` and a null `diff`, and makes `passed` false.
+
 ## Test reports
 
 `peaches test --json` emits a schema-1 report with discovery, execution,
