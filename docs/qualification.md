@@ -500,3 +500,18 @@ against both installed artifacts. Use the receipt durations to compare
 selection with full runs on each platform. Coverage history may inform
 future mappings. Qualification relies on explicit dependencies and a
 full-suite fallback.
+
+### Collection preview controls
+
+Run `python scripts/qualify_collection_previews.py --output evidence.json`
+with Peaches installed. The script validates and applies Peaches proposals
+only to its temporary fixtures, then executes the original and revised
+functions with CPython. It compares the result, order of producer and
+consumer calls, short-circuiting, late exceptions and generator handling
+of `StopIteration`.
+
+The same command records median elapsed time across five samples and
+traced peak memory in a separate execution for 50,000 items by default.
+Use `--size` and `--samples` to vary the workload. Timing and memory are
+observations for that interpreter and workload. The controls assert
+behavior and leave performance measurements unthresholded.

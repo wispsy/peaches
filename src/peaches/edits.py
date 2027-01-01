@@ -312,6 +312,18 @@ def plan_edits(
     source = Path(path)
     raw = source.read_bytes()
     file = analyse_source(source, raw, feature_version)
+    return _plan_explicit(source, raw, file, edits, rules=rules, allow_unsafe=allow_unsafe)
+
+
+def _plan_explicit(
+    source: Path,
+    raw: bytes,
+    file: SourceContext,
+    edits: Iterable[SourceEdit],
+    *,
+    rules: Iterable[Rule] = (),
+    allow_unsafe: bool,
+) -> EditPlan:
     _valid_source(file)
     ordered = selected_rules(rules)
     inline = inline_ignores(file)
@@ -323,7 +335,7 @@ def plan_edits(
         tuple(edits),
         ordered,
         before,
-        feature_version,
+        file.feature_version,
         allow_unsafe=allow_unsafe,
         require_idempotence=False,
         inline=inline,
