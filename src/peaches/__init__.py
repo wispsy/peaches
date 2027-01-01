@@ -2,6 +2,7 @@
 
 from .advice import (
     BUILTIN_ADVISORIES,
+    AdvicePreview,
     AdviceReport,
     Advisory,
     AdvisoryContext,
@@ -40,6 +41,7 @@ from .verification import VerificationReport, VerificationStage, verify
 __all__ = [
     "BUILTIN_ADVISORIES",
     "BUILTIN_RULES",
+    "AdvicePreview",
     "AdviceReport",
     "Advisory",
     "AdvisoryContext",
