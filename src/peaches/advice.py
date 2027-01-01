@@ -3,7 +3,7 @@
 import ast
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
 
@@ -30,6 +30,7 @@ from .assessment import (
 from .bindings import BindingIndex, QualifiedNames
 from .diagnostics import Diagnostic, SourceEdit
 from .discovery import select_sources
+from .edits import _plan_explicit
 from .flow import BindingAvailability
 from .python_versions import PythonVersionAdvice
 
@@ -74,8 +75,21 @@ class FileAdvice:
 
 
 @dataclass(frozen=True)
+class AdvicePreview:
+    """A conditional alternative checked against its original source."""
+
+    path: str
+    code: str
+    span: Span
+    alternative: str
+    diff: str | None
+    problem: str | None = None
+
+
+@dataclass(frozen=True)
 class AdviceReport:
     files: tuple[FileAdvice, ...]
+    previews: tuple[AdvicePreview, ...] | None = None
 
     @property
     def passed(self) -> bool:
@@ -83,13 +97,16 @@ class AdviceReport:
             diagnostic.severity != "error"
             for file in self.files
             for diagnostic in file.diagnostics
-        )
+        ) and all(preview.problem is None for preview in self.previews or ())
 
     def to_dict(self, *, schema: int = 1) -> dict:
         """Serialize the versioned advice report."""
         if schema != 1:
             raise ValueError(f"Unsupported advice report schema: {schema}")
-        return {"schema": schema, "passed": self.passed, "files": asdict(self)["files"]}
+        payload = {"schema": schema, "passed": self.passed, "files": tuple(map(asdict, self.files))}
+        if self.previews is not None:
+            payload["previews"] = tuple(map(asdict, self.previews))
+        return payload
 
 
 def advise(
@@ -101,6 +118,7 @@ def advise(
     exclude: Iterable[str] | None = None,
     config: str | Path | None = None,
     include_proposals: bool = False,
+    preview: bool = False,
 ) -> AdviceReport:
     """Return evidence and conditional alternatives without executing source."""
     selected = tuple(
@@ -119,10 +137,32 @@ def advise(
         config=config,
     )
     versions = PythonVersionAdvice.from_selection(selection) if advisories is None else None
+    session = AnalysisSession(selection)
+    if preview:
+        files = []
+        previews = []
+        for path, raw, file in session.files_for_editing():
+            findings = advise_file(file, selected, versions, include_proposals=True)
+            files.append(findings)
+            for assessment in findings.assessments:
+                for alternative in assessment.alternatives:
+                    if alternative.edits:
+                        diff = problem = None
+                        try:
+                            plan = _plan_explicit(path, raw, file, alternative.edits, allow_unsafe=True)
+                            plan._check_current()
+                            diff = plan.diff
+                        except (ValueError, OSError) as error:
+                            problem = str(error)
+                        previews.append(AdvicePreview(
+                            file.path, assessment.code, assessment.observation.span,
+                            alternative.id, diff, problem,
+                        ))
+        return replace(advice_report(files, versions), previews=tuple(previews))
     return advice_report(
         (
             advise_file(file, selected, versions, include_proposals=include_proposals)
-            for file in AnalysisSession(selection).files()
+            for file in session.files()
         ),
         versions,
     )

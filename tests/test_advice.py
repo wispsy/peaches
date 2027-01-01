@@ -8,9 +8,11 @@ from peaches import (
     BUILTIN_ADVISORIES,
     Advisory,
     AdvisoryError,
+    Alternative,
     Assessment,
     Certainty,
     Observation,
+    SourceEdit,
     advise,
     lint,
 )
@@ -1224,6 +1226,7 @@ def reused(inputs):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary, "proposal.py")
             path.write_text(source, encoding="utf-8")
+            raw = path.read_bytes()
             ordinary = advise(path).files[0].assessments
             loop, reducer, shared = advise(path, include_proposals=True).files[0].assessments
 
@@ -1235,10 +1238,47 @@ def reused(inputs):
             self.assertEqual(opening.span.start, item.observation.span.start)
             self.assertEqual(closing.span.end, item.observation.span.end)
             for edit, expected, replacement in ((opening, "[", "("), (closing, "]", ")")):
-                raw = source.encode("utf-8")
                 self.assertEqual(raw[edit.span.start.byte_offset:edit.span.end.byte_offset].decode(), expected)
                 self.assertEqual((edit.expected, edit.replacement, edit.safety), (expected, replacement, "unsafe"))
         self.assertEqual(loop.alternatives[0].edits[0].span.start.byte_column, len("for entrée in ".encode()))
+
+    def test_preview_validates_candidates_separately_and_rejects_stale_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "preview.py")
+            original = "# coding: latin-1\r\né = sum([n for n in (1, 2)])"
+            path.write_bytes(original.encode("latin-1"))
+            report = advise(path, preview=True)
+            self.assertTrue(report.passed)
+            preview, = report.previews
+            self.assertEqual((preview.code, preview.alternative), ("PCH206", "generator"))
+            self.assertIn("+é = sum((n for n in (1, 2)))", preview.diff)
+            self.assertIn("No newline at end of file", preview.diff)
+            self.assertEqual(path.read_bytes(), original.encode("latin-1"))
+
+            def candidates(context):
+                node = context.tree.body[0].value
+                span = context.span(node)
+                expected = "sum([n for n in (1, 2)])"
+                yield Assessment("EXAMPLE001", Observation("Test proposals", span), alternatives=(
+                    Alternative("invalid", "Invalid syntax", edits=(SourceEdit(span, "(", expected, "unsafe"),)),
+                    Alternative("valid", "Valid change", edits=(SourceEdit(span, "3", expected, "unsafe"),)),
+                ))
+
+            report = advise(path, advisories=[Advisory("EXAMPLE001", candidates, {"tree"})], preview=True)
+            self.assertFalse(report.passed)
+            invalid, valid = report.previews
+            self.assertIsNone(invalid.diff)
+            self.assertIn("PY001", invalid.problem)
+            self.assertIn("+é = 3", valid.diff)
+
+            def stale(context):
+                path.write_bytes(original.encode("latin-1") + b"\r\n# changed")
+                yield from candidates(context)
+
+            report = advise(path, advisories=[Advisory("EXAMPLE001", stale, {"tree"})], preview=True)
+            self.assertFalse(report.passed)
+            self.assertIn("source changed since preview", report.previews[1].problem)
+            self.assertIsNone(report.previews[1].diff)
 
     def test_registered_advisories_share_facts_and_receive_isolated_trees(self):
         indexes = []

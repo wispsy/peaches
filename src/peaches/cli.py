@@ -57,6 +57,10 @@ def main(argv=None) -> int:
                 "--unsafe", action="store_true", help="Include unsafe edits"
             )
             continue
+        if name == "advise":
+            command.add_argument(
+                "--preview", action="store_true", help="Validate and show conditional alternatives as diffs",
+            )
         output = command.add_mutually_exclusive_group()
         output.add_argument(
             "--json",
@@ -153,7 +157,7 @@ def main(argv=None) -> int:
         elif args.command == "arch":
             result = check_architecture(args.paths or None, **options)
         elif args.command == "advise":
-            result = advise(args.paths or None, **options)
+            result = advise(args.paths or None, preview=args.preview, **options)
         else:
             result = check(args.paths or None, **options)
     except (OSError, AdvisoryError, RuleError, ValueError) as error:
@@ -195,6 +199,16 @@ def main(argv=None) -> int:
                     print(f"{file.path}:{site.span.start.line}: {prefix}import {names}")
         if isinstance(result, AdviceReport):
             _print_assessments(result)
+            for preview in result.previews or ():
+                start = preview.span.start
+                print(
+                    f"{preview.path}:{start.line}:{start.byte_column + 1}: "
+                    f"{preview.code} {preview.alternative} [conditional preview]"
+                )
+                if preview.problem is not None:
+                    print(f"  Rejected  {preview.problem}")
+                elif preview.diff:
+                    print(preview.diff, end="")
         if args.command == "check" and result.passed:
             print(f"Checked {len(result.files)} Python file(s).")
     return 0 if result.passed else 1
